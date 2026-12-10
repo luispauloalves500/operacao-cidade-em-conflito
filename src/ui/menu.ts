@@ -1,0 +1,104 @@
+/** Menus (principal, opções, controles, créditos, pausa, benchmark) em DOM, navegáveis por mouse, teclado e gamepad. */
+import { MenuNav, type NavItem, type NavInput } from './menuNav';
+import { PRESETS, PRESET_ORDER, type Settings } from '../core/settings';
+
+export interface MenuCallbacks {
+  play(): void; benchmark(): void; resume(): void; quit(): void; restart(): void; settingsChanged(s: Settings): void; uiSound(): void;
+}
+type ScreenId = 'main' | 'options' | 'controls' | 'credits' | 'pause' | 'bench' | 'none';
+interface Row { id: string; label: string; value?: () => string; confirm?: () => void; left?: () => void; right?: () => void; disabled?: () => boolean; }
+
+export const VERSION = 'CP01 · v0.1.0';
+export class Menu {
+  readonly nav = new MenuNav();
+  screen: ScreenId = 'none'; private prev: ScreenId = 'main';
+  private root: HTMLDivElement; private rows: Row[] = []; private els: HTMLElement[] = [];
+  ready = false; benchResult = '';
+  constructor(private s: Settings, private cb: MenuCallbacks) {
+    this.root = document.createElement('div'); this.root.id = 'menu'; this.root.className = 'screen hidden';
+    document.body.appendChild(this.root);
+    
+    this.nav.onFocus = (_it, i) => { this.els.forEach((e, k) => e.classList.toggle('focus', k === i)); };
+  }
+  get open(): boolean { return this.screen !== 'none'; }
+  private change(): void { this.cb.settingsChanged(this.s); this.refreshValues(); }
+  private cyclePreset(d: number): void { const i = PRESET_ORDER.indexOf(this.s.preset); this.s.preset = PRESET_ORDER[(i + d + PRESET_ORDER.length) % PRESET_ORDER.length]; this.change(); }
+  show(id: ScreenId): void {
+    if (id !== 'options' && id !== 'controls') this.prev = id === 'none' ? this.prev : id;
+    this.screen = id; this.root.classList.toggle('hidden', id === 'none'); this.root.classList.toggle('center', id === 'pause' || id === 'bench');
+    if (id === 'none') return;
+    const back = () => this.show(this.prev);
+    let title = '', body = '', rows: Row[] = [], onBack: (() => void) | null = null;
+    if (id === 'main') {
+      title = '<h1 class="brand"><span>OPERAÇÃO</span>CIDADE EM<br>CONFLITO</h1><p class="tag">O crime não dorme. A cidade não pode esperar.</p>';
+      rows = [
+        { id: 'play', label: this.ready ? 'Jogar — Vila Esperança (teste)' : 'Carregando a cidade…', confirm: () => this.cb.play(), disabled: () => !this.ready },
+        { id: 'bench', label: 'Benchmark de desempenho', confirm: () => this.cb.benchmark(), disabled: () => !this.ready },
+        { id: 'options', label: 'Opções', confirm: () => this.show('options') },
+        { id: 'controls', label: 'Controles', confirm: () => this.show('controls') },
+        { id: 'credits', label: 'Créditos', confirm: () => this.show('credits') },
+      ];
+      body = '<p class="hint">Mouse, teclado (↑ ↓ Enter) ou controle (D-pad / analógico + A)</p>';
+    } else if (id === 'options') {
+      title = '<h2>Opções</h2>'; onBack = back;
+      rows = [
+        { id: 'preset', label: 'Qualidade gráfica', value: () => PRESETS[this.s.preset].label, left: () => this.cyclePreset(-1), right: () => this.cyclePreset(1) },
+        { id: 'fov', label: 'Campo de visão', value: () => `${this.s.fov}°`, left: () => { this.s.fov = Math.max(75, this.s.fov - 5); this.change(); }, right: () => { this.s.fov = Math.min(105, this.s.fov + 5); this.change(); } },
+        { id: 'sens', label: 'Sensibilidade', value: () => this.s.sensitivity.toFixed(1), left: () => { this.s.sensitivity = Math.max(0.2, +(this.s.sensitivity - 0.1).toFixed(1)); this.change(); }, right: () => { this.s.sensitivity = Math.min(3, +(this.s.sensitivity + 0.1).toFixed(1)); this.change(); } },
+        { id: 'invert', label: 'Inverter eixo Y', value: () => (this.s.invertY ? 'Sim' : 'Não'), left: () => { this.s.invertY = !this.s.invertY; this.change(); }, right: () => { this.s.invertY = !this.s.invertY; this.change(); } },
+        { id: 'bob', label: 'Balanço da câmera', value: () => (this.s.headBob ? 'Normal' : 'Reduzido'), left: () => { this.s.headBob = !this.s.headBob; this.change(); }, right: () => { this.s.headBob = !this.s.headBob; this.change(); } },
+        { id: 'aim', label: 'Mira', value: () => (this.s.aimToggle ? 'Alternar' : 'Segurar'), left: () => { this.s.aimToggle = !this.s.aimToggle; this.change(); }, right: () => { this.s.aimToggle = !this.s.aimToggle; this.change(); } },
+        { id: 'vol', label: 'Volume', value: () => `${Math.round(this.s.volume * 100)}%`, left: () => { this.s.volume = Math.max(0, +(this.s.volume - 0.1).toFixed(1)); this.change(); }, right: () => { this.s.volume = Math.min(1, +(this.s.volume + 0.1).toFixed(1)); this.change(); } },
+        { id: 'perf', label: 'Mostrar desempenho (F3)', value: () => (this.s.showPerf ? 'Sim' : 'Não'), left: () => { this.s.showPerf = !this.s.showPerf; this.change(); }, right: () => { this.s.showPerf = !this.s.showPerf; this.change(); } },
+        { id: 'back', label: 'Voltar', confirm: back },
+      ];
+      body = '<p class="hint">◀ ▶ altera o valor · Esc / B volta</p>';
+    } else if (id === 'controls') {
+      title = '<h2>Controles</h2>'; onBack = back;
+      body = `<div class="keys">
+        <b>WASD / analógico esq.</b><span>Mover</span><b>Mouse / analógico dir.</b><span>Olhar</span>
+        <b>Shift / L3</b><span>Correr</span><b>C ou Ctrl / B</b><span>Agachar</span><b>Espaço / A</b><span>Saltar obstáculo</span>
+        <b>Botão esq. / RT</b><span>Atirar</span><b>Botão dir. / LT</b><span>Mirar</span><b>R / X</b><span>Recarregar</span>
+        <b>Q, 1, 2 / Y</b><span>Trocar arma</span><b>Esc / Start</b><span>Pausa</span><b>F3 / Select</b><span>Painel de desempenho</span></div>`;
+      rows = [{ id: 'back', label: 'Voltar', confirm: back }];
+    } else if (id === 'credits') {
+      title = '<h2>Créditos</h2>'; onBack = back;
+      body = `<p class="text">Operação: Cidade em Conflito — checkpoint CP01 (Fundação).<br>Projeto e direção: Luis Paulo Alves.<br>
+        Santa Guanabara, a UOE, personagens, marcas, letreiros e armas são fictícios. Gráficos e sons gerados proceduralmente em código, sem recursos de terceiros.<br>Feito com Three.js (licença MIT).</p>`;
+      rows = [{ id: 'back', label: 'Voltar', confirm: back }];
+    } else if (id === 'pause') {
+      title = '<h2>Pausado</h2>'; onBack = () => this.cb.resume();
+      rows = [
+        { id: 'resume', label: 'Continuar', confirm: () => this.cb.resume() },
+        { id: 'restart', label: 'Reiniciar estande', confirm: () => this.cb.restart() },
+        { id: 'options', label: 'Opções', confirm: () => this.show('options') },
+        { id: 'controls', label: 'Controles', confirm: () => this.show('controls') },
+        { id: 'quit', label: 'Menu principal', confirm: () => this.cb.quit() },
+      ];
+    } else if (id === 'bench') {
+      title = '<h2>Resultado do benchmark</h2>'; onBack = () => this.show('main');
+      body = `<pre class="text" id="benchOut">${this.benchResult}</pre>`;
+      rows = [{ id: 'back', label: 'Voltar', confirm: () => this.show('main') }];
+    }
+    this.root.innerHTML = `<div class="panel">${title}<div class="menu"></div>${body}</div><div class="version">${VERSION}</div>`;
+    const list = this.root.querySelector('.menu')!; this.rows = rows; this.els = [];
+    rows.forEach((r, i) => {
+      const el = document.createElement('div'); el.className = 'item'; el.dataset.id = r.id;
+      el.innerHTML = `<span>${r.label}</span>${r.value ? `<span class="val">${r.value()}</span>` : ''}`;
+      if (r.disabled?.()) el.classList.add('disabled');
+      el.addEventListener('mouseenter', () => { if (!r.disabled?.()) this.nav.focusId(r.id); });
+      el.addEventListener('click', (e) => {
+        if (r.disabled?.()) return; this.cb.uiSound();
+        if (r.value) { const rect = el.getBoundingClientRect(); ((e as MouseEvent).clientX < rect.left + rect.width * 0.55 ? r.left : r.right)?.(); }
+        else r.confirm?.();
+      });
+      list.appendChild(el); this.els.push(el);
+      void i;
+    });
+    const items: NavItem[] = rows.map((r) => ({ id: r.id, disabled: r.disabled?.(), confirm: r.confirm, left: r.left, right: r.right }));
+    this.nav.set(items, onBack);
+  }
+  refreshValues(): void { this.rows.forEach((r, i) => { const v = this.els[i]?.querySelector('.val'); if (v && r.value) v.textContent = r.value(); }); }
+  setReady(): void { this.ready = true; if (this.screen === 'main') this.show('main'); }
+  update(inp: NavInput): void { if (this.open && this.nav.handle(inp)) this.cb.uiSound(); }
+}

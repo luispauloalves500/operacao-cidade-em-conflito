@@ -1,0 +1,59 @@
+/** Áudio sintetizado em WebAudio (nenhum arquivo baixado, nenhuma gravação de terceiros).
+ *  Mixagem por barramentos (efeitos/ambiente) e limite de vozes simultâneas. */
+export class Sfx {
+  ctx: AudioContext | null = null; private master!: GainNode; private fx!: GainNode; private amb!: GainNode;
+  private noiseBuf!: AudioBuffer; private voices = 0; private readonly maxVoices = 16;
+  private volume = 0.8;
+  /** Precisa de gesto do usuário. */
+  ensure(): void {
+    if (this.ctx) { if (this.ctx.state === 'suspended') void this.ctx.resume(); return; }
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext; if (!AC) return;
+    const ctx = new AC(); this.ctx = ctx;
+    this.master = ctx.createGain(); this.master.gain.value = this.volume; this.master.connect(ctx.destination);
+    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.connect(this.master);
+    this.fx = ctx.createGain(); this.fx.connect(comp); this.amb = ctx.createGain(); this.amb.gain.value = 0.18; this.amb.connect(comp);
+    const len = ctx.sampleRate * 2; this.noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate); const d = this.noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.ambience();
+  }
+  setVolume(v: number): void { this.volume = v; if (this.master) this.master.gain.value = v; }
+  private noise(dur: number, filterType: BiquadFilterType, freq: number, q: number, gain: number, attack = 0.001, out?: AudioNode, when = 0): void {
+    const ctx = this.ctx; if (!ctx || this.voices >= this.maxVoices) return;
+    const t = ctx.currentTime + when; const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.playbackRate.value = 0.8 + Math.random() * 0.4;
+    const f = ctx.createBiquadFilter(); f.type = filterType; f.frequency.value = freq; f.Q.value = q;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f).connect(g).connect(out ?? this.fx); this.voices++; src.onended = () => this.voices--;
+    src.start(t, Math.random() * 1.5, dur + 0.05);
+  }
+  private tone(freq: number, dur: number, gain: number, type: OscillatorType = 'sine', slide = 0, when = 0): void {
+    const ctx = this.ctx; if (!ctx || this.voices >= this.maxVoices) return;
+    const t = ctx.currentTime + when; const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq * slide), t + dur);
+    const g = ctx.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(this.fx); this.voices++; o.onended = () => this.voices--; o.start(t); o.stop(t + dur + 0.02);
+  }
+  shot(kind: string): void {
+    if (kind === 'pt9') { this.noise(0.22, 'lowpass', 3800, 0.7, 0.9); this.tone(150, 0.12, 0.6, 'triangle', 0.4); this.noise(0.6, 'lowpass', 700, 0.5, 0.18, 0.02); }
+    else { this.noise(0.18, 'lowpass', 5200, 0.8, 0.85); this.tone(110, 0.1, 0.55, 'triangle', 0.4); this.noise(0.5, 'bandpass', 900, 0.6, 0.15, 0.015); }
+  }
+  dry(): void { this.tone(2400, 0.03, 0.25, 'square'); }
+  reload(empty: boolean): void { this.tone(900, 0.04, 0.2, 'square', 0.5, 0.15); this.noise(0.05, 'highpass', 3000, 1, 0.3, 0.001, undefined, 0.5); this.tone(700, 0.05, 0.25, 'square', 0.6, empty ? 1.3 : 1.0); }
+  ding(): void { this.tone(1850, 0.5, 0.28, 'sine', 0.98); this.tone(2950, 0.3, 0.12, 'sine'); }
+  thud(): void { this.noise(0.07, 'lowpass', 1200, 1, 0.2); }
+  step(sprint: boolean): void { this.noise(sprint ? 0.09 : 0.07, 'bandpass', sprint ? 520 : 420, 1.2, sprint ? 0.22 : 0.13); }
+  land(): void { this.noise(0.14, 'lowpass', 400, 1, 0.35); }
+  ui(): void { this.tone(660, 0.05, 0.08, 'sine'); }
+  private ambience(): void {
+    const ctx = this.ctx!; const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 320; src.connect(f).connect(this.amb); src.start();
+    // eventos distantes ocasionais (buzina abafada, cachorro, moto)
+    const tick = () => {
+      if (!this.ctx) return; const r = Math.random();
+      if (r < 0.35) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 380 + Math.random() * 80; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; const g = ctx.createGain(); const t = ctx.currentTime; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35); o.connect(lp).connect(g).connect(this.amb); o.start(t); o.stop(t + 0.4); }
+      else if (r < 0.6) { for (let k = 0; k < 2; k++) this.noise(0.12, 'bandpass', 700, 3, 0.04, 0.01, this.amb, k * 0.25); }
+      else { const o = ctx.createOscillator(); o.type = 'sawtooth'; const t = ctx.currentTime; o.frequency.setValueAtTime(70, t); o.frequency.linearRampToValueAtTime(140, t + 1.5); o.frequency.linearRampToValueAtTime(60, t + 3); const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 400; const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.04, t + 1); g.gain.exponentialRampToValueAtTime(0.0001, t + 3); o.connect(lp).connect(g).connect(this.amb); o.start(t); o.stop(t + 3.1); }
+      setTimeout(tick, 5000 + Math.random() * 9000);
+    };
+    setTimeout(tick, 3000);
+  }
+}

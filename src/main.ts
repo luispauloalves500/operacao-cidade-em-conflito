@@ -1,16 +1,35 @@
-import * as THREE from 'three';
+/** Ponto de entrada leve: tela de carregamento + configurações; o jogo (Three.js) vem em chunk separado. */
+import './ui/style.css';
+import { loadSettings, saveSettings, suggestPreset } from './core/settings';
+
+const t0 = performance.now();
 const app = document.getElementById('app')!;
-document.body.style.cssText = 'margin:0;background:#0d1418;color:#e8e2d0;font-family:system-ui,sans-serif;overflow:hidden';
-const r = new THREE.WebGLRenderer({ antialias: true });
-r.setSize(innerWidth, innerHeight); app.appendChild(r.domElement);
-const s = new THREE.Scene(); s.background = new THREE.Color(0x0d1418);
-const c = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 100); c.position.set(0, 2, 6);
-const m = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial({ color: 0x2a6f78 }));
-s.add(m, new THREE.HemisphereLight(0xffe2b0, 0x223040, 2));
-const t = document.createElement('div');
-t.id = 'title';
-t.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none';
-t.innerHTML = '<h1 style="font-size:48px;letter-spacing:4px;margin:0">OPERAÇÃO: CIDADE EM CONFLITO</h1><p style="color:#e0a23a">O crime não dorme. A cidade não pode esperar. — em construção (CP01)</p>';
-app.appendChild(t);
-r.setAnimationLoop((ms) => { m.rotation.y = ms / 1000; r.render(s, c); });
-addEventListener('resize', () => { r.setSize(innerWidth, innerHeight); c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); });
+const loading = document.createElement('div'); loading.id = 'loading';
+loading.innerHTML = '<h1 class="brand" style="text-align:center"><span>OPERAÇÃO</span>CIDADE EM CONFLITO</h1><div class="bar"><i></i></div><div class="msg">Carregando…</div>';
+document.body.appendChild(loading);
+const bar = loading.querySelector('.bar i') as HTMLElement, msg = loading.querySelector('.msg') as HTMLElement;
+const progress = (p: number, m: string) => { bar.style.width = `${Math.round(p * 100)}%`; msg.textContent = m; };
+
+const hasSaved = !!localStorage.getItem('occ_settings');
+const settings = loadSettings();
+if (!hasSaved) { settings.preset = suggestPreset(navigator.hardwareConcurrency || 4, /Mobi|Android/i.test(navigator.userAgent)); saveSettings(settings); }
+const q = new URLSearchParams(location.search);
+const qp = q.get('preset'); if (qp && ['baixo', 'medio', 'alto', 'ultra'].includes(qp)) settings.preset = qp as typeof settings.preset;
+
+function fail(e: unknown): void {
+  console.error(e);
+  msg.textContent = 'Não foi possível iniciar o WebGL2 neste navegador. Atualize o navegador ou ative a aceleração de hardware.';
+}
+(async () => {
+  try {
+    progress(0.05, 'Carregando motor gráfico');
+    const { Game } = await import('./game/Game');
+    const game = new Game(app, settings);
+    await game.init(progress);
+    loading.remove();
+    const w = window as unknown as Record<string, unknown>;
+    w.__occ = game; w.__occBootMs = performance.now() - t0;
+    const bench = q.get('bench');
+    if (bench !== null) void game.startBenchmark(Math.max(5, Number(bench) || 20));
+  } catch (e) { fail(e); }
+})();
