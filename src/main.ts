@@ -1,0 +1,16 @@
+import * as THREE from 'three';
+const app = document.getElementById('app')!;
+document.body.style.cssText = 'margin:0;background:#0d1418;color:#e8e2d0;font-family:system-ui,sans-serif;overflow:hidden';
+const r = new THREE.WebGLRenderer({ antialias: true });
+r.setSize(innerWidth, innerHeight); app.appendChild(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color(0x0d1418);
+const c = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 100); c.position.set(0, 2, 6);
+const m = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshStandardMaterial({ color: 0x2a6f78 }));
+s.add(m, new THREE.HemisphereLight(0xffe2b0, 0x223040, 2));
+const t = document.createElement('div');
+t.id = 'title';
+t.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none';
+t.innerHTML = '<h1 style="font-size:48px;letter-spacing:4px;margin:0">OPERAÇÃO: CIDADE EM CONFLITO</h1><p style="color:#e0a23a">O crime não dorme. A cidade não pode esperar. — em construção (CP01)</p>';
+app.appendChild(t);
+r.setAnimationLoop((ms) => { m.rotation.y = ms / 1000; r.render(s, c); });
+addEventListener('resize', () => { r.setSize(innerWidth, innerHeight); c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); });
