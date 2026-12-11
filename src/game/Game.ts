@@ -248,7 +248,7 @@ export class Game {
     for (const set of [this.tex.asphalt, this.tex.sidewalk, this.tex.plaster, this.tex.brick, this.tex.shop, this.tex.roof]) {
       for (const t of [set.map, set.normalMap, set.roughnessMap]) if (t && t.anisotropy !== p.anisotropy) { t.anisotropy = Math.min(p.anisotropy, r.capabilities.getMaxAnisotropy()); t.needsUpdate = true; }
     }
-    (this.scene.fog as THREE.Fog).near = p.viewDistance * 0.6; (this.scene.fog as THREE.Fog).far = p.viewDistance * 1.1; this.sectors?.setRange(Math.max(p.viewDistance * 1.1, this.camera.far));
+    (this.scene.fog as THREE.Fog).near = p.viewDistance * 0.6; (this.scene.fog as THREE.Fog).far = p.viewDistance * 1.1; this.sectors?.setRange(p.viewDistance * 1.1);
     const houses = this.backdrop.group.children.find((o) => (o as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh;
     if (houses) houses.count = Math.min(p.backdropHouses, houses.instanceMatrix.count);
     this.district.applyPreset(p);

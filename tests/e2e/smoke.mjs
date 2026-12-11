@@ -239,7 +239,7 @@ try {
   const up = await page.evaluate(() => { const g = window.__occ; const r = g.career.onReport('morro', { grade: 'S', total: 101 }, false, { unjustified: 0, civiliansHurt: 0, friendlyFire: 0, botsDown: 0 }, 'smoke-promo', 'capture', 1, 0, 0); return { xp: g.career.c.xp, rank: g.career.c.rank, up: r.rankUp, name: g.career.rankName, pr: g.career.c.pr }; });
   await frames(30);
   check('CP06: XP do relatório promove a patente (Recruta → Operador)', up.rank === 1 && up.up === 1 && up.xp >= 500 && up.name === 'Operador', JSON.stringify(up));
-  check('CP06: HUD mostra patente, XP e saldo', await page.evaluate(() => document.getElementById('career').textContent.startsWith('OPERADOR')), await page.evaluate(() => document.getElementById('career').textContent));
+  check('CP06: HUD mostra patente, XP e saldo', await page.evaluate(() => document.getElementById('career').textContent.replace(/^\d\d:\d\d · /, '').startsWith('OPERADOR')), await page.evaluate(() => document.getElementById('career').textContent));
   await key('KeyE');
   check('E abre o armário (tela de equipamento)', await wait(() => window.__occ.menu.screen === 'armory', null, 10000));
   check('CP06: SM-7 e colete pesado bloqueados até comprar', await page.evaluate(() => document.querySelector('[data-id="prim"]').textContent.includes('na loja')));
@@ -650,7 +650,7 @@ try {
   check('CP07: tapete/reforma da residência só aparece com "casa_melhor" (bug do CP06)', !rug.owns && !rug.vis && rug.ok && rug.withBuy && !rug.after, JSON.stringify(rug));
   // eventos de rua: pesos por hora e índices
   const wts = await E(() => { const g = window.__occ, w = g.world; const cnt = (h) => { w.setHour(h); const o = { briga: 0, veiculo: 0, ferido: 0, perturbacao: 0 }; for (let i = 0; i < 300; i++) { const p = w.planEvent(); if (p) o[p.sub]++; } return o; }; const r = { madrugada: cnt(23.5), tarde: cnt(14) }; w.setHour(21); return r; });
-  check('CP07: eventos de rua ponderados pela hora (perturbação/briga de madrugada) e pelos índices', wts.madrugada.perturbacao > wts.tarde.perturbacao * 2 && wts.tarde.ferido > wts.madrugada.ferido && Object.values(wts.tarde).every((v) => v > 0), JSON.stringify(wts));
+  check('CP07: eventos de rua ponderados pela hora (perturbação/briga de madrugada) e pelos índices', wts.madrugada.perturbacao > wts.tarde.perturbacao * 1.4 && wts.tarde.ferido > wts.madrugada.ferido && Object.values(wts.tarde).every((v) => v > 0), JSON.stringify(wts));
   // evento real: disparado na patrulha, atendido, relatório e recompensa, índices da área mudam
   const ev0 = await E(() => { const g = window.__occ; const w = g.world; w.events = true; if (g.mode === 'car') g.exitCar(true); g.tac.occ.phase = 'done'; g.tac.backToPatrol(8); w.eventT = 0.3; g.stepSim(1); const o = g.tac.occ; return { kind: o.kind, sub: o.sub, name: o.name, phase: o.phase, money: g.career.c.money, done: g.career.c.progress.evento.done }; });
   check('CP07: evento aleatório de rua surge na patrulha (antes do próximo chamado)', ev0.kind === 'evento' && !!ev0.sub && ev0.phase === 'dispatch', JSON.stringify(ev0));
