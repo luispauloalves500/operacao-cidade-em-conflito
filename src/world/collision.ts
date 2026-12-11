@@ -2,10 +2,13 @@
  *  cápsula do jogador aproximada por círculo XZ + altura, degraus e raycast por slabs. */
 export interface Box { minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number; id: number; tag: string; }
 export interface Vec3 { x: number; y: number; z: number; }
+/** Obstáculo dinâmico circular (viatura, trânsito) — atualizado a cada frame, não entra na grade. */
+export interface Circle { x: number; z: number; r: number; h: number; tag?: string; }
 export interface RayHit { t: number; nx: number; ny: number; nz: number; box: Box | null; }
 
 export class CollisionWorld {
   readonly boxes: Box[] = [];
+  dynamic: Circle[] = [];
   private grid = new Map<number, Box[]>();
   private stamp = 0; private marks = new Map<Box, number>();
   constructor(readonly cell = 8) {}
@@ -72,6 +75,12 @@ export class CollisionWorld {
     return (px - cx) ** 2 + (pz - cz) ** 2 < r * r;
   }
   private resolveHorizontal(pos: Vec3, vel: Vec3, r: number, height: number, step: number): void {
+    for (const c of this.dynamic) {
+      if (c.h <= pos.y + step) continue;
+      let dx = pos.x - c.x, dz = pos.z - c.z; const d = Math.hypot(dx, dz), m = r + c.r;
+      if (d >= m || d < 1e-6) continue; dx /= d; dz /= d; pos.x += dx * (m - d); pos.z += dz * (m - d);
+      const vn = vel.x * dx + vel.z * dz; if (vn < 0) { vel.x -= vn * dx; vel.z -= vn * dz; }
+    }
     for (const b of this.query(pos.x - r, pos.z - r, pos.x + r, pos.z + r, this.tmp)) {
       if (b.maxY <= pos.y + step || b.minY >= pos.y + height) continue; // degrau/chão ou acima da cabeça
       const cx = Math.min(Math.max(pos.x, b.minX), b.maxX), cz = Math.min(Math.max(pos.z, b.minZ), b.maxZ);

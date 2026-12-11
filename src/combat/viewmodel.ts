@@ -1,16 +1,10 @@
 /** Braços + armas em primeira pessoa (cena própria, FOV fixo, sem atravessar paredes).
  *  Animação 100% procedural: balanço, sprint, recuo com mola, recarga com troca de carregador, troca de arma. */
 import * as THREE from 'three';
+import { buildPistol, buildCarbine, type Mats } from './gunmodels';
 
 const std = (color: number, rough = 0.6, metal = 0.2) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
-export interface GunModel { root: THREE.Group; mag: THREE.Object3D; muzzle: THREE.Object3D; slide?: THREE.Object3D; hip: THREE.Vector3; ads: THREE.Vector3; }
-
-function box(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh {
-  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); return b;
-}
-function cyl(r: number, l: number, m: THREE.Material, x = 0, y = 0, z = 0, seg = 10): THREE.Mesh {
-  const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, seg), m); c.rotation.x = Math.PI / 2; c.position.set(x, y, z); return c;
-}
+export interface GunModel { stock?: THREE.Object3D; root: THREE.Group; mag: THREE.Object3D; muzzle: THREE.Object3D; slide?: THREE.Object3D; hip: THREE.Vector3; ads: THREE.Vector3; }
 
 export class ViewModel {
   readonly scene = new THREE.Scene();
@@ -28,42 +22,17 @@ export class ViewModel {
     this.scene.add(this.camera); this.camera.add(this.sway); this.sway.add(this.holder);
     const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x5a4a3a, 1.4); this.scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xffe2b8, 2.2); sun.position.set(-1, 2, 1.5); this.scene.add(sun);
-    const metal = std(0x2a2c2f, 0.38, 0.65), poly = std(0x1c1d1f, 0.7, 0.05), glove = std(0x1e2226, 0.85, 0), sleeve = std(0x26414a, 0.9, 0), skin = std(0xb98262, 0.7, 0), tan = std(0x4b4a42, 0.75, 0.05);
-    this.mats.push(metal, poly, glove, sleeve, skin, tan);
-    const dotMat = new THREE.MeshBasicMaterial({ color: 0xff2a1a }); this.mats.push(dotMat);
-
-    // PT-9 Guará (pistola fictícia)
-    {
-      const g = new THREE.Group();
-      const slide = new THREE.Group(); slide.add(box(0.032, 0.034, 0.19, metal, 0, 0.012, -0.02), box(0.006, 0.008, 0.01, metal, 0, 0.033, -0.105), box(0.016, 0.008, 0.008, metal, 0, 0.033, 0.065));
-      g.add(slide);
-      g.add(box(0.03, 0.022, 0.17, poly, 0, -0.016, -0.01));
-      const grip = box(0.03, 0.11, 0.045, poly, 0, -0.07, 0.045); grip.rotation.x = -0.28; g.add(grip);
-      g.add(box(0.006, 0.03, 0.04, poly, 0, -0.04, -0.01));
-      const mag = box(0.024, 0.02, 0.034, metal, 0, -0.125, 0.06); g.add(mag);
-      const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.012, -0.12); g.add(muzzle);
-      // mãos: direita na empunhadura, esquerda apoiando
-      const rh = new THREE.Group(); rh.add(box(0.05, 0.08, 0.06, glove, 0.006, -0.065, 0.05), box(0.06, 0.06, 0.15, sleeve, 0.05, -0.13, 0.15), box(0.02, 0.02, 0.05, glove, -0.02, -0.035, 0.01)); rh.children[1].rotation.set(0.95, -0.25, 0); g.add(rh);
-      const lh = new THREE.Group(); lh.add(box(0.05, 0.07, 0.065, glove, -0.024, -0.07, 0.04), box(0.06, 0.06, 0.15, sleeve, -0.09, -0.14, 0.15)); lh.children[1].rotation.set(0.95, 0.35, 0); g.add(lh);
-      this.guns.push({ root: g, mag, muzzle, slide, hip: new THREE.Vector3(0.15, -0.14, -0.48), ads: new THREE.Vector3(0, -0.037, -0.46) });
-    }
-    // CR-5 Tuiuiú (carabina fictícia) com mira holográfica
-    {
-      const g = new THREE.Group();
-      g.add(box(0.045, 0.06, 0.26, metal, 0, 0, 0), box(0.05, 0.055, 0.24, tan, 0, -0.002, -0.24), cyl(0.011, 0.2, metal, 0, 0.005, -0.44));
-      g.add(box(0.03, 0.012, 0.42, metal, 0, 0.036, -0.1)); // trilho
-      const stock = box(0.04, 0.07, 0.2, tan, 0, -0.025, 0.22); g.add(stock); g.add(box(0.035, 0.1, 0.03, poly, 0, -0.035, 0.33));
-      const grip = box(0.032, 0.09, 0.04, poly, 0, -0.07, 0.08); grip.rotation.x = -0.3; g.add(grip);
-      const mag = new THREE.Group(); const mm = box(0.03, 0.12, 0.06, metal, 0, -0.08, -0.06); mm.rotation.x = 0.18; mag.add(mm); g.add(mag);
-      // mira holográfica: corpo + vidro + ponto vermelho
-      g.add(box(0.044, 0.006, 0.06, poly, 0, 0.046, -0.03), box(0.006, 0.044, 0.06, poly, -0.02, 0.068, -0.03), box(0.006, 0.044, 0.06, poly, 0.02, 0.068, -0.03), box(0.044, 0.006, 0.06, poly, 0, 0.09, -0.03));
-      const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.034, 0.038), new THREE.MeshStandardMaterial({ color: 0x8fb0c0, transparent: true, opacity: 0.18, roughness: 0.05, metalness: 0.4 })); glass.position.set(0, 0.068, -0.045); g.add(glass); this.mats.push(glass.material as THREE.Material);
-      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0012, 8), dotMat); dot.position.set(0, 0.068, -0.044); g.add(dot);
-      const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.005, -0.55); g.add(muzzle);
-      const rh = new THREE.Group(); rh.add(box(0.05, 0.075, 0.06, glove, 0.008, -0.07, 0.09), box(0.075, 0.075, 0.26, sleeve, 0.04, -0.11, 0.24)); rh.children[1].rotation.set(0.3, -0.2, 0); g.add(rh);
-      const lh = new THREE.Group(); lh.add(box(0.06, 0.05, 0.08, glove, -0.012, -0.04, -0.26), box(0.075, 0.075, 0.3, sleeve, -0.07, -0.1, -0.1)); lh.children[1].rotation.set(0.25, 0.45, 0); g.add(lh);
-      this.guns.push({ root: g, mag, muzzle, hip: new THREE.Vector3(0.14, -0.14, -0.4), ads: new THREE.Vector3(0, -0.068, -0.33) });
-    }
+    const metal = std(0x2b2d30, 0.36, 0.7), poly = std(0x1d1e20, 0.72, 0.05), dark = std(0x121315, 0.6, 0.4), tan = std(0x4e4b40, 0.78, 0.05);
+    const glove = std(0x24282c, 0.88, 0), knuckle = std(0x33383c, 0.6, 0.05), sleeve = std(0x2c4550, 0.92, 0), cuff = std(0x191b1d, 0.8, 0);
+    const glass = new THREE.MeshStandardMaterial({ color: 0x8fb0c0, transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.4, depthWrite: false });
+    const dot = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
+    this.mats.push(metal, poly, dark, tan, glove, knuckle, sleeve, cuff, glass, dot);
+    const M: Mats = { metal, poly, dark, tan, glass, dot, arms: { glove, knuckle, sleeve, cuff } };
+    // PT-9 Guará (pistola fictícia) e CR-5 Tuiuiú (carabina fictícia) — modelos em gunmodels.ts
+    const pt = buildPistol(M);
+    this.guns.push({ root: pt.root, mag: pt.mag, muzzle: pt.muzzle, slide: pt.slide, hip: new THREE.Vector3(0.095, -0.1, -0.3), ads: new THREE.Vector3(0, -0.0365, -0.3) });
+    const cr = buildCarbine(M);
+    this.guns.push({ root: cr.root, stock: cr.stock, mag: cr.mag, muzzle: cr.muzzle, hip: new THREE.Vector3(0.14, -0.13, -0.36), ads: new THREE.Vector3(0, -0.068, -0.3) });
     this.guns.forEach((gm, i) => { gm.root.visible = i === 0; gm.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.frustumCulled = false; }); this.holder.add(gm.root); });
     const fm = new THREE.SpriteMaterial({ map: flashTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, color: 0xffd9a0 }); this.mats.push(fm);
     this.flash = new THREE.Sprite(fm); this.flash.scale.setScalar(0.12); this.flash.visible = false;
@@ -111,6 +80,7 @@ export class ViewModel {
       g.mag.position.y = -out * 0.25; g.mag.visible = out < 0.95;
     } else { g.mag.position.y = 0; g.mag.visible = true; }
     this.holder.rotation.set(rx, ry, rz);
+    if (g.stock) g.stock.visible = s.aim < 0.6; // coronha encostada no rosto: fora do quadro na mira
   }
   dispose(): void { this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); }); this.mats.forEach((m) => m.dispose()); }
 }

@@ -4,18 +4,23 @@ import { Rng } from '../util/rng';
 
 export type Face = 'N' | 'S' | 'E' | 'W';
 export interface Rect { x0: number; z0: number; x1: number; z1: number; }
-export interface Building extends Rect { floors: number; style: 'reboco' | 'tijolo'; color: number; face: Face; shop: number; tank: boolean; rebar: boolean; balcony: boolean; ac: number; }
-export interface Road extends Rect { axis: 'x' | 'z'; }
+export interface Building extends Rect { special?: 'batalhao' | 'garagem'; floors: number; style: 'reboco' | 'tijolo'; color: number; face: Face; shop: number; tank: boolean; rebar: boolean; balcony: boolean; ac: number; }
+/** dir: mão única (+1 = sentido crescente do eixo da rua). Ruas estreitas da Vila são de mão única. */
+export interface Road extends Rect { axis: 'x' | 'z'; dir: 1 | -1; }
+export interface Poi { name: string; x: number; z: number; }
 export interface PropXZ { x: number; z: number; rot: number; }
 export interface Car extends PropXZ { color: number; }
 export interface Layout {
   seed: number; bounds: number;
   roads: Road[]; blocks: (Rect & { kind: 'casas' | 'praca' | 'base' })[]; buildings: Building[]; walls: (Rect & { h: number })[];
   lamps: PropXZ[]; poles: PropXZ[]; wires: [number, number][]; bins: PropXZ[]; cars: Car[]; trees: PropXZ[]; benches: PropXZ[];
-  targets: PropXZ[]; barriers: PropXZ[]; spawn: PropXZ;
+  targets: PropXZ[]; barriers: PropXZ[]; spawn: PropXZ; carSpawn: PropXZ; pois: Poi[];
 }
 
 export const SHOP_SIGNS = ['PADARIA ESPERANÇA', 'MERCADINHO DO ZÉ', 'FARMÁCIA BEM-ESTAR', 'BAR DO TONHÃO', 'AÇAÍ DA VILA', 'OFICINA DOIS IRMÃOS', 'SALÃO BELA VISTA', 'LANCHONETE GUANABARA', 'ARMARINHO CRUZEIRO', 'CHAVEIRO 24H', 'PAPELARIA ESTRELA', 'LAN HOUSE CONECTA'] as const;
+/** Letreiros do atlas: lojas + placa do batalhão (índice 12). */
+export const SIGN_TEXTS = [...SHOP_SIGNS, 'UOE · 1º BATALHÃO'] as const;
+export const BATTALION_SIGN = SHOP_SIGNS.length;
 const PALETTE = [0xe8d3a0, 0xd9a47a, 0xb9cfa4, 0x9fc0c8, 0xe6b8b0, 0xf1e6cf, 0xc7b6d6, 0xd6c27a, 0xa9b8a0, 0xe3c9a8, 0x8fb3b0, 0xf0cfa0];
 const CAR_COLORS = [0xd9d9d9, 0x1d1f22, 0x8a1c1c, 0x2c4a7a, 0xe2e2e2, 0x6b6f72, 0x35553a, 0xb8a46a, 0xf2f2f2, 0x3a3a46];
 export const SIDEWALK_H = 0.15;
@@ -23,13 +28,13 @@ export const SIDEWALK_H = 0.15;
 export function generateLayout(seed = 1408): Layout {
   const rng = new Rng(seed);
   const B = 112;
-  const L: Layout = { seed, bounds: B, roads: [], blocks: [], buildings: [], walls: [], lamps: [], poles: [], wires: [], bins: [], cars: [], trees: [], benches: [], targets: [], barriers: [], spawn: { x: 0, z: 0, rot: 0 } };
+  const L: Layout = { seed, bounds: B, roads: [], blocks: [], buildings: [], walls: [], lamps: [], poles: [], wires: [], bins: [], cars: [], trees: [], benches: [], targets: [], barriers: [], spawn: { x: 0, z: 0, rot: 0 }, carSpawn: { x: 0, z: 0, rot: 0 }, pois: [] };
   // eixos de ruas com irregularidade (ruas estreitas: 6–8 m de asfalto)
   const xs = [-70, -22, 26, 72].map((v) => v + rng.range(-4, 4));
   const zs = [-66, -18, 30, 76].map((v) => v + rng.range(-4, 4));
   const wx = xs.map(() => rng.pick([6, 6.5, 7, 8])), wz = zs.map(() => rng.pick([6, 6.5, 7, 8]));
-  xs.forEach((x, i) => L.roads.push({ axis: 'z', x0: x - wx[i] / 2, x1: x + wx[i] / 2, z0: -B, z1: B }));
-  zs.forEach((z, i) => L.roads.push({ axis: 'x', z0: z - wz[i] / 2, z1: z + wz[i] / 2, x0: -B, x1: B }));
+  xs.forEach((x, i) => L.roads.push({ axis: 'z', dir: i % 2 === 0 ? 1 : -1, x0: x - wx[i] / 2, x1: x + wx[i] / 2, z0: -B, z1: B }));
+  zs.forEach((z, i) => L.roads.push({ axis: 'x', dir: i % 2 === 0 ? -1 : 1, z0: z - wz[i] / 2, z1: z + wz[i] / 2, x0: -B, x1: B }));
   const xEdges = [-B, ...xs.flatMap((x, i) => [x - wx[i] / 2, x + wx[i] / 2]), B];
   const zEdges = [-B, ...zs.flatMap((z, i) => [z - wz[i] / 2, z + wz[i] / 2]), B];
   // quarteirões (calçada elevada = retângulo inteiro do quarteirão)
@@ -83,6 +88,18 @@ export function generateLayout(seed = 1408): Layout {
   for (const b of L.blocks) if (b.kind === 'casas') for (let k = 0; k < 3; k++) {
     const onX = rng.chance(0.5);
     L.bins.push(onX ? { x: rng.range(b.x0 + 4, b.x1 - 4), z: rng.chance(0.5) ? b.z0 + 0.7 : b.z1 - 0.7, rot: 0 } : { x: rng.chance(0.5) ? b.x0 + 0.7 : b.x1 - 0.7, z: rng.range(b.z0 + 4, b.z1 - 4), rot: 0 });
+  }
+  // pontos de patrulha (GPS): fachadas de lojas conhecidas, longe do batalhão e entre si
+  const bx = L.spawn.x, bz = L.spawn.z; const used = new Set<number>();
+  const shops = L.buildings.filter((b) => b.shop >= 0 && !b.special).map((b) => {
+    const mx = (b.x0 + b.x1) / 2, mz = (b.z0 + b.z1) / 2; const o = 3.2;
+    const p = b.face === 'N' ? { x: mx, z: b.z0 - o } : b.face === 'S' ? { x: mx, z: b.z1 + o } : b.face === 'E' ? { x: b.x1 + o, z: mz } : { x: b.x0 - o, z: mz };
+    return { b, ...p, d: Math.hypot(p.x - bx, p.z - bz) };
+  }).filter((s) => Math.abs(s.x) < B - 8 && Math.abs(s.z) < B - 8).sort((a, b) => a.d - b.d);
+  for (const s of shops) {
+    if (L.pois.length >= 3) break;
+    if (s.d < 45 || used.has(s.b.shop) || L.pois.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < 45)) continue;
+    used.add(s.b.shop); L.pois.push({ name: SHOP_SIGNS[s.b.shop], x: s.x, z: s.z });
   }
   return L;
 }
@@ -150,8 +167,9 @@ function fillBase(rng: Rng, r: Rect, L: Layout): void {
   L.walls.push({ x0: gate + 3, x1: r.x1, z0: r.z1 - t, z1: r.z1, h });
   L.walls.push({ x0: r.x0, x1: r.x0 + t, z0: r.z0, z1: r.z1, h });
   L.walls.push({ x0: r.x1 - t, x1: r.x1, z0: r.z0, z1: r.z1, h });
-  // galpão da base
-  L.buildings.push({ x0: r.x0 + 1, x1: r.x0 + 13, z0: r.z0 + 1, z1: r.z0 + 11, floors: 2, style: 'reboco', color: 0x8fa3a8, face: 'E', shop: -1, tank: true, rebar: false, balcony: false, ac: 2 });
+  // garagem (galpão) e prédio do 1º Batalhão da UOE (base do jogador)
+  L.buildings.push({ special: 'garagem', x0: r.x0 + 1, x1: r.x0 + 13, z0: r.z0 + 1, z1: r.z0 + 11, floors: 2, style: 'reboco', color: 0x8fa3a8, face: 'E', shop: -1, tank: true, rebar: false, balcony: false, ac: 2 });
+  L.buildings.push({ special: 'batalhao', x0: r.x0 + 1, x1: r.x0 + 14, z0: r.z0 + 13, z1: r.z1 - 1.5, floors: 3, style: 'reboco', color: 0x7f97a0, face: 'E', shop: BATTALION_SIGN, tank: true, rebar: false, balcony: true, ac: 2 });
   // estande: linha de tiro ao fundo (sul), divisórias e alvos em distâncias variadas
   for (let k = 0; k < 8; k++) {
     const x = r.x0 + 16 + k * ((r.x1 - r.x0 - 20) / 7);
@@ -160,6 +178,7 @@ function fillBase(rng: Rng, r: Rect, L: Layout): void {
   }
   L.walls.push({ x0: r.x0 + 14, x1: r.x1 - 2, z0: r.z0 + 0.4, z1: r.z0 + 1.2, h: 3.2 }); // espaldão
   for (let k = 0; k < 3; k++) L.walls.push({ x0: r.x0 + 16 + k * 8, x1: r.x0 + 16.4 + k * 8, z0: r.z1 - 14, z1: r.z1 - 11, h: 1.2 }); // barricadas
-  L.spawn = { x: gate, z: r.z1 - 6, rot: 0 };
+  L.spawn = { x: r.x0 + 17.5, z: r.z1 - 8, rot: 0 };
+  L.carSpawn = { x: gate, z: r.z1 - 7, rot: Math.PI }; // viatura de frente para o portão (sul)
   void rng;
 }

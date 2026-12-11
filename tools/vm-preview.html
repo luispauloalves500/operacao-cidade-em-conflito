@@ -1,0 +1,13 @@
+<!doctype html><html><body style="margin:0;background:#8aa"><script type="module">
+import * as THREE from 'three';
+import { ViewModel } from '../src/combat/viewmodel';
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(960, 540); document.body.appendChild(r.domElement);
+const env = new THREE.PMREMGenerator(r).fromScene(new (await import('three/examples/jsm/environments/RoomEnvironment.js')).RoomEnvironment()).texture;
+const vm = new ViewModel(new THREE.Texture()); vm.scene.environment = env; vm.aspect(960 / 540); vm.scene.background = new THREE.Color(0x9fb3bf);
+const q = new URLSearchParams(location.search); const gun = +(q.get('g') || 0), aim = +(q.get('aim') || 0);
+vm.guns.forEach((g, i) => g.root.visible = i === gun); vm.current = gun;
+for (let i = 0; i < 30; i++) vm.update(1 / 30, { aim, reload: 0, bob: 0, move: 0, sprint: 0, crouch: 0, lookX: 0, lookY: 0, land: 0, headBob: false });
+let cam = vm.camera;
+if (q.get('side')) { vm.scene.updateMatrixWorld(true); const t = new THREE.Vector3(); vm.guns[gun].root.getWorldPosition(t); cam = new THREE.PerspectiveCamera(30, 960/540, 0.01, 10); const s = q.get('side'); cam.position.copy(t).add(s==='r' ? new THREE.Vector3(0.9, 0.1, 0.05) : s==='l' ? new THREE.Vector3(-0.9, 0.1, 0.05) : new THREE.Vector3(0.35, 0.25, 0.8)); cam.lookAt(t.x, t.y - 0.04, t.z - (gun ? 0.1 : 0)); }
+r.render(vm.scene, cam); window.done = true;
+</script></body></html>

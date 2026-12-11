@@ -1,17 +1,20 @@
 /** Entrada unificada: teclado/mouse (pointer lock) + gamepad (mapeamento padrão), com zona morta. */
 export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'crouch' | 'sprint' | 'fire' | 'aim' | 'reload' | 'switch' | 'interact' | 'pause' | 'perf'
-  | 'menuUp' | 'menuDown' | 'menuLeft' | 'menuRight' | 'confirm' | 'cancel';
+  | 'menuUp' | 'menuDown' | 'menuLeft' | 'menuRight' | 'confirm' | 'cancel' | 'siren' | 'horn' | 'camera' | 'recover' | 'handbrake';
 const KEYS: Record<Action, string[]> = {
   forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
   jump: ['Space'], crouch: ['KeyC', 'ControlLeft'], sprint: ['ShiftLeft', 'ShiftRight'], fire: [], aim: [], reload: ['KeyR'],
   switch: ['KeyQ', 'Digit1', 'Digit2'], interact: ['KeyE'], pause: ['Escape', 'KeyP'], perf: ['F3'],
   menuUp: ['ArrowUp', 'KeyW'], menuDown: ['ArrowDown', 'KeyS'], menuLeft: ['ArrowLeft', 'KeyA'], menuRight: ['ArrowRight', 'KeyD'],
   confirm: ['Enter', 'Space'], cancel: ['Escape', 'Backspace'],
+  // viatura
+  siren: ['KeyF'], horn: ['KeyH'], camera: ['KeyV', 'KeyC'], recover: ['KeyR'], handbrake: ['Space'],
 };
 // Gamepad padrão: 0=A 1=B 2=X 3=Y 4=LB 5=RB 6=LT 7=RT 9=Start 10=L3 12-15=D-pad
 const PAD: Record<Action, number[]> = {
   forward: [], back: [], left: [], right: [], jump: [0], crouch: [1], sprint: [10], fire: [7, 5], aim: [6, 4], reload: [2], switch: [3],
   interact: [2], pause: [9], perf: [8], menuUp: [12], menuDown: [13], menuLeft: [14], menuRight: [15], confirm: [0], cancel: [1, 9],
+  siren: [3], horn: [10], camera: [1], recover: [13], handbrake: [0],
 };
 const MOUSE: Partial<Record<Action, number>> = { fire: 0, aim: 2 };
 
@@ -30,7 +33,7 @@ export class Input {
   private stickNav = { y: 0, x: 0 }; private stickPrevNav = { y: 0, x: 0 };
   mouseDX = 0; mouseDY = 0; wheel = 0;
   padMove: [number, number] = [0, 0]; padLook: [number, number] = [0, 0];
-  padConnected = false; lastDevice: 'kb' | 'pad' = 'kb';
+  padConnected = false; lastDevice: 'kb' | 'pad' = 'kb'; private padVals: number[] = [];
   constructor(target: Window = window) {
     target.addEventListener('keydown', (e) => {
       if (e.code === 'Tab' || e.code === 'F3' || e.code === 'Space') e.preventDefault();
@@ -51,7 +54,8 @@ export class Input {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const p = Array.from(pads).find((g) => g && g.connected) || null;
     this.padConnected = !!p;
-    if (!p) { this.padMove = [0, 0]; this.padLook = [0, 0]; this.stickNav = { x: 0, y: 0 }; return; }
+    if (!p) { this.padVals = []; this.padMove = [0, 0]; this.padLook = [0, 0]; this.stickNav = { x: 0, y: 0 }; return; }
+    this.padVals = p.buttons.map((b) => b.value || (b.pressed ? 1 : 0));
     p.buttons.forEach((b, i) => { if (b.pressed || b.value > 0.5) this.padDown.add(i); });
     this.padMove = radialDeadzone(p.axes[0] || 0, p.axes[1] || 0, 0.18);
     this.padLook = radialDeadzone(p.axes[2] || 0, p.axes[3] || 0, 0.15);
@@ -76,6 +80,8 @@ export class Input {
     return false;
   }
   keyPressed(code: string): boolean { return this.pressedKeys.has(code); }
+  /** Valor analógico de um botão do gamepad (gatilhos 6/7). */
+  padValue(i: number): number { return this.padVals[i] ?? 0; }
   /** Eixo de movimento combinado (x = direita, y = frente). */
   move(): [number, number] {
     let x = (this.held('right') ? 1 : 0) - (this.held('left') ? 1 : 0);

@@ -1,4 +1,4 @@
-/** HUD discreto (GDD §06): objetivo sup. esq., minimapa inf. esq., vida/proteção, munição, retícula dinâmica, painel de desempenho. */
+/** HUD discreto (GDD §06): GPS com rota (CP02), velocímetro da viatura, objetivo sup. esq., minimapa inf. esq., vida/proteção, munição, retícula dinâmica, painel de desempenho. */
 import type { Layout } from '../world/layout';
 
 const $ = <T extends HTMLElement>(root: HTMLElement, sel: string) => root.querySelector(sel) as T;
@@ -7,11 +7,17 @@ export class Hud {
   private ammoN: HTMLElement; private ammoR: HTMLElement; private ammoW: HTMLElement; private ammoSt: HTMLElement;
   private perf: HTMLElement; private toastEl: HTMLElement; private click: HTMLElement; private scope: HTMLElement;
   private mini: HTMLCanvasElement; private mctx: CanvasRenderingContext2D; private map: HTMLCanvasElement; private mapScale = 1; private mapB = 1;
+  private objS: HTMLElement; private gps: HTMLElement; private gpsArr: HTMLElement; private gpsN: HTMLElement; private gpsD: HTMLElement;
+  private drive: HTMLElement; private kmh: HTMLElement; private gear: HTMLElement; private sir: HTMLElement; private dmg: HTMLElement; private prompt: HTMLElement; private ammo: HTMLElement;
+  private route: [number, number][] | null = null; private markers: { x: number; z: number; color: string; r: number }[] = [];
   private cache = new Map<HTMLElement, string>(); private hitT = 0; private toastT = 0; private miniT = 0;
   constructor() {
     const r = document.createElement('div'); r.id = 'hud'; r.className = 'hidden';
     r.innerHTML = `<div id="scope"></div><div id="cross"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="d"></i></div><div id="hit"></div>
-      <div id="obj"><div class="h">OBJETIVO · CP01</div><div class="b"></div></div>
+      <div id="obj"><div class="h">OBJETIVO · CP02</div><div class="b"></div><div class="s"></div></div>
+      <div id="gps" class="hidden"><div class="arr">▲</div><div class="n"></div><div class="d"></div></div>
+      <div id="drive" class="hidden"><div><span class="kmh">0</span> <span class="u">KM/H</span></div><div class="row"><span class="g">N</span> · <span class="sir">SIRENE OFF</span></div><div class="dmg"><i></i></div></div>
+      <div id="prompt" class="hidden"></div>
       <div id="vitals">VIDA<div class="vbar"><i style="width:100%;background:#d8d2c0"></i></div>PROTEÇÃO<div class="vbar"><i style="width:100%;background:#4a8fb0"></i></div></div>
       <canvas id="mini" width="180" height="180"></canvas>
       <div id="ammo"><div class="st"></div><div><span class="n">0</span> <span class="r">/ 0</span></div><div class="w"></div></div>
@@ -20,6 +26,8 @@ export class Hud {
     this.cross = $(r, '#cross'); this.hitEl = $(r, '#hit'); this.objB = $(r, '#obj .b');
     this.ammoN = $(r, '#ammo .n'); this.ammoR = $(r, '#ammo .r'); this.ammoW = $(r, '#ammo .w'); this.ammoSt = $(r, '#ammo .st');
     this.perf = $(r, '#perf'); this.toastEl = $(r, '#toast'); this.click = $(r, '#clickToPlay'); this.scope = $(r, '#scope');
+    this.objS = $(r, '#obj .s'); this.gps = $(r, '#gps'); this.gpsArr = $(r, '#gps .arr'); this.gpsN = $(r, '#gps .n'); this.gpsD = $(r, '#gps .d');
+    this.drive = $(r, '#drive'); this.kmh = $(r, '#drive .kmh'); this.gear = $(r, '#drive .g'); this.sir = $(r, '#drive .sir'); this.dmg = $(r, '#drive .dmg i'); this.prompt = $(r, '#prompt'); this.ammo = $(r, '#ammo');
     this.mini = $(r, '#mini'); this.mctx = this.mini.getContext('2d')!;
     this.map = document.createElement('canvas');
   }
@@ -35,7 +43,19 @@ export class Hud {
     for (const b of L.buildings) { c.fillStyle = b.shop >= 0 ? '#a08a5a' : '#8c949a'; c.fillRect(X(b.x0), X(b.z0), (b.x1 - b.x0) * k, (b.z1 - b.z0) * k); }
     c.fillStyle = '#5d7d49'; for (const t of L.trees) { c.beginPath(); c.arc(X(t.x), X(t.z), 2.5, 0, 7); c.fill(); }
     c.fillStyle = '#e0a23a'; for (const t of L.targets) c.fillRect(X(t.x) - 1.5, X(t.z) - 1.5, 3, 3);
+    const bat = L.buildings.find((b) => b.special === 'batalhao'); if (bat) { c.fillStyle = '#2f6f80'; c.fillRect(X(bat.x0), X(bat.z0), (bat.x1 - bat.x0) * k, (bat.z1 - bat.z0) * k); }
   }
+  /** Extras do CP02: linha secundária do objetivo, GPS, painel da viatura, prompt de interação, rota e marcadores do minimapa. */
+  extra(s: { sub: string; gps: { name: string; dist: number; rel: number } | null; drive: { kmh: number; gear: string; siren: boolean; damage: number } | null; prompt: string; route: [number, number][] | null; markers: { x: number; z: number; color: string; r: number }[] }): void {
+    this.set(this.objS, s.sub);
+    this.gps.classList.toggle('hidden', !s.gps);
+    if (s.gps) { this.set(this.gpsN, s.gps.name); this.set(this.gpsD, s.gps.dist >= 1000 ? `${(s.gps.dist / 1000).toFixed(1)} km` : `${Math.round(s.gps.dist)} m`); this.gpsArr.style.transform = `rotate(${(-s.gps.rel * 180 / Math.PI).toFixed(0)}deg)`; }
+    this.drive.classList.toggle('hidden', !s.drive); this.ammo.classList.toggle('hidden', !!s.drive);
+    if (s.drive) { this.set(this.kmh, String(Math.round(s.drive.kmh))); this.set(this.gear, s.drive.gear); this.set(this.sir, s.drive.siren ? 'SIRENE ON' : 'SIRENE OFF'); this.sir.classList.toggle('on', s.drive.siren); this.dmg.style.width = `${Math.max(0, 100 - s.drive.damage)}%`; }
+    this.prompt.classList.toggle('hidden', !s.prompt); if (s.prompt) { if (this.cache.get(this.prompt) !== s.prompt) { this.cache.set(this.prompt, s.prompt); this.prompt.innerHTML = s.prompt; } }
+    this.route = s.route; this.markers = s.markers;
+  }
+  get gpsText(): string { return this.gps.classList.contains('hidden') ? '' : `${this.gpsN.textContent} ${this.gpsD.textContent}`; }
   update(dt: number, s: { objective: string; mag: number; reserve: number; weapon: string; status: string; spreadPx: number; aim: number; x: number; z: number; yaw: number; perf: string | null; locked: boolean; playing: boolean }): void {
     this.set(this.objB, s.objective); this.set(this.ammoN, String(s.mag)); this.set(this.ammoR, `/ ${s.reserve}`); this.set(this.ammoW, s.weapon.toUpperCase()); this.set(this.ammoSt, s.status);
     this.ammoN.style.color = s.mag === 0 ? '#ff6a4a' : '';
@@ -55,6 +75,12 @@ export class Hud {
     c.clearRect(0, 0, 180, 180); c.save(); c.beginPath(); c.arc(R, R, R - 2, 0, 7); c.clip();
     c.translate(R, R); c.rotate(yaw);
     c.drawImage(this.map, -(x + this.mapB) * this.mapScale, -(z + this.mapB) * this.mapScale);
+    const k = this.mapScale; const P = (wx: number, wz: number): [number, number] => [(wx - x) * k, (wz - z) * k];
+    if (this.route && this.route.length > 1) {
+      c.lineJoin = 'round'; c.lineCap = 'round';
+      for (const [w, col] of [[6, 'rgba(0,0,0,0.55)'], [3.2, '#f0b040']] as const) { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); this.route.forEach(([rx, rz], i) => { const [px, py] = P(rx, rz); if (i) c.lineTo(px, py); else c.moveTo(px, py); }); c.stroke(); }
+    }
+    for (const m of this.markers) { const [px, py] = P(m.x, m.z); c.fillStyle = m.color; c.strokeStyle = 'rgba(0,0,0,0.7)'; c.lineWidth = 1.5; c.beginPath(); c.arc(px, py, m.r, 0, 7); c.fill(); c.stroke(); }
     c.restore();
     c.fillStyle = '#e0a23a'; c.beginPath(); c.moveTo(R, R - 8); c.lineTo(R + 6, R + 6); c.lineTo(R, R + 3); c.lineTo(R - 6, R + 6); c.closePath(); c.fill();
     c.fillStyle = 'rgba(255,255,255,0.7)'; c.font = 'bold 11px sans-serif'; c.textAlign = 'center';

@@ -2,7 +2,7 @@
  *  Cada material ganha mapa de cor + normal (derivado da altura) e, nas fachadas, rugosidade (vidro reflete o céu). */
 import * as THREE from 'three';
 import { Rng } from '../util/rng';
-import { SHOP_SIGNS } from './layout';
+import { SIGN_TEXTS } from './layout';
 
 type Ctx = CanvasRenderingContext2D;
 function canvas(w: number, h = w): [HTMLCanvasElement, Ctx] {
@@ -142,11 +142,11 @@ export function makeCityTextures(aniso: number, normals: boolean, S = 512): City
   for (let i = 0; i < 5; i++) { rfx.fillStyle = 'rgba(40,45,35,0.06)'; rfx.beginPath(); rfx.arc(rng.range(0, 256), rng.range(0, 256), rng.range(10, 40), 0, 7); rfx.fill(); }
   const roof: TexSet = { map: T(rf, true), normalMap: N(rf, 1.6) };
 
-  // LETREIROS (atlas 2 colunas × 6 linhas)
-  const [sg, sgx] = canvas(1024, 768); const cw = 512, ch = 128;
-  SHOP_SIGNS.forEach((name, k) => {
+  // LETREIROS (atlas 2 colunas × 7 linhas; o último é a placa do batalhão)
+  const [sg, sgx] = canvas(1024, 896); const cw = 512, ch = 128;
+  SIGN_TEXTS.forEach((name, k) => {
     const x = (k % 2) * cw, y = Math.floor(k / 2) * ch; const bgs = ['#b8322a', '#1f5d8a', '#2e7d4f', '#d9a21b', '#6a2c7a', '#e7e2d6', '#c4531f', '#20201f'];
-    const bg = bgs[k % bgs.length]; sgx.fillStyle = bg; sgx.fillRect(x + 4, y + 8, cw - 8, ch - 16);
+    const bg = k === 12 ? '#123a44' : bgs[k % bgs.length]; sgx.fillStyle = bg; sgx.fillRect(x + 4, y + 8, cw - 8, ch - 16);
     sgx.strokeStyle = 'rgba(255,255,255,0.65)'; sgx.lineWidth = 4; sgx.strokeRect(x + 12, y + 16, cw - 24, ch - 32);
     sgx.fillStyle = bg === '#e7e2d6' || bg === '#d9a21b' ? '#1d1d1d' : '#fbf6e8';
     sgx.font = 'bold 46px "Arial Black", Impact, sans-serif'; sgx.textAlign = 'center'; sgx.textBaseline = 'middle';

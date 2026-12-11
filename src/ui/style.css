@@ -50,3 +50,16 @@ h2 { letter-spacing: 0.12em; text-transform: uppercase; color: var(--ambar); mar
 #toast.on { opacity: 1; }
 #clickToPlay { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); font-size: 14px; letter-spacing: 0.15em; opacity: 0.85; background: rgba(0,0,0,0.5); padding: 8px 14px; }
 #scope { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.35) 100%); opacity: 0; transition: opacity 0.15s; }
+/* CP02 — viatura, GPS, prompts */
+#obj .s { font-size: 12px; margin-top: 4px; opacity: 0.75; }
+#gps { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; background: rgba(10,22,26,0.62); padding: 6px 14px 6px 8px; border-radius: 18px; border: 1px solid rgba(224,162,58,0.45); font-size: 13px; letter-spacing: 0.06em; text-shadow: 0 1px 4px #000; }
+#gps .arr { width: 26px; height: 26px; display: grid; place-items: center; color: var(--ambar); font-size: 20px; font-weight: 800; transition: transform 0.08s linear; }
+#gps .d { color: var(--ambar); font-weight: 700; min-width: 48px; text-align: right; }
+#gps.hidden, #drive.hidden, #prompt.hidden { display: none; }
+#drive { position: absolute; right: 26px; bottom: 22px; text-align: right; text-shadow: 0 2px 6px rgba(0,0,0,0.8); }
+#drive .kmh { font-size: 46px; font-weight: 800; line-height: 1; } #drive .u { font-size: 13px; opacity: 0.7; letter-spacing: 0.2em; }
+#drive .row { font-size: 12px; letter-spacing: 0.18em; margin-top: 4px; } #drive .sir { color: #6a8cff; } #drive .sir.on { color: #ff4a3a; animation: blink 0.5s steps(2) infinite; }
+#drive .dmg { width: 140px; height: 4px; background: rgba(255,255,255,0.15); margin: 6px 0 0 auto; } #drive .dmg i { display: block; height: 100%; background: #d8d2c0; }
+@keyframes blink { 50% { opacity: 0.35; } }
+#prompt { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); background: rgba(10,22,26,0.7); padding: 7px 14px; border-radius: 4px; font-size: 14px; letter-spacing: 0.06em; border-left: 3px solid var(--ambar); }
+#prompt b { color: var(--ambar); }

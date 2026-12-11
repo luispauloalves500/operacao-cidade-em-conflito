@@ -22,7 +22,7 @@ describe('Configurações', () => {
   });
   it('JSON corrompido volta ao padrão', () => { expect(loadSettings({ getItem: () => '{oops' })).toEqual(DEFAULT_SETTINGS); });
   it('perfis ficam mais pesados em ordem', () => {
-    for (let i = 1; i < PRESET_ORDER.length; i++) { const a = PRESETS[PRESET_ORDER[i - 1]], b = PRESETS[PRESET_ORDER[i]]; expect(b.viewDistance).toBeGreaterThan(a.viewDistance); expect(b.detailDistance).toBeGreaterThanOrEqual(a.detailDistance); expect(b.shadows).toBeGreaterThanOrEqual(a.shadows); }
+    for (let i = 1; i < PRESET_ORDER.length; i++) { const a = PRESETS[PRESET_ORDER[i - 1]], b = PRESETS[PRESET_ORDER[i]]; expect(b.viewDistance).toBeGreaterThan(a.viewDistance); expect(b.detailDistance).toBeGreaterThanOrEqual(a.detailDistance); expect(b.shadows).toBeGreaterThanOrEqual(a.shadows); expect(b.traffic).toBeGreaterThan(a.traffic); expect(b.peds).toBeGreaterThan(a.peds); expect(b.simNear).toBeGreaterThan(a.simNear); }
   });
   it('sugestão de perfil conservadora', () => { expect(suggestPreset(2, false)).toBe('baixo'); expect(suggestPreset(8, true)).toBe('baixo'); expect(suggestPreset(4, false)).toBe('medio'); expect(suggestPreset(12, false)).toBe('alto'); });
 });

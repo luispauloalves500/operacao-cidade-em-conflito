@@ -13,12 +13,16 @@ export interface GraphicsPreset {
   anisotropy: number;
   backdropHouses: number;  // densidade do morro ao fundo
   dynamicRes: boolean;
+  traffic: number;         // carros de trânsito ativos (CP02)
+  peds: number;            // pedestres ativos
+  simNear: number;         // raio de simulação completa (fora dele: LOD de simulação)
+  actorDistance: number;   // distância de render de carros/pedestres
 }
 export const PRESETS: Record<PresetId, GraphicsPreset> = {
-  baixo: { label: 'Baixo', pixelRatio: 0.75, maxDpr: 1, shadows: 0, shadowRange: 0, viewDistance: 110, detailDistance: 45, propDistance: 55, antialias: false, anisotropy: 1, backdropHouses: 500, dynamicRes: true },
-  medio: { label: 'Médio', pixelRatio: 1, maxDpr: 1, shadows: 1024, shadowRange: 45, viewDistance: 170, detailDistance: 75, propDistance: 90, antialias: false, anisotropy: 4, backdropHouses: 1200, dynamicRes: true },
-  alto: { label: 'Alto', pixelRatio: 1, maxDpr: 1.5, shadows: 2048, shadowRange: 60, viewDistance: 240, detailDistance: 110, propDistance: 130, antialias: true, anisotropy: 8, backdropHouses: 2200, dynamicRes: false },
-  ultra: { label: 'Ultra', pixelRatio: 1, maxDpr: 2, shadows: 2048, shadowRange: 80, viewDistance: 320, detailDistance: 160, propDistance: 180, antialias: true, anisotropy: 16, backdropHouses: 3200, dynamicRes: false },
+  baixo: { label: 'Baixo', pixelRatio: 0.75, maxDpr: 1, shadows: 0, shadowRange: 0, viewDistance: 110, detailDistance: 45, propDistance: 55, antialias: false, anisotropy: 1, backdropHouses: 500, dynamicRes: true, traffic: 8, peds: 16, simNear: 70, actorDistance: 80 },
+  medio: { label: 'Médio', pixelRatio: 1, maxDpr: 1, shadows: 1024, shadowRange: 45, viewDistance: 170, detailDistance: 75, propDistance: 90, antialias: false, anisotropy: 4, backdropHouses: 1200, dynamicRes: true, traffic: 14, peds: 30, simNear: 100, actorDistance: 110 },
+  alto: { label: 'Alto', pixelRatio: 1, maxDpr: 1.5, shadows: 2048, shadowRange: 60, viewDistance: 240, detailDistance: 110, propDistance: 130, antialias: true, anisotropy: 8, backdropHouses: 2200, dynamicRes: false, traffic: 20, peds: 45, simNear: 130, actorDistance: 150 },
+  ultra: { label: 'Ultra', pixelRatio: 1, maxDpr: 2, shadows: 2048, shadowRange: 80, viewDistance: 320, detailDistance: 160, propDistance: 180, antialias: true, anisotropy: 16, backdropHouses: 3200, dynamicRes: false, traffic: 26, peds: 60, simNear: 160, actorDistance: 190 },
 };
 export const PRESET_ORDER: PresetId[] = ['baixo', 'medio', 'alto', 'ultra'];
 

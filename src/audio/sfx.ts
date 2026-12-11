@@ -43,6 +43,42 @@ export class Sfx {
   step(sprint: boolean): void { this.noise(sprint ? 0.09 : 0.07, 'bandpass', sprint ? 520 : 420, 1.2, sprint ? 0.22 : 0.13); }
   land(): void { this.noise(0.14, 'lowpass', 400, 1, 0.35); }
   ui(): void { this.tone(660, 0.05, 0.08, 'sine'); }
+  // ---- viatura (CP02) ----
+  private eng: { o1: OscillatorNode; o2: OscillatorNode; g: GainNode; f: BiquadFilterNode; scr: GainNode; sir: { o: OscillatorNode; lfo: OscillatorNode; g: GainNode } | null } | null = null;
+  /** Motor: dois osciladores (serra + quadrada sub) filtrados, frequência pela rotação. */
+  engineStart(): void {
+    const ctx = this.ctx; if (!ctx || this.eng) return;
+    const o1 = ctx.createOscillator(); o1.type = 'sawtooth'; const o2 = ctx.createOscillator(); o2.type = 'square';
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500; f.Q.value = 2;
+    const g = ctx.createGain(); g.gain.value = 0.0001; o1.connect(f); o2.connect(f); f.connect(g).connect(this.fx); o1.start(); o2.start();
+    const ns = ctx.createBufferSource(); ns.buffer = this.noiseBuf; ns.loop = true; const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 2400; nf.Q.value = 3;
+    const scr = ctx.createGain(); scr.gain.value = 0; ns.connect(nf).connect(scr).connect(this.fx); ns.start();
+    this.eng = { o1, o2, g, f, scr, sir: null };
+  }
+  engineStop(): void {
+    const e = this.eng; if (!e || !this.ctx) return; const t = this.ctx.currentTime;
+    e.g.gain.setTargetAtTime(0.0001, t, 0.1); e.scr.gain.setTargetAtTime(0, t, 0.05); this.siren(false);
+    setTimeout(() => { try { e.o1.stop(); e.o2.stop(); } catch { /* já parado */ } }, 600); this.eng = null;
+  }
+  engineUpdate(rpm01: number, throttle: number, skid: number): void {
+    const e = this.eng; if (!e || !this.ctx) return; const t = this.ctx.currentTime;
+    const f = 38 + rpm01 * 120; e.o1.frequency.setTargetAtTime(f, t, 0.05); e.o2.frequency.setTargetAtTime(f * 0.5, t, 0.05);
+    e.f.frequency.setTargetAtTime(300 + rpm01 * 900 + throttle * 600, t, 0.05); e.g.gain.setTargetAtTime(0.05 + throttle * 0.07 + rpm01 * 0.04, t, 0.08);
+    e.scr.gain.setTargetAtTime(skid > 0.35 ? (skid - 0.35) * 0.25 : 0, t, 0.05);
+  }
+  /** Sirene: varredura (wail) 650–1350 Hz por LFO. */
+  siren(on: boolean): void {
+    const ctx = this.ctx, e = this.eng; if (!ctx || !e) return;
+    if (on && !e.sir) {
+      const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = 950; const lfo = ctx.createOscillator(); lfo.frequency.value = 0.42; const lg = ctx.createGain(); lg.gain.value = 360;
+      lfo.connect(lg).connect(o.frequency); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2600; const g = ctx.createGain(); g.gain.value = 0.06;
+      o.connect(f).connect(g).connect(this.fx); o.start(); lfo.start(); e.sir = { o, lfo, g };
+    } else if (!on && e.sir) { const s = e.sir; s.g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.05); setTimeout(() => { try { s.o.stop(); s.lfo.stop(); } catch { /* ok */ } }, 300); e.sir = null; }
+  }
+  horn(): void { this.tone(415, 0.35, 0.16, 'sawtooth'); this.tone(520, 0.35, 0.12, 'sawtooth'); }
+  honk(dist: number): void { const g = Math.max(0.02, 0.12 - dist * 0.002); this.tone(380, 0.25, g, 'sawtooth'); this.tone(470, 0.25, g * 0.7, 'sawtooth'); }
+  crash(power: number): void { const g = Math.min(1, 0.25 + power * 0.06); this.noise(0.35, 'lowpass', 900, 0.7, g); this.noise(0.5, 'bandpass', 2500, 2, g * 0.35, 0.005); this.tone(90, 0.2, g * 0.5, 'triangle', 0.5); }
+  door(): void { this.noise(0.08, 'lowpass', 700, 1, 0.35); this.tone(160, 0.06, 0.2, 'square', 0.6, 0.02); }
   private ambience(): void {
     const ctx = this.ctx!; const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
     const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 320; src.connect(f).connect(this.amb); src.start();

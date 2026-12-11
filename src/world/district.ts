@@ -21,7 +21,7 @@ export class District {
   readonly chunks: Chunk[] = [];
   readonly props: PropSet[] = [];
   readonly collision = new CollisionWorld(8);
-  readonly materials: THREE.Material[] = [];
+  readonly materials: THREE.Material[] = []; carMaterial!: THREE.Material;
   readonly geometries: THREE.BufferGeometry[] = [];
   triangles = 0;
   private wires!: THREE.LineSegments;
@@ -42,6 +42,7 @@ export class District {
       prop: std({ vertexColors: true, roughness: 0.7 }),
       car: std({ vertexColors: true, roughness: 0.32, metalness: 0.35, envMapIntensity: 1.2 }),
     };
+    this.carMaterial = M.car;
     const rng = new Rng(layout.seed ^ 0x5eed);
     const B = layout.bounds; const nC = Math.ceil((2 * B) / CHUNK);
     type CB = Record<'facade' | 'brick' | 'shop' | 'roof' | 'sidewalk' | 'sign' | 'detail', GeoBuilder>;
@@ -158,7 +159,7 @@ export class District {
       const L = f === 'N' || f === 'S' ? bd.x1 - bd.x0 : bd.z1 - bd.z0;
       const n = Math.max(1, Math.round(L / 3.2)); const u1 = n / 2;
       const isFront = f === bd.face;
-      if (isFront && bd.shop >= 0) {
+      if (isFront && bd.shop >= 0 && !bd.special) {
         const ns = Math.max(1, Math.round(L / 4));
         cb.shop.wall(f, bd.x0, bd.z0, bd.x1, bd.z1, y0, y0 + FLOOR_H, [rng.chance(0.5) ? 0 : 0.5, 0, (rng.chance(0.5) ? 0 : 0.5) + ns / 2, 1], tint.clone().lerp(new THREE.Color(0xffffff), 0.6), 0.7);
         if (bd.floors > 1) wallB.wall(f, bd.x0, bd.z0, bd.x1, bd.z1, y0 + FLOOR_H, top, [0, 0, u1, (bd.floors - 1) / 2], tint);
@@ -187,11 +188,19 @@ export class District {
     if (bd.shop >= 0) {
       const aw = Math.min(fr.len - 0.6, 5.5);
       const c = rng.pick([0xb8322a, 0x1f5d8a, 0x2e7d4f, 0xd9a21b, 0xe7e2d6]);
-      awning(d, fr, aw, y0 + FLOOR_H - 0.05, 1.3, c);
+      if (!bd.special) awning(d, fr, aw, y0 + FLOOR_H - 0.05, 1.3, c);
+      else {
+        // entrada do batalhão: porta de vidro dupla, marquise de concreto e faixas azul-petróleo/âmbar
+        boxAlong(d, fr, fr.mid - 1.4, fr.mid + 1.4, 0, 0.06, y0, y0 + 2.5, 0xe9e5dc);
+        boxAlong(d, fr, fr.mid - 1.25, fr.mid + 1.25, 0.06, 0.08, y0, y0 + 2.4, 0x22343c);
+        boxAlong(d, fr, fr.mid - 2.4, fr.mid + 2.4, 0, 1.8, y0 + 2.75, y0 + 2.9, 0xbdb6a8);
+        boxAlong(d, fr, 0.05 - fr.len / 2 + fr.mid, fr.mid + fr.len / 2 - 0.05, 0, 0.03, y0 + 2.95, y0 + 3.1, 0x123a44);
+        boxAlong(d, fr, 0.05 - fr.len / 2 + fr.mid, fr.mid + fr.len / 2 - 0.05, 0, 0.035, y0 + 3.1, y0 + 3.16, 0xe0a23a);
+      }
       // letreiro
-      const sw = Math.min(fr.len - 0.8, 4.6), sy0 = y0 + FLOOR_H + 0.05, sy1 = sy0 + 0.78;
+      const sw = Math.min(fr.len - 0.8, bd.special ? 7 : 4.6), sy0 = y0 + FLOOR_H + 0.05, sy1 = sy0 + 0.78;
       const k = bd.shop, col = k % 2, row = Math.floor(k / 2);
-      const u0 = col * 0.5, u1 = u0 + 0.5, v1 = 1 - row / 6, v0 = v1 - 1 / 6;
+      const u0 = col * 0.5, u1 = u0 + 0.5, v1 = 1 - row / 7, v0 = v1 - 1 / 7;
       const out = 0.14; const c0 = fr.mid - sw / 2, c1 = fr.mid + sw / 2;
       const flipS = fr.face === 'N' || fr.face === 'E';
       const P0 = fr.pt(flipS ? c1 : c0, out), P1 = fr.pt(flipS ? c0 : c1, out);
@@ -250,8 +259,16 @@ export class District {
     const inCross = (a: number, list: typeof L.roads, axis: 'x' | 'z', m = 2.5) => list.some((r) => axis === 'x' ? a > r.x0 - m && a < r.x1 + m : a > r.z0 - m && a < r.z1 + m);
     const rectXZ = (x0: number, z0: number, x1: number, z1: number, c: number) => g.quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], [0, 1, 0], [0, 0, 1, 1], c);
     const yellow = 0xd9a520, white = 0xe8e6df;
-    for (const r of xsC) { const cx = (r.x0 + r.x1) / 2; for (let z = -B; z < B; z += 6) if (!inCross(z + 1.5, zsC, 'z', 5)) rectXZ(cx - 0.06, z, cx + 0.06, z + 3, yellow); }
-    for (const r of zsC) { const cz = (r.z0 + r.z1) / 2; for (let x = -B; x < B; x += 6) if (!inCross(x + 1.5, xsC, 'x', 5)) rectXZ(x, cz - 0.06, x + 3, cz + 0.06, yellow); }
+    // ruas de mão única: linhas de bordo amarelas contínuas junto ao meio-fio + setas brancas de sentido
+    const arrow = (x: number, z: number, ax: 'x' | 'z', dir: number) => {
+      const L2 = 1.6 * dir, W = 0.55; // triângulo + haste
+      const tri = (pts: number[][]) => { const [a, b, c] = pts; const n: [number, number, number] = [0, 1, 0]; g.pos.push(a[0], y, a[1], b[0], y, b[1], c[0], y, c[1]); for (let i = 0; i < 3; i++) { g.nor.push(...n); g.uv.push(0, 0); const cc = new THREE.Color(white); g.col.push(cc.r, cc.g, cc.b); } const k = g.vertexCount - 3; const cw = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); if (cw < 0) g.idx.push(k, k + 1, k + 2); else g.idx.push(k, k + 2, k + 1); };
+      if (ax === 'z') { rectXZ(x - 0.12, Math.min(z, z + L2), x + 0.12, Math.max(z, z + L2), white); tri([[x - W, z + L2], [x + W, z + L2], [x, z + L2 + 1.1 * dir]]); }
+      else { rectXZ(Math.min(x, x + L2), z - 0.12, Math.max(x, x + L2), z + 0.12, white); tri([[x + L2, z - W], [x + L2, z + W], [x + L2 + 1.1 * dir, z]]); }
+    };
+    const free = (blocked: number[][]) => { const out: [number, number][] = []; let a = -B; for (const [b0, b1] of [...blocked].sort((p, q) => p[0] - q[0])) { if (b0 > a) out.push([a, b0]); a = Math.max(a, b1); } if (a < B) out.push([a, B]); return out; };
+    for (const r of xsC) { const cx = (r.x0 + r.x1) / 2; for (const e of [r.x0 + 0.25, r.x1 - 0.35]) for (const [a, b] of free(zsC.map((q) => [q.z0 - 3.8, q.z1 + 3.8]))) rectXZ(e, a, e + 0.1, b, yellow); for (let z = -B + 10; z < B - 10; z += 22) if (!inCross(z, zsC, 'z', 6)) arrow(cx, z, 'z', r.dir); }
+    for (const r of zsC) { const cz = (r.z0 + r.z1) / 2; for (const e of [r.z0 + 0.25, r.z1 - 0.35]) for (const [a, b] of free(xsC.map((q) => [q.x0 - 3.8, q.x1 + 3.8]))) rectXZ(a, e, b, e + 0.1, yellow); for (let x = -B + 10; x < B - 10; x += 22) if (!inCross(x, xsC, 'x', 6)) arrow(x, cz, 'x', r.dir); }
     // faixas de pedestres nos cruzamentos
     for (const rx of xsC) for (const rz of zsC) {
       for (const zEdge of [rz.z0 - 3.6, rz.z1 + 0.6]) for (let x = rx.x0 + 0.3; x < rx.x1 - 0.4; x += 0.9) rectXZ(x, zEdge, x + 0.5, zEdge + 3, white);

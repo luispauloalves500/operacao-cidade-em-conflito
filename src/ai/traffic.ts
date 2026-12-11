@@ -1,0 +1,148 @@
+/** Trânsito básico (GDD §04/§06): carros em ruas de mão única, semáforos por cruzamento, distância do carro da frente,
+ *  freiam para obstáculos (pedestres, jogador, viatura), abrem passagem para a sirene, LOD de simulação e reposição
+ *  fora da vista do jogador (não "somem" na frente dele). Puro, testável. */
+import { Rng } from '../util/rng';
+import type { RoadNet, Axis } from '../world/roadnet';
+
+export function roadYaw(axis: Axis, dir: number): number { return axis === 'v' ? (dir > 0 ? Math.PI : 0) : (dir > 0 ? -Math.PI / 2 : Math.PI / 2); }
+export type Light = 'green' | 'yellow' | 'red';
+export const LIGHT_CYCLE = 18; // s: V verde 0–7, amarelo 7–9, H verde 9–16, amarelo 16–18
+/** Fase do semáforo para um eixo. */
+export function lightFor(axis: Axis, t: number): Light {
+  const p = ((t % LIGHT_CYCLE) + LIGHT_CYCLE) % LIGHT_CYCLE;
+  const vPhase: Light = p < 7 ? 'green' : p < 9 ? 'yellow' : 'red';
+  const hPhase: Light = p < 9 ? 'red' : p < 16 ? 'green' : 'yellow';
+  return axis === 'v' ? vPhase : hPhase;
+}
+export interface Agent {
+  id: number; axis: Axis; idx: number; s: number; dir: 1 | -1; speed: number; maxSpeed: number;
+  x: number; z: number; yaw: number; visYaw: number; lateral: number; color: number;
+  state: 'drive' | 'hit'; timer: number; honk: number; honkEvent: boolean; lastCross: number; active: boolean; acc: number;
+}
+export interface Obstacle { x: number; z: number; r: number; }
+export interface TrafficCtx { time: number; obstacles: Obstacle[]; siren: { x: number; z: number; fx: number; fz: number } | null; viewer: { x: number; z: number; fx: number; fz: number }; nearDist: number; }
+
+const COLORS = [0xd9d9d9, 0x1d1f22, 0x8a1c1c, 0x2c4a7a, 0xe2e2e2, 0x6b6f72, 0x35553a, 0xb8a46a, 0xf2f2f2, 0x3a3a46, 0x7a2e24, 0x2e6a6a];
+const ACCEL = 3, DECEL = 7, GAP = 7;
+
+export class Traffic {
+  agents: Agent[] = []; private rng: Rng; private frame = 0;
+  constructor(readonly net: RoadNet, count: number, seed = 99) {
+    this.rng = new Rng(seed);
+    for (let i = 0; i < count; i++) { const a = this.blank(i); this.agents.push(a); this.spawn(a, null); }
+  }
+  private blank(id: number): Agent {
+    return { id, axis: 'v', idx: 0, s: 0, dir: 1, speed: 0, maxSpeed: this.rng.range(7.5, 10.5), x: 0, z: 0, yaw: 0, visYaw: 0, lateral: 0, color: this.rng.pick(COLORS), state: 'drive', timer: 0, honk: 0, honkEvent: false, lastCross: NaN, active: true, acc: 0 };
+  }
+  /** Ajusta a quantidade ativa (perfil gráfico). */
+  setCount(n: number): void {
+    while (this.agents.length < n) { const a = this.blank(this.agents.length); this.agents.push(a); this.spawn(a, null); }
+    this.agents.forEach((a, i) => (a.active = i < n));
+  }
+  get active(): Agent[] { return this.agents.filter((a) => a.active); }
+  road(axis: Axis, idx: number) { return (axis === 'v' ? this.net.v : this.net.h)[idx]; }
+  private place(a: Agent): void {
+    const r = this.road(a.axis, a.idx);
+    const rx = a.axis === 'v' ? Math.cos(a.yaw) : Math.cos(a.yaw), rz = -Math.sin(a.yaw);
+    const cx = a.axis === 'v' ? r.c : a.s, cz = a.axis === 'v' ? a.s : r.c;
+    a.x = cx + rx * a.lateral; a.z = cz + rz * a.lateral;
+  }
+  /** Reposiciona longe do observador (ou em qualquer lugar livre na inicialização). */
+  spawn(a: Agent, viewer: { x: number; z: number } | null): boolean {
+    const B = this.net.bounds - 14;
+    for (let tries = 0; tries < 40; tries++) {
+      const axis: Axis = this.rng.chance(0.5) ? 'v' : 'h'; const list = axis === 'v' ? this.net.v : this.net.h; const idx = this.rng.int(0, list.length - 1);
+      const s = this.rng.range(-B, B); const cs = (axis === 'v' ? this.net.h : this.net.v).map((r) => r.c);
+      if (cs.some((c) => Math.abs(c - s) < 9)) continue;
+      const x = axis === 'v' ? list[idx].c : s, z = axis === 'v' ? s : list[idx].c;
+      if (viewer && Math.hypot(x - viewer.x, z - viewer.z) < 45) continue;
+      if (this.agents.some((o) => o !== a && o.active && Math.hypot(o.x - x, o.z - z) < 12)) continue;
+      a.axis = axis; a.idx = idx; a.s = s; a.dir = list[idx].dir; a.speed = 0; a.lateral = 0; a.state = 'drive'; a.timer = 0; a.lastCross = NaN;
+      a.yaw = a.visYaw = roadYaw(axis, a.dir); this.place(a); return true;
+    }
+    return false;
+  }
+  update(dt: number, ctx: TrafficCtx): void {
+    this.frame++;
+    for (const a of this.agents) {
+      if (!a.active) continue;
+      // LOD de simulação: agentes distantes atualizam a cada 4 frames com dt acumulado
+      a.acc += dt;
+      const far = Math.hypot(a.x - ctx.viewer.x, a.z - ctx.viewer.z) > ctx.nearDist;
+      if (far && (this.frame + a.id) % 4 !== 0) continue;
+      const step = Math.min(0.25, a.acc); a.acc = 0;
+      this.step(a, step, ctx, far);
+    }
+  }
+  private step(a: Agent, dt: number, ctx: TrafficCtx, far: boolean): void {
+    a.honk = Math.max(0, a.honk - dt);
+    if (a.state === 'hit') { a.timer -= dt; a.speed = Math.max(0, a.speed - DECEL * 2 * dt); if (a.timer <= 0) a.state = 'drive'; this.place(a); return; }
+    const B = this.net.bounds; const cross = (a.axis === 'v' ? this.net.h : this.net.v);
+    let target = a.maxSpeed;
+    // semáforo: próximo cruzamento à frente
+    let next: { c: number; half: number; idx: number } | null = null;
+    cross.forEach((r, i) => { const d = (r.c - a.s) * a.dir; if (d > 0.01 && (!next || d < (next.c - a.s) * a.dir)) next = { c: r.c, half: r.half, idx: i }; });
+    if (next) {
+      const n = next as { c: number; half: number; idx: number };
+      const dStop = (n.c - a.s) * a.dir - n.half - 4.2;
+      const light = lightFor(a.axis, ctx.time);
+      const mustStop = light === 'red' || (light === 'yellow' && dStop > a.speed * a.speed / (2 * DECEL) * 0.8);
+      if (mustStop && dStop > -0.5) target = Math.min(target, Math.sqrt(2 * DECEL * Math.max(0, dStop - 0.3)));
+    } else {
+      // fim da rua (barreira): para antes
+      const dEnd = (B - 6) - a.s * a.dir; target = Math.min(target, Math.sqrt(2 * DECEL * Math.max(0, dEnd)));
+      if (dEnd < 2 && a.speed < 0.5) {
+        const v = ctx.viewer; const dx = a.x - v.x, dz = a.z - v.z; const dist = Math.hypot(dx, dz);
+        const inView = (dx * v.fx + dz * v.fz) / Math.max(1, dist) > 0.3;
+        if (dist > 60 || (!inView && dist > 25)) { this.spawn(a, v); return; }
+      }
+    }
+    // carro da frente (mesma rua e sentido)
+    const fx = -Math.sin(a.yaw), fz = -Math.cos(a.yaw);
+    for (const o of this.agents) {
+      if (o === a || !o.active) continue;
+      const dx = o.x - a.x, dz = o.z - a.z; const ahead = dx * fx + dz * fz; if (ahead <= 0 || ahead > 30) continue;
+      const side = Math.abs(dx * -fz + dz * fx); if (side > 2.2) continue;
+      target = Math.min(target, Math.sqrt(2 * DECEL * Math.max(0, ahead - GAP)));
+    }
+    // obstáculos na faixa (pedestres, jogador a pé, viatura)
+    if (!far) for (const o of ctx.obstacles) {
+      const dx = o.x - a.x, dz = o.z - a.z; const ahead = dx * fx + dz * fz; if (ahead <= 0 || ahead > 22) continue;
+      const side = Math.abs(dx * -fz + dz * fx); if (side > 1.3 + o.r) continue;
+      const lim = Math.sqrt(2 * DECEL * Math.max(0, ahead - 3.5 - o.r)); if (lim < target) { target = lim; if (lim < 1 && ahead < 8 && a.speed < 1 && a.honk <= 0) { a.honk = 5; a.honkEvent = true; } }
+    }
+    // sirene atrás: encosta à direita e reduz
+    let latT = 0;
+    if (ctx.siren) {
+      const dx = a.x - ctx.siren.x, dz = a.z - ctx.siren.z; const behind = dx * ctx.siren.fx + dz * ctx.siren.fz;
+      const sameWay = fx * ctx.siren.fx + fz * ctx.siren.fz > 0.5; const lat = Math.abs(dx * -ctx.siren.fz + dz * ctx.siren.fx);
+      if (sameWay && behind > 0 && behind < 32 && lat < 3.5) { latT = 1.25; target = Math.min(target, 2.5); }
+    }
+    a.lateral += (latT - a.lateral) * Math.min(1, dt * 1.5);
+    a.speed = a.speed < target ? Math.min(target, a.speed + ACCEL * dt) : Math.max(target, a.speed - DECEL * dt);
+    const prevS = a.s; a.s += a.speed * a.dir * dt;
+    // cruzou o centro de um cruzamento: segue ou vira para a via transversal (no sentido dela)
+    for (let i = 0; i < cross.length; i++) {
+      const c = cross[i].c;
+      if ((prevS - c) * (a.s - c) <= 0 && prevS !== a.s && a.lastCross !== c) {
+        a.lastCross = c;
+        const tr = cross[i]; const mine = this.road(a.axis, a.idx);
+        const aheadLeft = cross.some((r) => (r.c - c) * a.dir > 1);
+        const crossAhead = (a.axis === 'v' ? this.net.v : this.net.h).some((r) => (r.c - mine.c) * tr.dir > 1);
+        const turn = crossAhead && (!aheadLeft || this.rng.chance(0.35));
+        if (turn) {
+          const over = Math.abs(a.s - c);
+          a.axis = a.axis === 'v' ? 'h' : 'v'; a.idx = i; a.dir = tr.dir; a.s = mine.c + tr.dir * over; a.lastCross = mine.c;
+          a.speed *= 0.7;
+        }
+        break;
+      }
+    }
+    a.yaw = roadYaw(a.axis, a.dir);
+    let dy = a.yaw - a.visYaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+    a.visYaw += dy * Math.min(1, dt * 6);
+    this.place(a);
+  }
+  /** Colisão com a viatura: o carro para e buzina. */
+  bump(a: Agent): void { if (a.state !== 'hit') { a.state = 'hit'; a.timer = 2.5; a.honk = 4; a.honkEvent = true; } }
+}
