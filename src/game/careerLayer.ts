@@ -9,6 +9,7 @@ import { buildResidencia, type Residencia } from '../world/residencia';
 import { CAR } from '../vehicles/vehicle';
 import { ENC_LABEL } from '../missions/occurrence';
 
+const KLABEL = (k: Kind): string => (k === 'campanha' ? 'Missões da campanha' : ENC_LABEL[k]);
 const fmt = (n: number) => n.toLocaleString('pt-BR');
 export class CareerLayer {
   c: Career = newCareer(); sm: SaveManager = new SaveManager(new MemoryKV(), null);
@@ -68,11 +69,11 @@ export class CareerLayer {
   // ---------- telas ----------
   careerHtml(): string {
     const c = this.c; const n = nextRankInfo(c); const prev = RANKS[c.rank].xp; const pct = n ? Math.round(((c.xp - prev) / (n.xp - prev)) * 100) : 100;
-    const rows = KINDS.map((k) => { const p = c.progress[k]; return `<tr><td>${ENC_LABEL[k]} <small>(${COMPLEX[k]})</small></td><td>${p.done}</td><td>${p.failed}</td><td>${p.best || '—'}${p.best ? ` <small>${p.bestTotal}</small>` : ''}</td></tr>`; }).join('');
-    const hist = c.history.slice(-5).reverse().map((h) => `${ENC_LABEL[h.kind]}: <b>${h.failed ? 'F' : h.grade}</b> ${h.xp >= 0 ? '+' : ''}${h.xp} XP`).join(' · ') || 'nenhuma ocorrência registrada';
+    const rows = KINDS.map((k) => { const p = c.progress[k]; return `<tr><td>${KLABEL(k)} <small>(${COMPLEX[k]})</small></td><td>${p.done}</td><td>${p.failed}</td><td>${p.best || '—'}${p.best ? ` <small>${p.bestTotal}</small>` : ''}</td></tr>`; }).join('');
+    const hist = c.history.slice(-5).reverse().map((h) => `${KLABEL(h.kind)}: <b>${h.failed ? 'F' : h.grade}</b> ${h.xp >= 0 ? '+' : ''}${h.xp} XP`).join(' · ') || 'nenhuma ocorrência registrada';
     return `<div class="career">
       <div class="rank"><span class="badge">${'★'.repeat(c.rank + 1)}</span><b>${this.rankName}</b> · ${c.profile.callsign}<div class="xpbar"><i style="width:${pct}%"></i></div>
-      <small>${fmt(c.xp)} XP${n ? ` · próxima: ${n.name} em ${fmt(n.xp)} XP (avaliação mínima ${n.minEval})` : ' · patente máxima'}${c.pendingRank ? ' · <b>promoção pendente: melhore a avaliação</b>' : ''}</small></div>
+      <small>${fmt(c.xp)} XP${n ? ` · próxima: ${n.name} em ${fmt(n.xp)} XP (avaliação mínima ${n.minEval}${n.chapters ? ` · campanha: ${n.chapters} ato(s) concluído(s)` : ''})` : ' · patente máxima'}${c.pendingRank ? ' · <b>promoção pendente: melhore a avaliação ou avance na campanha</b>' : ''}</small></div>
       <table class="eco"><tr><td>Saldo pessoal</td><td>R$ ${fmt(c.money)}</td></tr><tr><td>Orçamento da UOE</td><td>${c.pr} PR</td></tr><tr><td>Reputação pública</td><td>${Math.round(c.reputation)}/100</td></tr><tr><td>Avaliação institucional</td><td>${evaluation(c)}/100</td></tr><tr><td>Turno atual</td><td>${c.shift.completed} ocorrência(s) · ${this.onDuty ? 'em serviço' : 'de folga'}</td></tr></table>
       <table><tr><th>Ocorrência</th><th>Concl.</th><th>Falhas</th><th>Melhor</th></tr>${rows}</table>
       <small>Últimas: ${hist}<br>Prisões ${c.stats.arrests} · neutralizados ${c.stats.neutralized} · força injustificada ${c.stats.unjustified} · turnos ${c.stats.shifts} · itens ${c.owned.length}/${SHOP.filter((i) => !i.consumable).length}<br>Save: ${this.storage} · ${c.saves} gravações${this.sm.lastError ? ` · <span style="color:#ff7a5a">${this.sm.lastError}</span>` : ''}</small></div>`;

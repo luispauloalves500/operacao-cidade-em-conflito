@@ -35,7 +35,7 @@ describe('CP06 · carreira: XP, patentes e economias', () => {
     expect(c.xp).toBe(880); expect(r1.rankUp).toBe(1); expect(c.rank).toBe(1);
     const p = newCareer(); p.xp = 1490; p.rank = 1; for (let i = 0; i < 5; i++) p.history.push({ kind: 'assalto', grade: 'D', total: 30, failed: false, outcome: '', xp: 0, money: 0, pr: 0, rep: 0, t: 0 });
     const r2 = applyResult(p, res({ grade: 'D', total: 30 })); expect(p.xp).toBeGreaterThanOrEqual(1500); expect(evaluation(p)).toBeLessThan(50); expect(p.rank).toBe(1); expect(r2.pending).toBe(true);
-    p.history = []; expect(eligibleRank(p)).toBe(2);
+    p.history = []; expect(eligibleRank(p)).toBe(1); /* CP08: Especialista exige o Ato I */ for (const id of ['m01', 'm02', 'm03', 'm04'] as const) p.campaign.done[id] = { grade: 'B', total: 75, plays: 1, best: 75 }; expect(eligibleRank(p)).toBe(2);
     applyResult(p, res({ grade: 'F', failed: true, conduct: { ...clean, unjustified: 3 } })); expect(p.rank).toBeGreaterThanOrEqual(1);
   });
   it('progresso por ocorrência guarda a melhor nota e o turno paga R$ 250', () => {

@@ -4,8 +4,9 @@ import { type Loadout, DEFAULT_LOADOUT, sanitizeLoadout } from '../combat/loadou
 import { ITEM, OUTFITS } from './shop';
 import { type Regions, newRegions, sanitizeRegions } from './regions';
 import { START_HOUR, wrapHour } from '../world/daynight';
+import { type CampaignState, newCampaign, sanitizeCampaign, chaptersDone, RANK_CHAPTERS } from '../campaign/campaign';
 
-export const CAREER_VERSION = 3; // v1 = só o loadout em localStorage (CP03–CP05) · v2 = carreira (CP06) · v3 = + mundo (hora/dia) e índices regionais (CP07)
+export const CAREER_VERSION = 4; // v1 = só o loadout em localStorage (CP03–CP05) · v2 = carreira (CP06) · v3 = + mundo (hora/dia) e índices regionais (CP07) · v4 = + campanha (CP08)
 export const RANKS = [
   { id: 'recruta', name: 'Recruta', xp: 0, minEval: 0 },
   { id: 'operador', name: 'Operador', xp: 500, minEval: 40 },
@@ -15,9 +16,9 @@ export const RANKS = [
   { id: 'comandante', name: 'Comandante', xp: 12000, minEval: 70 },
 ] as const;
 export type Grade = 'S' | 'A' | 'B' | 'C' | 'D' | 'F';
-export type Kind = 'abordagem' | 'perseguicao' | 'resistencia' | 'assalto' | 'morro' | 'evento';
-export const KINDS: Kind[] = ['abordagem', 'perseguicao', 'resistencia', 'assalto', 'morro', 'evento'];
-export const COMPLEX: Record<Kind, 'simples' | 'complexa' | 'especial' | 'rua'> = { abordagem: 'simples', assalto: 'simples', perseguicao: 'complexa', resistencia: 'complexa', morro: 'especial', evento: 'rua' };
+export type Kind = 'abordagem' | 'perseguicao' | 'resistencia' | 'assalto' | 'morro' | 'evento' | 'campanha';
+export const KINDS: Kind[] = ['abordagem', 'perseguicao', 'resistencia', 'assalto', 'morro', 'evento', 'campanha'];
+export const COMPLEX: Record<Kind, 'simples' | 'complexa' | 'especial' | 'rua'> = { abordagem: 'simples', assalto: 'simples', perseguicao: 'complexa', resistencia: 'complexa', morro: 'especial', evento: 'rua', campanha: 'complexa' };
 export interface KindProgress { done: number; failed: number; best: Grade | ''; bestTotal: number; captures: number; kills: number; }
 export interface HistoryEntry { kind: Kind; grade: Grade; total: number; failed: boolean; outcome: string; xp: number; money: number; pr: number; rep: number; t: number; }
 export interface CareerStats { completed: number; failed: number; arrests: number; neutralized: number; civiliansHurt: number; unjustified: number; shotsFired: number; playSeconds: number; shifts: number; rests: number; }
@@ -37,6 +38,8 @@ export interface Career {
   /** CP07: relógio do mundo (hora 0–24, dia corrido) e índices por área */
   world: { hour: number; day: number };
   regions: Regions;
+  /** CP08: progresso da campanha (missões, escolhas, confiança institucional, provas, final) */
+  campaign: CampaignState;
 }
 export interface Conduct { unjustified: number; civiliansHurt: number; friendlyFire: number; botsDown: number; }
 export interface Result { kind: Kind; grade: Grade; total: number; failed: boolean; conduct: Conduct; outcome?: 'capture' | 'kill' | null; arrests?: number; neutralized?: number; shots?: number; }
@@ -51,7 +54,7 @@ export function newCareer(now = Date.now(), loadout: Loadout = DEFAULT_LOADOUT):
     progress: Object.fromEntries(KINDS.map((k) => [k, emptyProgress()])) as Record<Kind, KindProgress>,
     history: [], stats: { completed: 0, failed: 0, arrests: 0, neutralized: 0, civiliansHurt: 0, unjustified: 0, shotsFired: 0, playSeconds: 0, shifts: 0, rests: 0 },
     shift: { completed: 0 }, safe: { place: 'batalhao' }, migratedFrom: 0,
-    world: { hour: START_HOUR, day: 1 }, regions: newRegions(),
+    world: { hour: START_HOUR, day: 1 }, regions: newRegions(), campaign: newCampaign(),
   };
 }
 
@@ -89,7 +92,9 @@ export function evaluation(c: Career): number {
 }
 export function rankForXp(xp: number): number { let r = 0; RANKS.forEach((k, i) => { if (xp >= k.xp) r = i; }); return r; }
 /** Patente efetiva: XP + avaliação mínima (GDD: "depende também de avaliações mínimas"). Nunca rebaixa. */
-export function eligibleRank(c: Career): number { const ev = evaluation(c); let r = c.rank; for (let i = c.rank + 1; i < RANKS.length; i++) { if (c.xp >= RANKS[i].xp && ev >= RANKS[i].minEval) r = i; else break; } return r; }
+export function eligibleRank(c: Career): number { const ev = evaluation(c); const ch = chaptersDone(c.campaign); let r = c.rank; for (let i = c.rank + 1; i < RANKS.length; i++) { if (c.xp >= RANKS[i].xp && ev >= RANKS[i].minEval && ch >= RANK_CHAPTERS[i]) r = i; else break; } return r; }
+/** CP08: patente máxima pelos atos concluídos da campanha. */
+export function rankCapByChapters(c: Career): number { const ch = chaptersDone(c.campaign); let r = 0; RANK_CHAPTERS.forEach((need, i) => { if (ch >= need) r = i; }); return r; }
 export function applyResult(c: Career, r: Result, now = Date.now()): Reward {
   const w = computeReward(r);
   c.xp = Math.max(0, c.xp + w.xp); c.money += w.money; c.pr += w.pr; c.reputation = Math.max(0, Math.min(100, c.reputation + w.rep));
@@ -106,8 +111,8 @@ export function applyResult(c: Career, r: Result, now = Date.now()): Reward {
   c.pendingRank = rankForXp(c.xp) > c.rank;
   return { ...w, rankUp: er > before ? er : null, pending: c.pendingRank };
 }
-export function nextRankInfo(c: Career): { name: string; xp: number; need: number; minEval: number } | null {
-  const n = RANKS[c.rank + 1]; return n ? { name: n.name, xp: n.xp, need: Math.max(0, n.xp - c.xp), minEval: n.minEval } : null;
+export function nextRankInfo(c: Career): { name: string; xp: number; need: number; minEval: number; chapters: number } | null {
+  const n = RANKS[c.rank + 1]; return n ? { name: n.name, xp: n.xp, need: Math.max(0, n.xp - c.xp), minEval: n.minEval, chapters: RANK_CHAPTERS[c.rank + 1] } : null;
 }
 /** Fim de turno (descanso na residência): R$ 250 se concluiu ao menos uma ocorrência no turno. */
 export function endShift(c: Career): number { if (c.shift.completed < 1) return 0; c.shift.completed = 0; c.money += 250; c.stats.shifts++; return 250; }
@@ -155,8 +160,9 @@ export function migrate(raw: unknown, now = Date.now()): Career {
     if (l.primary === 'sm7') c.owned.push('sm7'); if (l.armor === 'pesado') c.owned.push('colete_pesado'); if (l.profile === 'atendimento') c.owned.push('atendimento');
     return c;
   }
-  if (r.game !== 'occ' || (v !== 2 && v !== 3)) throw new SaveError('Não é um save de Operação: Cidade em Conflito');
+  if (r.game !== 'occ' || (v !== 2 && v !== 3 && v !== 4)) throw new SaveError('Não é um save de Operação: Cidade em Conflito');
   const c = sanitizeCareer(r, now); if (v === 2) c.migratedFrom = Math.max(c.migratedFrom, 2); // v2 → v3: mundo e regiões com valores iniciais
+  if (v === 3) c.migratedFrom = Math.max(c.migratedFrom, 3); // v3 → v4: campanha começa do Ato I (carreira preservada)
   return c;
 }
 export function sanitizeCareer(r: Record<string, unknown>, now = Date.now()): Career {
@@ -174,7 +180,8 @@ export function sanitizeCareer(r: Record<string, unknown>, now = Date.now()): Ca
   c.migratedFrom = num(r.migratedFrom, 0);
   const w = (r.world ?? {}) as { hour?: number; day?: number }; c.world = { hour: wrapHour(num(w.hour, START_HOUR)), day: Math.round(num(w.day, 1, 1, 1e6)) };
   c.regions = sanitizeRegions(r.regions);
-  const rk = Math.round(num(r.rank, 0, 0, RANKS.length - 1)); c.rank = Math.min(rk, rankForXp(c.xp)); c.pendingRank = rankForXp(c.xp) > c.rank;
+  c.campaign = sanitizeCampaign(r.campaign);
+  const rk = Math.round(num(r.rank, 0, 0, RANKS.length - 1)); c.rank = Math.min(rk, rankForXp(c.xp)); /* patente já conquistada antes da campanha é preservada (só promoções novas exigem atos) */ c.pendingRank = rankForXp(c.xp) > c.rank;
   c.loadout = fitLoadout(c, sanitizeLoadout(r.loadout));
   c.outfit = allowedOutfits(c).includes(r.outfit as string) ? r.outfit as string : 'farda';
   return c;
