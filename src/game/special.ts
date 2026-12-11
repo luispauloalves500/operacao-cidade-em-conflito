@@ -46,7 +46,7 @@ export class SpecialOp {
     for (const e of op.events) {
       if (e.type === 'wave') { g.sfx.radio(); g.hud.toast(`CONTATO!<br><small>${e.name} · bandidos nas lajes e becos</small>`, 2.6); }
       else if (e.type === 'ambush') { g.sfx.radio(); g.hud.toast('EMBOSCADA NA ESTRADA!<br><small>Tiros contra o blindado · siga em frente ou assuma o posto de atirador (T)</small>', 3.2); }
-      else if (e.type === 'checkpoint') { this.saveCheckpoint(); this.stats.checkpoints++; g.sfx.ding(); g.hud.toast(`CHECKPOINT<br><small>${e.name}</small>`, 2.2); }
+      else if (e.type === 'checkpoint') { this.saveCheckpoint(); this.stats.checkpoints++; g.career.autosave(`Checkpoint: ${e.name}`); g.sfx.ding(); g.hud.toast(`CHECKPOINT<br><small>${e.name}</small>`, 2.2); }
       else if (e.type === 'broken') { g.sfx.radio(); g.hud.toast('SEGURANÇAS FORA DE COMBATE<br><small>O dono do morro está acuado: voz de prisão (F) ou granada de luz</small>', 3.2); }
       else if (e.type === 'stage' && e.name === 'boss') { g.sfx.radio(); g.hud.toast('CASA DO DONO À VISTA<br><small>Portão fechado: arrombe (E) ou mande empilhar (Tab)</small>', 3); }
     }

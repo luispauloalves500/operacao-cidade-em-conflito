@@ -41,7 +41,9 @@ try {
   const wait = async (fn, arg, timeout = 60000) => { try { await page.waitForFunction(fn, { timeout, polling: 100 }, arg); return true; } catch { return false; } };
   const t0 = Date.now();
   await page.goto(URL0, { waitUntil: 'load' });
-  await page.evaluate(() => localStorage.clear());
+  await page.evaluate(async () => { localStorage.clear(); await new Promise((r) => { const q = indexedDB.deleteDatabase('occ'); q.onsuccess = q.onerror = q.onblocked = () => r(); });
+    // save antigo (CP03–CP05): só o loadout em localStorage → a carreira deve migrar
+    localStorage.setItem('occ_loadout', JSON.stringify({ schemaVersion: 1, primary: 'cr5', lessLethal: true, armor: 'leve', helmet: true, flashbangs: 2, medkits: 1, profile: 'apoio' })); });
   await page.goto(URL0 + (URL0.includes('?') ? '&' : '?') + 'preset=medio', { waitUntil: 'load' });
   check('Mundo carregado e menu principal visível', await wait(() => window.__occ?.state === 'menu' && !document.getElementById('menu').classList.contains('hidden'), null, 120000), `${Date.now() - t0} ms (real)`);
   const boot = await page.evaluate(() => ({ boot: Math.round(window.__occBootMs), ready: Math.round(window.__occReadyMs) }));
@@ -230,8 +232,26 @@ try {
   await frames(5);
   check('Prompt do armário perto do equipamento', await page.evaluate(() => document.getElementById('prompt').textContent.includes('Armário')), await page.evaluate(() => document.getElementById('prompt').textContent));
   await page.screenshot({ path: SHOTS + '09-armario-batalhao.png' });
+  // CP06: save migrado do loadout antigo; promoção via relatório (recompensa real da carreira) libera itens na loja
+  const mig = await page.evaluate(() => { const c = window.__occ.career; return { from: c.c.migratedFrom, storage: c.storage, source: c.source, rank: c.c.rank, money: c.c.money, pr: c.c.pr }; });
+  check('CP06: save versionado no IndexedDB, migrado do loadout antigo (v1)', mig.from === 1 && mig.storage === 'indexeddb' && mig.source === 'migrado' && mig.money === 1000 && mig.pr === 100, JSON.stringify(mig));
+  const up = await page.evaluate(() => { const g = window.__occ; const r = g.career.onReport('morro', { grade: 'S', total: 101 }, false, { unjustified: 0, civiliansHurt: 0, friendlyFire: 0, botsDown: 0 }, 'smoke-promo', 'capture', 1, 0, 0); return { xp: g.career.c.xp, rank: g.career.c.rank, up: r.rankUp, name: g.career.rankName, pr: g.career.c.pr }; });
+  await frames(30);
+  check('CP06: XP do relatório promove a patente (Recruta → Operador)', up.rank === 1 && up.up === 1 && up.xp >= 500 && up.name === 'Operador', JSON.stringify(up));
+  check('CP06: HUD mostra patente, XP e saldo', await page.evaluate(() => document.getElementById('career').textContent.startsWith('OPERADOR')), await page.evaluate(() => document.getElementById('career').textContent));
   await key('KeyE');
   check('E abre o armário (tela de equipamento)', await wait(() => window.__occ.menu.screen === 'armory', null, 10000));
+  check('CP06: SM-7 e colete pesado bloqueados até comprar', await page.evaluate(() => document.querySelector('[data-id="prim"]').textContent.includes('na loja')));
+  await page.evaluate(() => window.__occ.menu.nav.focusId('shop')); await page.keyboard.press('Enter'); await frames(3);
+  check('CP06: armário abre a loja do batalhão', await page.evaluate(() => window.__occ.menu.screen === 'shop'));
+  const pr0 = await page.evaluate(() => window.__occ.career.c.pr);
+  await page.evaluate(() => window.__occ.menu.nav.focusId('buy_sm7')); await page.keyboard.press('Enter'); await frames(3);
+  await page.evaluate(() => window.__occ.menu.nav.focusId('buy_colete_pesado')); await page.keyboard.press('Enter'); await frames(3);
+  await page.screenshot({ path: SHOTS + '26-loja-batalhao.png' });
+  const bought = await page.evaluate(() => ({ owned: window.__occ.career.c.owned, pr: window.__occ.career.c.pr, money: window.__occ.career.c.money }));
+  check('CP06: compra na loja (SM-7 40 PR + colete pesado 50 PR, orçamento da UOE)', bought.owned.includes('sm7') && bought.owned.includes('colete_pesado') && bought.pr === pr0 - 90 && bought.money === 1000, JSON.stringify(bought));
+  await page.evaluate(() => window.__occ.menu.nav.focusId('back')); await page.keyboard.press('Enter'); await frames(3);
+  check('CP06: loja volta ao armário', await page.evaluate(() => window.__occ.menu.screen === 'armory'));
   await page.evaluate(() => window.__occ.menu.nav.focusId('prim')); await page.keyboard.press('ArrowRight'); await frames(3);
   await page.evaluate(() => window.__occ.menu.nav.focusId('vest')); await page.keyboard.press('ArrowRight'); await frames(3);
   await page.screenshot({ path: SHOTS + '10-armario-menu.png' });
@@ -548,6 +568,56 @@ try {
   playInfo.cp05 = { largo: largoInfo, favela: favInfo, convoy: conv, grades: { captura: capSc.grade + ' ' + capSc.total, neutralizacao: kilSc.grade + ' ' + kilSc.total } };
   console.log('CP05', JSON.stringify(playInfo.cp05));
   await page.evaluate(() => { const g = window.__occ; g.respawnAtBase(); });
+  }
+  {
+  // ===== CP06: carreira — progresso real, residência (GPS, descanso, guarda-roupa), save → recarregar → continuar, exportar/importar =====
+  const C = () => page.evaluate(() => { const c = window.__occ.career.c; return { xp: c.xp, rank: c.rank, money: c.money, pr: c.pr, rep: c.reputation, owned: [...c.owned], hist: c.history.length, saves: c.saves, done: c.stats.completed, failed: c.stats.failed, primary: c.loadout.primary, outfit: c.outfit, shift: c.shift.completed, morro: c.progress.morro }; });
+  const c0 = await C();
+  check('CP06: relatórios das ocorrências e da operação especial alimentam a carreira (XP, R$, PR, histórico)', c0.hist >= 6 && c0.done >= 4 && c0.failed >= 1 && c0.xp > 880 && c0.money > 1000 && c0.morro.captures >= 1, JSON.stringify(c0));
+  // relatório mostra a linha da carreira
+  check('CP06: relatório mostra XP/R$/PR ganhos', await page.evaluate(() => window.__occ.career.reportHtml(window.__occ.career.lastReward).includes('XP')));
+  // GPS até a residência (pausa → GPS)
+  await page.keyboard.press('Escape'); await frames(3);
+  await page.evaluate(() => window.__occ.menu.nav.focusId('gpshome')); await page.keyboard.press('Enter'); await frames(4);
+  const gh = await page.evaluate(() => ({ t: window.__occ.tac.gpsTarget(), st: window.__occ.state }));
+  check('CP06: pausa → "GPS: ir para a residência" traça a rota', gh.t && gh.t.name === 'Residência' && gh.st === 'playing', JSON.stringify(gh));
+  // entra em casa: cama → descansar/salvar (encerra o turno e paga R$ 250)
+  const home = await page.evaluate(() => { const g = window.__occ; const r = g.career.res; const b = r.spots.bed; const i = r.spots.inside; Object.assign(g.player.pos, { x: i.x, y: 0.15, z: i.z }); g.stepSim(0.2); const inside = g.career.atHome(g.player.pos.x, g.player.pos.z); Object.assign(g.player.pos, { x: b.x, y: 0.15, z: b.z }); g.lookAtPoint(b.x, 0.5, b.z); g.stepSim(0.1); return { inside, gps: g.career.gpsHome, label: g.tac.candidate()?.label }; });
+  check('CP06: residência com interior (entrada livre, cama, guarda-roupa, armário pessoal)', home.inside && home.label && home.label.startsWith('Cama'), JSON.stringify(home));
+  const m0 = (await C()).money; const sv0 = (await C()).saves; const sh0 = (await C()).shift;
+  await key('KeyE'); await frames(10);
+  const rest = await C();
+  check('CP06: descansar salva o jogo e encerra o turno (+R$ 250)', rest.saves > sv0 && (sh0 > 0 ? rest.money === m0 + 250 : true) && rest.shift === 0, JSON.stringify({ m0, money: rest.money, sh0, saves: rest.saves }));
+  await page.evaluate(() => { const g = window.__occ; const r = g.career.res; const w = r.spots.wardrobe; g.player.yaw = Math.atan2(-(w.x - g.player.pos.x), -(w.z - g.player.pos.z)); g.player.pitch = -0.15; }); await frames(6);
+  await page.screenshot({ path: SHOTS + '27-residencia.png' });
+  // guarda-roupa: compra roupa civil (saldo pessoal) e veste → folga (sem chamados)
+  const wr = await page.evaluate(() => { const g = window.__occ; const k = g.career.purchase('civil_casual'); const r = g.career.res; const w = r.spots.wardrobe; Object.assign(g.player.pos, { x: w.x, y: 0.15, z: w.z }); g.stepSim(0.1); return { k, label: g.tac.candidate()?.label, money: g.career.c.money }; });
+  await key('KeyE'); await frames(3);
+  const wscr = await page.evaluate(() => window.__occ.menu.screen);
+  await page.evaluate(() => window.__occ.menu.nav.focusId('out_civil_casual')); await page.keyboard.press('Enter'); await frames(3);
+  const duty = await page.evaluate(() => ({ outfit: window.__occ.career.c.outfit, onDuty: window.__occ.career.onDuty, hud: document.getElementById('career').textContent }));
+  check('CP06: guarda-roupa — roupa civil comprada (R$ 80) e vestida = folga', wr.k === 'ok' && wr.label.startsWith('Guarda-roupa') && wscr === 'shop' && duty.outfit === 'civil_casual' && !duty.onDuty, JSON.stringify({ wr, wscr, duty }));
+  await page.evaluate(() => window.__occ.menu.nav.focusId('out_farda')); await page.keyboard.press('Enter'); await frames(3);
+  await page.evaluate(() => window.__occ.menu.nav.focusId('back')); await page.keyboard.press('Enter'); await frames(3);
+  // tela de carreira
+  await page.keyboard.press('Escape'); await frames(3); await page.evaluate(() => window.__occ.menu.nav.focusId('career')); await page.keyboard.press('Enter'); await frames(4);
+  check('CP06: tela de carreira (patente, economias, progresso por ocorrência)', await page.evaluate(() => window.__occ.menu.screen === 'career' && document.querySelector('.career').textContent.includes('Orçamento da UOE') && document.querySelector('.career').textContent.includes('Operação especial')));
+  await page.screenshot({ path: SHOTS + '28-carreira.png' });
+  await page.evaluate(() => window.__occ.menu.nav.focusId('back')); await page.keyboard.press('Enter'); await frames(3);
+  await page.evaluate(() => window.__occ.menu.nav.focusId('resume')); await page.keyboard.press('Enter'); await frames(3);
+  // exportar / importar
+  const ex = await page.evaluate(async () => { const cr = window.__occ.career; const json = cr.sm.exportJSON(cr.c); const bad = await cr.importText('{"game":"outro"}'); const unchanged = cr.c.money; const mod = JSON.parse(json); mod.money = 123456; const ok = await cr.importText(JSON.stringify(mod)); const after = cr.c.money; const back = await cr.importText(json); return { len: json.length, bad, unchanged, ok, after, restored: cr.c.money, v: JSON.parse(json).schemaVersion }; });
+  check('CP06: exportar/importar JSON validado (arquivo inválido recusado; válido aplicado)', ex.v === 2 && ex.bad.includes('RECUSADA') && ex.ok.includes('IMPORTADO') && ex.after === 123456 && ex.restored === ex.unchanged, JSON.stringify(ex));
+  // salvar → recarregar a página → continuar
+  const before = await C(); await page.evaluate(() => window.__occ.career.save('smoke'));
+  await page.reload({ waitUntil: 'load' }); await page.waitForFunction(() => window.__occ?.state === 'menu', { timeout: 180000 });
+  const lbl = await page.evaluate(() => document.querySelector('[data-id="play"]').textContent);
+  const after = await C();
+  check('CP06: save → recarregar → "Continuar carreira" com XP, saldo, itens e loadout', lbl.startsWith('Continuar carreira') && after.xp === before.xp && after.money === before.money && after.pr === before.pr && after.owned.join() === before.owned.join() && after.primary === before.primary && (await page.evaluate(() => window.__occ.career.source)) === 'save', JSON.stringify({ lbl, before, after }));
+  await page.evaluate(() => window.__occ.menu.nav.focusId('play')); await page.keyboard.press('Enter');
+  check('CP06: continuar entra no jogo com o equipamento da carreira', await wait(() => window.__occ.state === 'playing' && window.__occ.weapons.map((w) => w.def.id).join() === 'pt9,sm7,et1', null, 20000));
+  playInfo.cp06 = { before, storage: await page.evaluate(() => window.__occ.career.storage) };
+  console.log('CP06', JSON.stringify(playInfo.cp06));
   }
   // pausa
   await page.keyboard.press('Escape'); await frames(3);

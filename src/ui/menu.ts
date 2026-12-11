@@ -4,11 +4,12 @@ import { PRESETS, PRESET_ORDER, type Settings } from '../core/settings';
 
 export interface MenuCallbacks {
   play(): void; benchmark(): void; resume(): void; quit(): void; restart(): void; restartOcc(): void; special(): void; settingsChanged(s: Settings): void; uiSound(): void;
+  playLabel?(): string; mainExtra?(): Row[]; pauseExtra?(): Row[];
 }
-type ScreenId = 'main' | 'options' | 'controls' | 'credits' | 'pause' | 'bench' | 'armory' | 'report' | 'none';
+type ScreenId = 'main' | 'options' | 'controls' | 'credits' | 'pause' | 'bench' | 'armory' | 'report' | 'career' | 'shop' | 'none';
 export interface Row { id: string; label: string; value?: () => string; confirm?: () => void; left?: () => void; right?: () => void; disabled?: () => boolean; }
 
-export const VERSION = 'CP05 · v0.5.0';
+export const VERSION = 'CP06 · v0.6.0';
 export class Menu {
   readonly nav = new MenuNav();
   screen: ScreenId = 'none'; private prev: ScreenId = 'main';
@@ -25,19 +26,20 @@ export class Menu {
   private cyclePreset(d: number): void { const i = PRESET_ORDER.indexOf(this.s.preset); this.s.preset = PRESET_ORDER[(i + d + PRESET_ORDER.length) % PRESET_ORDER.length]; this.change(); }
   show(id: ScreenId): void {
     if (id !== 'options' && id !== 'controls') this.prev = id === 'none' ? this.prev : id;
-    this.screen = id; this.root.classList.toggle('hidden', id === 'none'); this.root.classList.toggle('center', id === 'pause' || id === 'bench' || id === 'armory' || id === 'report');
+    this.screen = id; this.root.classList.toggle('hidden', id === 'none'); this.root.classList.toggle('center', id === 'pause' || id === 'bench' || id === 'armory' || id === 'report' || id === 'career' || id === 'shop');
     if (id === 'none') return;
     const back = () => this.show(this.prev);
     let title = '', body = '', rows: Row[] = [], onBack: (() => void) | null = null;
     if (id === 'main') {
       title = '<h1 class="brand"><span>OPERAÇÃO</span>CIDADE EM<br>CONFLITO</h1><p class="tag">O crime não dorme. A cidade não pode esperar.</p>';
       rows = [
-        { id: 'play', label: this.ready ? 'Jogar — Vila Esperança (teste)' : 'Carregando a cidade…', confirm: () => this.cb.play(), disabled: () => !this.ready },
+        { id: 'play', label: this.ready ? (this.cb.playLabel?.() ?? 'Jogar — Vila Esperança') : 'Carregando a cidade…', confirm: () => this.cb.play(), disabled: () => !this.ready },
         { id: 'bench', label: 'Benchmark de desempenho', confirm: () => this.cb.benchmark(), disabled: () => !this.ready },
         { id: 'options', label: 'Opções', confirm: () => this.show('options') },
         { id: 'controls', label: 'Controles', confirm: () => this.show('controls') },
         { id: 'credits', label: 'Créditos', confirm: () => this.show('credits') },
         { id: 'special', label: 'Operação especial — Morro do Cruzeiro', confirm: () => this.cb.special(), disabled: () => !this.ready },
+        ...(this.cb.mainExtra?.() ?? []),
       ];
       body = '<p class="hint">Mouse, teclado (↑ ↓ Enter) ou controle (D-pad / analógico + A)</p>';
     } else if (id === 'options') {
@@ -66,11 +68,12 @@ export class Menu {
         <b>Segurar Tab / LB</b><span>Roda de ordens: mouse ou analógico dir. escolhe, soltar confirma (seguir, aguardar, empilhar/entrar, me cubram, prender, granada da equipe, reagrupar)</span>
         <b>E perto de quem corre</b><span>Imobilizar suspeito em fuga</span>
         <b class="sec">VIATURA</b><b>W, S / RT, LT</b><span>Acelerar, frear/ré</span><b>A, D / analógico esq.</b><span>Esterçar</span><b>Espaço / A</b><span>Freio de mão</span>
-        <b>F / Y</b><span>Sirene e giroflex</span><b>T / D-pad ↑</b><span>Blindado: alternar volante ↔ posto de atirador (o motorista da equipe dirige)</span><b>H / L3</b><span>Buzina</span><b>V ou C / B</b><span>Câmera cabine/externa</span><b>R / D-pad ↓</b><span>Recuperar viatura</span><b>Mouse / analógico dir.</b><span>Olhar ao redor</span></div>`;
+        <b>F / Y</b><span>Sirene e giroflex</span><b>T / D-pad ↑</b><span>Blindado: alternar volante ↔ posto de atirador (o motorista da equipe dirige)</span><b>H / L3</b><span>Buzina</span><b>V ou C / B</b><span>Câmera cabine/externa</span><b>R / D-pad ↓</b><span>Recuperar viatura</span>
+        <b class="sec">CARREIRA</b><b>E no armário do batalhão</b><span>Equipamento e loja do batalhão</span><b>E na residência</b><span>Cama (descansar, salvar, encerrar turno), guarda-roupa, armário pessoal</span><b>Pausa → GPS: residência</b><span>Rota até a sua casa</span><b>Menu → Carreira</b><span>Patente, saldo, progresso, exportar/importar save</span><b>Mouse / analógico dir.</b><span>Olhar ao redor</span></div>`;
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'credits') {
       title = '<h2>Créditos</h2>'; onBack = back;
-      body = `<p class="text">Operação: Cidade em Conflito — checkpoint CP05 (Operação especial).<br>Projeto e direção: Luis Paulo Alves.<br>
+      body = `<p class="text">Operação: Cidade em Conflito — checkpoint CP06 (Carreira).<br>Projeto e direção: Luis Paulo Alves.<br>
         Santa Guanabara, o Morro do Cruzeiro, a UOE, personagens, marcas, letreiros e armas são fictícios. Gráficos e sons gerados proceduralmente em código, sem recursos de terceiros.<br>Feito com Three.js (licença MIT).</p>`;
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'pause') {
@@ -80,6 +83,7 @@ export class Menu {
         { id: 'restartOcc', label: 'Repetir ocorrência', confirm: () => this.cb.restartOcc() },
         { id: 'special', label: 'Rádio: operação especial (Morro do Cruzeiro)', confirm: () => this.cb.special() },
         { id: 'restart', label: 'Reiniciar estande', confirm: () => this.cb.restart() },
+        ...(this.cb.pauseExtra?.() ?? []),
         { id: 'options', label: 'Opções', confirm: () => this.show('options') },
         { id: 'controls', label: 'Controles', confirm: () => this.show('controls') },
         { id: 'quit', label: 'Menu principal', confirm: () => this.cb.quit() },
@@ -92,7 +96,7 @@ export class Menu {
     this.render(title, body, rows, onBack);
   }
   /** Tela montada por fora (armário do batalhão, relatório da ocorrência). */
-  showCustom(id: 'armory' | 'report', title: string, body: string, rows: Row[], onBack: (() => void) | null): void {
+  showCustom(id: 'armory' | 'report' | 'career' | 'shop', title: string, body: string, rows: Row[], onBack: (() => void) | null): void {
     this.screen = id; this.root.classList.remove('hidden'); this.root.classList.add('center'); this.render(title, body, rows, onBack);
   }
   private render(title: string, body: string, rows: Row[], onBack: (() => void) | null): void {

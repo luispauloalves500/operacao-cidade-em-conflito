@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import type { Game } from './Game';
 import { Rng } from '../util/rng';
 import { Vitals } from '../combat/status';
-import { type Loadout, loadLoadout, saveLoadout, weaponIds, armorValue, speedMul, HANDCUFFS, PRIMARY_LABEL, ARMOR_LABEL, PROFILE_LABEL, type Primary, type ArmorKind } from '../combat/loadout';
+import { allowedPrimary, allowedArmor, allowedProfiles, caps } from '../career/career';
+import { type Loadout, loadLoadout, saveLoadout, weaponIds, armorValue, speedMul, HANDCUFFS, PRIMARY_LABEL, ARMOR_LABEL, PROFILE_LABEL, } from '../combat/loadout';
 import { WEAPONS, weaponById, type WeaponDef } from '../combat/weapons';
 import { makeActor, los, freeSpot, type Actor, type Target, EYE } from '../ai/tactical';
 import { type Suspect, type SuspectEvent, type SuspectCtx, updateSuspect, yellAt, canCuff, cuff, stun, hitSuspect, isThreat, isSubdued, frisk, release, tackle, SUSPECT_DMG } from '../ai/suspects';
@@ -26,7 +27,7 @@ import { type Gangster, yellGangster } from '../ai/gangster';
 import type { Row } from '../ui/menu';
 
 const SQUAD_LOOK = [{ skin: 0xc68642, name: 'Sgt. Vidal' }, { skin: 0x8d5524, name: 'Cb. Nunes' }, { skin: 0xe0ac69, name: 'Sd. Prado' }];
-type Cand = { kind: 'armory' | 'cuff' | 'revive' | 'attend' | 'secure' | 'frisk' | 'release' | 'tackle' | 'door'; label: string; hold: number; ref: Actor | Evidence | null; d: number };
+type Cand = { kind: 'armory' | 'cuff' | 'revive' | 'attend' | 'secure' | 'frisk' | 'release' | 'tackle' | 'door' | 'bed' | 'wardrobe' | 'locker'; label: string; hold: number; ref: Actor | Evidence | null; d: number };
 interface Grenade { mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; t: number; live: boolean; }
 
 export class Tactical {
@@ -70,6 +71,7 @@ export class Tactical {
     // equipe
     const bots = SQUAD_LOOK.map((l, i) => { const a = makeActor(10 + i, 'officer', l.name, sp.x + (i - 1) * 1.2, sp.z + 2.5 + i * 0.8, { skin: l.skin, shirt: 0x1f3a44, pants: 0x1d2328, hair: 0x2b3034 }, 100, 50); return Squad.makeBot(a, i); });
     this.squad = new Squad(bots); this.squad.resetTrail(sp.x, sp.z);
+    g.career.buildWorld(); // CP06: residência (interior) antes da grade
     // grade de navegação (depois de toda a colisão estática); porta do galpão começa fechada
     if (this.galpao) openGalpao(this.galpao); // células da porta entram na grade; o bloqueio é dinâmico
     const t0 = performance.now(); this.nav = NavGrid.fromCollision(col, L.bounds, 1, 0.3); this.navMs = performance.now() - t0;
@@ -108,23 +110,25 @@ export class Tactical {
   vmIndex(def: WeaponDef): number { return WEAPONS.indexOf(def); }
 
   // ---------- armário ----------
-  openArmory(): void {
-    const g = this.g; const d: Loadout = { ...this.loadout };
-    const prim: Primary[] = ['cr5', 'sm7', 'nenhuma']; const arm: ArmorKind[] = ['leve', 'pesado', 'nenhum'];
-    const cyc = <T,>(arr: T[], v: T, k: number) => arr[(arr.indexOf(v) + k + arr.length) % arr.length];
+  openArmory(home = false, keep?: Loadout): void {
+    const g = this.g; const cr = g.career; const d: Loadout = keep ?? { ...this.loadout };
+    const prim = allowedPrimary(cr.c), arm = allowedArmor(cr.c), profs = allowedProfiles(cr.c), cp = caps(cr.c);
+    const cyc = <T,>(arr: T[], v: T, k: number) => arr[(Math.max(0, arr.indexOf(v)) + k + arr.length) % arr.length];
+    const lock = (n: number) => (n > 0 ? ` <small>+${n} na loja</small>` : '');
     const rows: Row[] = [
-      { id: 'prim', label: 'Arma principal', value: () => PRIMARY_LABEL[d.primary], left: () => { d.primary = cyc(prim, d.primary, -1); g.menu.refreshValues(); }, right: () => { d.primary = cyc(prim, d.primary, 1); g.menu.refreshValues(); } },
+      { id: 'prim', label: 'Arma principal' + lock(3 - prim.length), value: () => PRIMARY_LABEL[d.primary], left: () => { d.primary = cyc(prim, d.primary, -1); g.menu.refreshValues(); }, right: () => { d.primary = cyc(prim, d.primary, 1); g.menu.refreshValues(); } },
       { id: 'll', label: 'Menos letal (ET-1 Sabiá)', value: () => (d.lessLethal ? 'Sim' : 'Não'), left: () => { d.lessLethal = !d.lessLethal; g.menu.refreshValues(); }, right: () => { d.lessLethal = !d.lessLethal; g.menu.refreshValues(); } },
-      { id: 'vest', label: 'Colete', value: () => ARMOR_LABEL[d.armor], left: () => { d.armor = cyc(arm, d.armor, -1); g.menu.refreshValues(); }, right: () => { d.armor = cyc(arm, d.armor, 1); g.menu.refreshValues(); } },
+      { id: 'vest', label: 'Colete' + lock(3 - arm.length), value: () => ARMOR_LABEL[d.armor], left: () => { d.armor = cyc(arm, d.armor, -1); g.menu.refreshValues(); }, right: () => { d.armor = cyc(arm, d.armor, 1); g.menu.refreshValues(); } },
       { id: 'helm', label: 'Capacete', value: () => (d.helmet ? 'Sim' : 'Não'), left: () => { d.helmet = !d.helmet; g.menu.refreshValues(); }, right: () => { d.helmet = !d.helmet; g.menu.refreshValues(); } },
-      { id: 'flash', label: 'Granadas de luz (GL-1)', value: () => String(d.flashbangs), left: () => { d.flashbangs = Math.max(0, d.flashbangs - 1); g.menu.refreshValues(); }, right: () => { d.flashbangs = Math.min(2, d.flashbangs + 1); g.menu.refreshValues(); } },
-      { id: 'med', label: 'Kits médicos', value: () => String(d.medkits), left: () => { d.medkits = Math.max(0, d.medkits - 1); g.menu.refreshValues(); }, right: () => { d.medkits = Math.min(2, d.medkits + 1); g.menu.refreshValues(); } },
-      { id: 'prof', label: 'Perfil da equipe', value: () => PROFILE_LABEL[d.profile].split(' (')[0], left: () => { d.profile = d.profile === 'apoio' ? 'atendimento' : 'apoio'; g.menu.refreshValues(); }, right: () => { d.profile = d.profile === 'apoio' ? 'atendimento' : 'apoio'; g.menu.refreshValues(); } },
+      { id: 'flash', label: `Granadas de luz (GL-1) <small>máx. ${cp.flash}</small>`, value: () => String(d.flashbangs), left: () => { d.flashbangs = Math.max(0, d.flashbangs - 1); g.menu.refreshValues(); }, right: () => { d.flashbangs = Math.min(cp.flash, d.flashbangs + 1); g.menu.refreshValues(); } },
+      { id: 'med', label: `Kits médicos <small>máx. ${cp.med}</small>`, value: () => String(d.medkits), left: () => { d.medkits = Math.max(0, d.medkits - 1); g.menu.refreshValues(); }, right: () => { d.medkits = Math.min(cp.med, d.medkits + 1); g.menu.refreshValues(); } },
+      { id: 'prof', label: 'Perfil da equipe' + lock(2 - profs.length), value: () => PROFILE_LABEL[d.profile].split(' (')[0], left: () => { d.profile = cyc(profs, d.profile, -1); g.menu.refreshValues(); }, right: () => { d.profile = cyc(profs, d.profile, 1); g.menu.refreshValues(); } },
       { id: 'speed', label: 'Mobilidade', value: () => `${Math.round(speedMul(d) * 100)}%` , left: () => {}, right: () => {} },
-      { id: 'ok', label: 'Confirmar e equipar', confirm: () => { this.loadout = d; saveLoadout(d); this.applyLoadout(true); g.resumeGame(); } },
+      { id: 'ok', label: 'Confirmar e equipar', confirm: () => { this.loadout = d; cr.c.loadout = { ...d }; saveLoadout(d); this.applyLoadout(true); void cr.save('Equipamento salvo', false); g.resumeGame(); } },
+      ...(home ? [] : [{ id: 'shop', label: 'Loja do batalhão (equipamento, viatura, roupas)', confirm: () => cr.openShop(() => this.openArmory(false, d)) }]),
       { id: 'cancel', label: 'Cancelar', confirm: () => g.resumeGame() },
     ];
-    g.openScreen(() => g.menu.showCustom('armory', '<h2>Armário do batalhão</h2>', `<p class="hint">Algemas: ${HANDCUFFS} (fixo) · rádio, lanterna e câmera corporal sempre inclusos · ◀ ▶ altera</p>`, rows, () => g.resumeGame()));
+    g.openScreen(() => g.menu.showCustom('armory', home ? '<h2>Armário pessoal</h2>' : '<h2>Armário do batalhão</h2>', `<p class="hint">${cr.rankName} · ${cr.c.pr} PR · R$ ${cr.c.money.toLocaleString('pt-BR')} · algemas: ${HANDCUFFS} (fixo) · rádio, lanterna e câmera corporal sempre inclusos · ◀ ▶ altera</p>`, rows, () => g.resumeGame()));
   }
 
   // ---------- simulação ----------
@@ -146,7 +150,7 @@ export class Tactical {
     const cc = this.center();
     if (inCar && g.siren && occ.kind !== 'resistencia' && Math.hypot(g.vehicle.x - cc.x, g.vehicle.z - cc.z) < 55) this.noise = { x: g.vehicle.x, z: g.vehicle.z, r: 80 };
     // próximo chamado do rádio
-    if (this.nextDispatchT > 0) { this.nextDispatchT -= dt; if (this.nextDispatchT <= 0) this.dispatchNext(); }
+    if (this.nextDispatchT > 0 && g.career.onDuty) { this.nextDispatchT -= dt; if (this.nextDispatchT <= 0) this.dispatchNext(); }
     this.updateChase(dt);
     if (this.breachT > 0) { this.breachT -= dt; if (this.breachT <= 0) { if (this.morroOp) this.sp.breachGate('A equipe arrombou o portão'); else this.openDoor('A equipe arrombou a porta'); } }
     const near = Math.hypot(pl.pos.x - cc.x, pl.pos.z - cc.z) < 130;
@@ -260,7 +264,8 @@ export class Tactical {
   private orderToast(t: string): void { this.g.sfx.radio(); this.g.hud.toast(`EQUIPE: ${t}`, 1.6); }
   candidate(): Cand | null {
     const p = this.g.player.pos; const list: Cand[] = []; const dist = (x: number, z: number) => Math.hypot(x - p.x, z - p.z);
-    const da = dist(this.armoryPos.x, this.armoryPos.z); if (da < 2.4) list.push({ kind: 'armory', label: 'Armário (equipamento)', hold: 0, ref: null, d: da });
+    const da = dist(this.armoryPos.x, this.armoryPos.z); if (da < 2.4) list.push({ kind: 'armory', label: 'Armário e loja do batalhão', hold: 0, ref: null, d: da });
+    this.g.career.candidates(p.x, p.z, list as never);
     for (const s of this.occ.suspects) { const d = dist(s.x, s.z); if (canCuff(s) && d < 2 && (s.claimed === -1 || s.claimed === 0)) list.push({ kind: 'cuff', label: this.cuffs > 0 ? 'Algemar suspeito' : 'Sem algemas', hold: this.cuffs > 0 ? 1.0 : 0, ref: s, d }); }
     for (const b of this.squad.bots) { const d = dist(b.x, b.z); if (b.state === 'down' && d < 2) list.push({ kind: 'revive', label: `Socorrer ${b.name}`, hold: 1.5, ref: b, d }); }
     for (const v of this.occ.victims) { const d = dist(v.x, v.z); if (v.active && !v.attended && v.vitals.alive && d < 2) list.push({ kind: 'attend', label: 'Atender vítima', hold: 1.3, ref: v, d }); }
@@ -277,7 +282,9 @@ export class Tactical {
   }
   private complete(c: Cand): void {
     const g = this.g;
-    if (c.kind === 'armory') this.openArmory();
+    if (c.kind === 'armory' || c.kind === 'locker') this.openArmory(c.kind === 'locker');
+    else if (c.kind === 'bed') g.career.rest();
+    else if (c.kind === 'wardrobe') g.openScreen(() => g.career.openWardrobe(() => g.resumeGame()));
     else if (c.kind === 'frisk') this.doFrisk(c.ref as Suspect);
     else if (c.kind === 'release') { if (release(c.ref as Suspect)) { g.sfx.radio(); g.hud.toast('INDIVÍDUO LIBERADO<br><small>Abordagem registrada sem ocorrência</small>', 2.5); this.occ.note('Abordado liberado após revista.'); } }
     else if (c.kind === 'tackle') { if (tackle(c.ref as Suspect)) { this.stats.tackles++; g.sfx.thud(); g.hud.toast('SUSPEITO IMOBILIZADO<br><small>Revistar / algemar</small>', 2); } }
@@ -370,7 +377,7 @@ export class Tactical {
       <b>${occ.name}</b><br>${failed ? `<span style="color:#ff7a5a">Falhou: ${occ.failReason}</span>` : 'Concluída'} · tempo ${mm}:${String(ss).padStart(2, '0')}
       <table>${tbl}<tr><td>${mo ? 'Proteção de moradores' : 'Proteção de civis'}</td><td>${sc.civilians}/30</td></tr><tr><td>Provas</td><td>${sc.evidence}/20</td></tr>
       <tr><td>Equipe</td><td>${sc.team}/10</td></tr><tr><td>Conduta</td><td>${sc.conduct}/10</td></tr><tr><td>Bônus</td><td>+${sc.bonus}</td></tr><tr><td><b>Total</b></td><td><b>${sc.total}</b></td></tr></table>
-      <small>${sc.lines.join('<br>')}</small></div>`;
+      <small>${sc.lines.join('<br>')}</small>${g.career.reportHtml(this.careerReward(sc, failed))}</div>`;
     const rows: Row[] = mo ? [
       ...(failed && this.sp.hasCheckpoint ? [{ id: 'checkpoint', label: `Voltar ao checkpoint (${mo.L.checkpoints[mo.cp]?.name ?? ''})`, confirm: () => { this.sp.restoreCheckpoint(); g.resumeGame(); } }] : []),
       { id: 'again', label: 'Repetir operação (do início)', confirm: () => g.restartOccurrence() },
@@ -381,6 +388,15 @@ export class Tactical {
     ];
     this.reportShown = true;
     g.openScreen(() => g.menu.showCustom('report', `<h2>${failed ? (mo ? 'Operação falhou' : 'Ocorrência falhou') : (mo ? 'Relatório da operação especial' : 'Relatório da ocorrência')}</h2>`, body, rows, null));
+  }
+  /** CP06: aplica a avaliação na carreira (uma vez por tentativa/desfecho) e autosalva. */
+  private occIds = new WeakMap<object, number>(); private occSerial = 0;
+  private careerReward(sc: { grade: string; total: number }, failed: boolean) {
+    const occ = this.occ, mo = this.morroOp; const c = occ.conduct;
+    let id = this.occIds.get(occ); if (id === undefined) { id = ++this.occSerial; this.occIds.set(occ, id); }
+    const key = `${id}:${occ.kind}:${occ.attempt}:${failed ? 'f' : 'd'}:${this.sp.stats.restores}`;
+    const arrests = occ.suspects.filter((s) => s.state === 'cuffed').length, neutralized = occ.suspects.filter((s) => s.state === 'down').length;
+    return this.g.career.onReport(occ.kind, sc, failed, { unjustified: c.unjustified, civiliansHurt: c.civiliansHurt, friendlyFire: c.friendlyFire, botsDown: c.botsDown }, key, mo ? mo.outcome : null, arrests, neutralized, c.playerShots);
   }
   get reportOpen(): boolean { return this.reportShown; }
   submitReport(): boolean { if (!this.occ.submitReport()) return false; this.g.sfx.radio(); this.showReport(); return true; }
@@ -398,6 +414,7 @@ export class Tactical {
   /** Círculos do carro do fugitivo (colisão da viatura e do jogador a pé). */
   extraCircles(out: import('../world/collision').Circle[]): void { if (this.flee && this.fleeMesh.visible) for (const c of this.flee.circles()) out.push(c); }
   gpsTarget(): { name: string; x: number; z: number; y?: number } | null {
+    const cr = this.g.career; if (cr.gpsHome) { if (cr.atHome(this.g.player.pos.x, this.g.player.pos.z)) cr.gpsHome = false; else { const h = cr.homeTarget(); if (h) return h; } }
     if (this.morroOp) return this.sp.gpsTarget();
     const o = this.occ; if (o.phase === 'dispatch' || o.phase === 'onsite') { const c = this.center(); return { name: o.kind === 'perseguicao' ? (o.carStopped ? 'Motorista' : 'Veículo suspeito') : o.kind === 'resistencia' ? 'Galpão (resistência)' : o.site.name, x: c.x, z: c.z }; }
     if (o.phase === 'report') return { name: 'Viatura UOE-01', x: this.g.vehicle.x, z: this.g.vehicle.z };

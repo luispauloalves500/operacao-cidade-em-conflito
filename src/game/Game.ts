@@ -17,10 +17,11 @@ import { ViewModel } from '../combat/viewmodel';
 import { Effects } from '../combat/effects';
 import { TargetRange } from '../combat/targets';
 import { Sfx } from '../audio/sfx';
-import { Menu } from '../ui/menu';
+import { Menu, type Row } from '../ui/menu';
+import { CareerLayer } from './careerLayer';
 import { Hud } from '../ui/hud';
 import { buildRoadNet, nearestRoadPoint, route, type RoadNet } from '../world/roadnet';
-import { Vehicle, BLINDADO, type DriveInput } from '../vehicles/vehicle';
+import { Vehicle, BLINDADO, CAR, type DriveInput } from '../vehicles/vehicle';
 import { BlindadoView } from '../vehicles/blindado';
 import { ViaturaView, TrafficView, SignalView, blobTexture } from '../vehicles/render';
 import { Traffic, roadYaw } from '../ai/traffic';
@@ -58,6 +59,8 @@ export class Game {
   lastBench: BenchResult | null = null;
   frameInfo = { calls: 0, triangles: 0, frameMs: 0 };
   frameCount = 0;
+  /** CP06: carreira (save, loja, residência) e multiplicador de dispersão (treinamento). */
+  career!: CareerLayer; spreadMul = 1;
   private flyT = 0; private lockWanted = false; private gpu = 'desconhecida';
   private antialias: boolean;
   // CP02
@@ -73,7 +76,8 @@ export class Game {
     this.antialias = this.preset.antialias;
     this.menu = new Menu(settings, {
       play: () => this.startPlay(), benchmark: () => this.startBenchmark(), resume: () => this.resume(), quit: () => this.toMenu(),
-      restart: () => { this.resetRange(); this.resume(); }, restartOcc: () => this.restartOccurrence(), special: () => this.startSpecial(), settingsChanged: (s) => this.onSettings(s), uiSound: () => { this.sfx.ensure(); this.sfx.ui(); },
+      restart: () => { this.resetRange(); this.resume(); }, restartOcc: () => this.restartOccurrence(), special: () => this.startSpecial(),
+      playLabel: () => this.career.playLabel(), mainExtra: () => this.career.mainRows(), pauseExtra: () => this.pauseRows(), settingsChanged: (s) => this.onSettings(s), uiSound: () => { this.sfx.ensure(); this.sfx.ui(); },
     });
     this.hud = new Hud();
   }
@@ -123,7 +127,7 @@ export class Game {
     this.hud.bakeMap(this.layout, this.morroL);
     progress(0.78, 'Viatura, trânsito e moradores'); await yieldFrame();
     this.net = buildRoadNet(this.layout); const blob = blobTexture();
-    const cs = this.layout.carSpawn; this.vehicle = this.viaturaCar = new Vehicle(cs.x, cs.z, cs.rot);
+    const cs = this.layout.carSpawn; this.vehicle = this.viaturaCar = new Vehicle(cs.x, cs.z, cs.rot, { ...CAR });
     this.viatura = new ViaturaView(this.tex.flash, blob); this.scene.add(this.viatura.group);
     const bs = this.blindadoSpot(); this.blindado = new Vehicle(bs.x, bs.z, bs.yaw, BLINDADO); this.blindado.tag = 'blindado';
     this.blindadoView = new BlindadoView(blob); this.scene.add(this.blindadoView.group);
@@ -132,7 +136,8 @@ export class Game {
     this.peds = new Peds(buildPedGraph(this.layout), this.district.collision, this.net, PRESETS.ultra.peds); this.pedView = new PedView(PRESETS.ultra.peds); this.scene.add(this.pedView.mesh);
     this.beam = this.makeBeam(); this.scene.add(this.beam);
     progress(0.82, 'Equipe UOE e ocorrência'); await yieldFrame();
-    this.tac = new Tactical(this); this.tac.init();
+    progress(0.83, 'Carreira (save)'); this.career = new CareerLayer(this); await this.career.load();
+    this.tac = new Tactical(this); this.tac.init(); this.career.applyAll();
     this.updateWorld(0.016, this.camera.position.x, this.camera.position.z, 0, -1);
     progress(0.85, 'Compilando shaders'); await yieldFrame();
     this.applyPreset(true); this.resize();
@@ -187,6 +192,13 @@ export class Game {
     if (this.state === 'menu') { this.sfx.ensure(); this.sfx.setVolume(this.settings.volume); if (!this.rangeStart) this.resetRange(); }
     if (this.mode === 'car') this.exitCar(true);
     this.tac.startEncounter('morro'); this.state = 'playing'; this.menu.show('none'); this.hud.show(true); this.lock(); this.skipMenuInput = true;
+  }
+  /** CP06: linhas extras da pausa (carreira, GPS da residência, salvar). */
+  pauseRows(): Row[] {
+    return [
+      { id: 'career', label: 'Carreira', confirm: () => this.career.openCareer(() => this.menu.show('pause')) },
+      { id: 'gpshome', label: this.career.gpsHome ? 'GPS: cancelar rota da residência' : 'GPS: ir para a residência', confirm: () => { this.career.gpsHome = !this.career.gpsHome; this.resume(); } },
+    ];
   }
   restartOccurrence(): void { this.resetRange(); this.tac.reset(); this.stage = 0; this.resume(); this.hud.toast(`OCORRÊNCIA REINICIADA<br><small>${this.tac.occ.name}</small>`, 2.5); }
   respawnAtBase(): void { this.resetRange(); this.tac.vitals.revive(100); const p = this.player.pos; this.tac.squad.resetTrail(p.x, p.z); for (const b of this.tac.squad.bots) { b.vitals.revive(100); b.state = 'idle'; b.active = true; b.x = p.x + (b.slot - 1) * 1.2; b.z = p.z + 2.5; b.y = p.y; } }
@@ -325,6 +337,7 @@ export class Game {
     const objective = this.objectiveText();
     const status = w.phase === 'reloading' ? 'RECARREGANDO' : w.mag === 0 ? (w.reserve ? 'SEM MUNIÇÃO — R' : 'SEM MUNIÇÃO') : w.mag <= w.def.magSize * 0.25 ? 'POUCA MUNIÇÃO' : '';
     const spreadPx = (w.spread(this.aim, speedN) / THREE.MathUtils.degToRad(this.camera.fov)) * innerHeight;
+    this.hud.setCareer(this.career.hudLine());
     this.hud.update(dt, { objective, mag: w.mag, reserve: w.reserve, weapon: w.def.name, status, spreadPx, aim: this.aim, x: pl.pos.x, z: pl.pos.z, yaw: pl.yaw, perf: this.settings.showPerf ? this.perfText() : null, locked: !!document.pointerLockElement || this.input.lastDevice === 'pad', playing: true });
   }
   private lastLand = 0; lastActorHit = ''; viaturaHits = 0; tac!: Tactical;
@@ -335,7 +348,7 @@ export class Game {
   fire(): void {
     const w = this.weapon, pl = this.player; this.shotsFired++;
     const kick = recoilKick(w.def, w.shotsFired, this.aim);
-    const spread = w.spread(this.aim, Math.min(1, pl.horizontalSpeed / 7));
+    const spread = w.spread(this.aim, Math.min(1, pl.horizontalSpeed / 7)) * this.spreadMul;
     this.camera.getWorldDirection(this._dir);
     const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
     const right = new THREE.Vector3().crossVectors(this._dir, this.camera.up).normalize(); const up = new THREE.Vector3().crossVectors(right, this._dir).normalize();

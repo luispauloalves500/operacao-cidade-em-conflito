@@ -27,7 +27,7 @@ export class ViewModel {
     const glass = new THREE.MeshStandardMaterial({ color: 0x8fb0c0, transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.4, depthWrite: false });
     const dot = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
     this.mats.push(metal, poly, dark, tan, glove, knuckle, sleeve, cuff, glass, dot);
-    const M: Mats = { metal, poly, dark, tan, glass, dot, arms: { glove, knuckle, sleeve, cuff } };
+    const M: Mats = { metal, poly, dark, tan, glass, dot, arms: { glove, knuckle, sleeve, cuff } }; this.armMats = { sleeve, glove };
     // PT-9 Guará (pistola fictícia) e CR-5 Tuiuiú (carabina fictícia) — modelos em gunmodels.ts
     const pt = buildPistol(M);
     this.guns.push({ root: pt.root, mag: pt.mag, muzzle: pt.muzzle, slide: pt.slide, hip: new THREE.Vector3(0.095, -0.1, -0.3), ads: new THREE.Vector3(0, -0.0365, -0.3) });
@@ -90,5 +90,8 @@ export class ViewModel {
     this.holder.rotation.set(rx, ry, rz);
     if (g.stock) g.stock.visible = s.aim < 0.6; // coronha encostada no rosto: fora do quadro na mira
   }
+  private armMats!: { sleeve: THREE.MeshStandardMaterial; glove: THREE.MeshStandardMaterial };
+  /** CP06: cor da manga (roupa/farda) e das luvas (personalização). */
+  setArms(sleeve: number, glove: number): void { this.armMats.sleeve.color.setHex(sleeve); this.armMats.glove.color.setHex(glove); }
   dispose(): void { this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); }); this.mats.forEach((m) => m.dispose()); }
 }
