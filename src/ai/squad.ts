@@ -148,7 +148,7 @@ export class Squad {
       // ameaça visível?
       let threat: Suspect | null = null, td = 38;
       for (const s of ctx.suspects) {
-        if (!isThreat(s)) continue; const d = Math.hypot(s.x - b.x, s.z - b.z); if (d >= td) continue;
+        if (!isThreat(s) || s.noBotFire) continue; const d = Math.hypot(s.x - b.x, s.z - b.z); if (d >= td) continue;
         if (!los(ctx.world, b.x, b.y + EYE, b.z, s.x, s.y + 1.3, s.z)) continue; threat = s; td = d;
       }
       // comandos verbais da equipe

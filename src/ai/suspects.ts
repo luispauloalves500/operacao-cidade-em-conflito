@@ -10,6 +10,8 @@ export type Frisk = 'none' | 'clean' | 'contraband';
 export interface Suspect extends Actor {
   state: SuspectState; aggression: number; hasWeapon: boolean; anchorX: number; anchorZ: number;
   timer: number; reaction: number; shotCd: number; yells: number; cover: { x: number; z: number } | null; coverT: number;
+  /** A equipe não atira por conta própria (ex.: dono do morro acuado — a decisão captura × neutralização é do jogador). */
+  noBotFire?: boolean;
   stunT: number; prevState: SuspectState; claimed: number; lastSeen: { x: number; z: number } | null; burst: number; aimedAt: number;
   /** CP04: tempo correndo (cansa), raio de fuga, item escondido (só aparece na revista) e resultado da revista. */
   fleeT: number; escapeR: number; hidden: boolean; frisk: Frisk;

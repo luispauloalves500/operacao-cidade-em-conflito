@@ -51,6 +51,7 @@ export class SpecialOp {
       else if (e.type === 'stage' && e.name === 'boss') { g.sfx.radio(); g.hud.toast('CASA DO DONO À VISTA<br><small>Portão fechado: arrombe (E) ou mande empilhar (Tab)</small>', 3); }
     }
     op.events.length = 0;
+    if (op.boss) op.boss.noBotFire = op.bossBroken;
     // bandidos (só os próximos gastam CPU; orçamento de caminhos compartilhado)
     this.budget.n = 3; const ctx = this.gctx(); this.gevents.length = 0;
     const live = op.phase === 'dispatch' || op.phase === 'onsite' || op.phase === 'report';
