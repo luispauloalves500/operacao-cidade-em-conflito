@@ -268,11 +268,13 @@ export class Tactical {
   }
   private releaseHold(): void { if (this.hold && (this.hold.ref as Suspect)?.claimed === 0) (this.hold.ref as Suspect).claimed = -1; this.hold = null; }
   private orderToast(t: string): void { this.g.sfx.radio(); this.g.hud.toast(`EQUIPE: ${t}`, 1.6); }
+  /** CP07: colega que reservou a prisão mas está longe (preso no caminho) não bloqueia o jogador. */
+  private botAway(s: Suspect): boolean { const b = this.squad.bots.find((q) => q.id === s.claimed); return !b || Math.hypot(b.x - s.x, b.z - s.z) > 2.2; }
   candidate(): Cand | null {
     const p = this.g.player.pos; const list: Cand[] = []; const dist = (x: number, z: number) => Math.hypot(x - p.x, z - p.z);
     const da = dist(this.armoryPos.x, this.armoryPos.z); if (da < 2.4) list.push({ kind: 'armory', label: 'Armário e loja do batalhão', hold: 0, ref: null, d: da });
     this.g.career.candidates(p.x, p.z, list as never);
-    for (const s of this.occ.suspects) { const d = dist(s.x, s.z); if (canCuff(s) && d < 2 && (s.claimed === -1 || s.claimed === 0)) list.push({ kind: 'cuff', label: this.cuffs > 0 ? 'Algemar suspeito' : 'Sem algemas', hold: this.cuffs > 0 ? 1.0 : 0, ref: s, d }); }
+    for (const s of this.occ.suspects) { const d = dist(s.x, s.z); if (canCuff(s) && d < 2 && (s.claimed === -1 || s.claimed === 0 || this.botAway(s))) list.push({ kind: 'cuff', label: this.cuffs > 0 ? 'Algemar suspeito' : 'Sem algemas', hold: this.cuffs > 0 ? 1.0 : 0, ref: s, d }); }
     for (const b of this.squad.bots) { const d = dist(b.x, b.z); if (b.state === 'down' && d < 2) list.push({ kind: 'revive', label: `Socorrer ${b.name}`, hold: 1.5, ref: b, d }); }
     for (const v of this.occ.victims) { const d = dist(v.x, v.z); if (v.active && !v.attended && v.vitals.alive && d < 2) list.push({ kind: 'attend', label: 'Atender vítima', hold: 1.3, ref: v, d }); }
     for (const e of this.occ.evidence) { const d = dist(e.x, e.z); if (!e.secured && d < 1.9) list.push({ kind: 'secure', label: `Apreender ${e.label.toLowerCase()} (prova)`, hold: 0, ref: e, d }); }

@@ -216,7 +216,7 @@ export class Squad {
       const claim = ref as Actor & { claimed?: number };
       if (claim.claimed !== undefined && claim.claimed !== -1 && claim.claimed !== b.id) return false;
       claim.claimed = b.id; b.state = st; b.taskRef = ref;
-      if (this.goTo(b, ref.x, ref.z, ctx, out, 1.0)) { faceTo(b, ref.x, ref.z); b.pose = 'crouchAim'; b.taskT += dt; if (b.taskT >= secs) { b.taskT = 0; claim.claimed = -1; b.taskRef = null; done(); } }
+      if (this.goTo(b, ref.x, ref.z, ctx, out, 1.35)) { faceTo(b, ref.x, ref.z); b.pose = 'crouchAim'; b.taskT += dt; if (b.taskT >= secs) { b.taskT = 0; claim.claimed = -1; b.taskRef = null; done(); } }
       else b.pose = 'walk';
       return true;
     };
