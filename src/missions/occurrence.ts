@@ -6,12 +6,13 @@ import type { Incident } from '../world/layout';
 import { makeActor } from '../ai/tactical';
 import { type Suspect, makeSuspect, isResolved } from '../ai/suspects';
 import type { Victim } from '../ai/squad';
+import { type EventSub, EVENT_LABEL, EVENT_HINT } from './streetEvents';
 
 export type Phase = 'dispatch' | 'onsite' | 'report' | 'done' | 'failed';
-export type EncKind = 'abordagem' | 'perseguicao' | 'resistencia' | 'assalto' | 'morro';
+export type EncKind = 'abordagem' | 'perseguicao' | 'resistencia' | 'assalto' | 'morro' | 'evento';
 /** Rotação do rádio: patrulha → perseguição → prisão → assalto → (repete). */
 export const ENC_ORDER: EncKind[] = ['abordagem', 'perseguicao', 'resistencia', 'assalto'];
-export const ENC_LABEL: Record<EncKind, string> = { abordagem: 'Abordagem', perseguicao: 'Perseguição', resistencia: 'Prisão com resistência', assalto: 'Assalto em andamento', morro: 'Operação especial' };
+export const ENC_LABEL: Record<EncKind, string> = { abordagem: 'Abordagem', perseguicao: 'Perseguição', resistencia: 'Prisão com resistência', assalto: 'Assalto em andamento', morro: 'Operação especial', evento: 'Evento de rua' };
 export interface Evidence { id: number; x: number; y: number; z: number; secured: boolean; label: string; }
 export interface Conduct { friendlyFire: number; unjustified: number; civiliansHurt: number; botsDown: number; playerShots: number; yells: number; }
 export interface Score { objectives: number; civilians: number; evidence: number; team: number; conduct: number; bonus: number; total: number; grade: string; lines: string[]; }
@@ -29,14 +30,16 @@ export class Occurrence {
   /** Perseguição: veículo parado (PIT/batida/cercado) — o motorista desce. */
   carStopped = false; chaseStarted = false; doorOpen = false;
   readonly name: string; readonly sx: number; readonly sz: number; private rng: Rng;
-  constructor(readonly site: Incident, readonly seed = 77, readonly ground = 0.15, readonly kind: EncKind = 'assalto') {
+  constructor(readonly site: Incident, readonly seed = 77, readonly ground = 0.15, readonly kind: EncKind = 'assalto', readonly sub: EventSub = 'briga') {
     this.rng = new Rng(seed);
     const nm = titleCase(site.name || 'Mercadinho do Zé');
-    this.name = kind === 'assalto' ? (site.name ? `Assalto ao ${nm}` : OCC_NAME) : kind === 'abordagem' ? `Atitude suspeita — ${nm}` : kind === 'perseguicao' ? 'Veículo roubado em fuga' : kind === 'morro' ? 'Operação Morro do Cruzeiro' : 'Resistência armada no galpão';
+    this.name = kind === 'assalto' ? (site.name ? `Assalto ao ${nm}` : OCC_NAME) : kind === 'abordagem' ? `Atitude suspeita — ${nm}` : kind === 'perseguicao' ? 'Veículo roubado em fuga' : kind === 'morro' ? 'Operação Morro do Cruzeiro' : kind === 'evento' ? `${EVENT_LABEL[sub]} — ${nm}` : 'Resistência armada no galpão';
     const out = kind === 'perseguicao' ? 0 : 2; this.sx = site.x + site.nx * out; this.sz = site.z + site.nz * out; this.reset();
   }
   /** Fugas fazem a ocorrência falhar (abordagem e perseguição: o alvo é um só). */
-  get failOnEscape(): boolean { return this.kind === 'abordagem' || this.kind === 'perseguicao'; }
+  get failOnEscape(): boolean { return this.kind === 'abordagem' || this.kind === 'perseguicao' || (this.kind === 'evento' && this.sub === 'veiculo'); }
+  /** Abordagem-like: revista obrigatória antes de concluir e liberação permitida. */
+  get friskFlow(): boolean { return this.kind === 'abordagem' || (this.kind === 'evento' && this.sub !== 'ferido'); }
   /** Ponto local: o = metros para fora da fachada (negativo = dentro), t = ao longo da fachada. */
   at(o: number, t: number): { x: number; z: number } { const s = this.site; return { x: s.x + s.nx * o - s.nz * t, z: s.z + s.nz * o + s.nx * t }; }
   private actor(i: number, kind: 'suspect' | 'victim', name: string, o: number, t: number) {
@@ -64,6 +67,12 @@ export class Occurrence {
       const defs: [number, number, number, boolean, string][] = [[-D * 0.55, W * 0.22, 0.85, true, 'Armado 1'], [-D * 0.7, -W * 0.25, 0.6, true, 'Armado 2'], [-D + 2.2, W * 0.05, 0.2, false, 'Comparsa']];
       this.suspects = defs.map(([o, t, ag, armed, name], i) => { const a = this.actor(i, 'suspect', name, o, t); a.yaw = face + Math.PI; a.armed = armed; const s = makeSuspect(a, ag, armed); s.escapeR = 60; return s; });
       const h = this.actor(0, 'victim', 'Refém', -D + 1.2, W / 2 - 1.3); h.pose = 'sit'; h.yaw = face; this.victims = [Object.assign(h, { attended: false, claimed: -1 })];
+    } else if (this.kind === 'evento') {
+      const sus = (i: number, name: string, o: number, t: number, ag: number, hideP: number) => { const a = this.actor(i, 'suspect', name, o, t); a.yaw = face + Math.PI * (0.4 + i); const s = makeSuspect(a, ag, false); s.hidden = vr.next() < hideP; s.escapeR = 70; s.holdCuff = true; return s; };
+      if (this.sub === 'briga') { const a = sus(0, 'Briguento 1', 1.6, 0.8, 0.3, 0.15), b = sus(1, 'Briguento 2', 1.9, -0.6, 0.3, 0.15); a.yaw = Math.atan2(b.x - a.x, b.z - a.z); b.yaw = a.yaw + Math.PI; this.suspects = [a, b]; }
+      else if (this.sub === 'veiculo') this.suspects = [sus(0, 'Ocupante do veículo', 3.2, 0.5, 0.2 + vr.next() * 0.3, 0.6)];
+      else if (this.sub === 'perturbacao') this.suspects = [sus(0, 'Perturbador', 1.5, 0.2, 0.15, 0.1)];
+      else { const v = this.actor(0, 'victim', 'Pessoa ferida', 1.4, 0.3); v.pose = 'sit'; v.yaw = face + Math.PI; this.victims = [Object.assign(v, { attended: false, claimed: -1 })]; }
     }
     // perseguição: o motorista só existe quando o carro para (spawnDriver)
   }
@@ -88,7 +97,8 @@ export class Occurrence {
   /** Concluída a contenção quando todos os suspeitos estão resolvidos, provas apreendidas e vítimas atendidas. */
   get secured(): boolean {
     if (this.kind === 'perseguicao' && !this.carStopped) return false;
-    if (this.kind === 'abordagem' && this.suspects.some((s) => s.state === 'cuffed' && s.frisk === 'none')) return false; // revistar antes de concluir
+    if (this.friskFlow && this.suspects.some((s) => s.state === 'cuffed' && s.frisk === 'none')) return false; // revistar antes de concluir
+    if (this.kind === 'evento' && this.sub === 'ferido') return this.victims.length > 0 && this.victimsPending === 0;
     return this.suspects.length > 0 && this.suspects.every(isResolved) && this.evidencePending === 0 && this.victimsPending === 0;
   }
   update(dt: number, px: number, pz: number, playerAlive: boolean): void {
@@ -99,7 +109,7 @@ export class Occurrence {
     const esc = this.suspects.filter((s) => s.state === 'escaped').length;
     if (esc && (this.failOnEscape || esc === this.suspects.length)) { this.fail('Suspeito fugiu.'); return; }
     if (this.conduct.unjustified >= FORCE_LIMIT) { this.fail('Uso excessivo da força.'); return; }
-    const r = this.kind === 'perseguicao' ? 60 : this.kind === 'abordagem' ? 32 : 40;
+    const r = this.kind === 'perseguicao' ? 60 : this.kind === 'abordagem' || this.kind === 'evento' ? 32 : 40;
     if (this.phase === 'dispatch' && Math.hypot(px - this.sx, pz - this.sz) < r) { this.phase = 'onsite'; this.note('Equipe chegou ao local.'); }
     if (this.phase === 'onsite' && this.secured) { this.phase = 'report'; this.note('Local seguro. Volte à viatura e envie o relatório.'); }
   }
@@ -108,12 +118,14 @@ export class Occurrence {
   objective(): { title: string; sub: string } {
     switch (this.phase) {
       case 'dispatch': {
+        if (this.kind === 'evento') return { title: `Evento de rua: ${this.name}`, sub: EVENT_HINT[this.sub] };
         const sub = this.kind === 'perseguicao' ? 'Localize o veículo suspeito com a viatura (sirene ajuda a abrir caminho)' : this.kind === 'abordagem' ? 'Vá até o local e aborde o indivíduo (comando verbal F, revista E)' : this.kind === 'resistencia' ? 'Suspeitos armados entrincheirados: siga até o galpão e prepare a entrada' : 'Equipe-se no armário (opcional) e siga com a viatura até o local';
         return { title: `Ocorrência: ${this.name}`, sub };
       }
       case 'onsite': {
         if (this.kind === 'perseguicao' && !this.carStopped) return { title: 'Perseguição em andamento', sub: this.chaseStarted ? 'Encoste com a viatura (PIT na lateral traseira) até o carro parar' : 'Aproxime-se do veículo suspeito' };
-        if (this.kind === 'abordagem') {
+        if (this.kind === 'evento' && this.sub === 'ferido') return { title: EVENT_LABEL.ferido, sub: this.victimsPending ? EVENT_HINT.ferido : 'Vítima estabilizada' };
+        if (this.kind === 'abordagem' || (this.kind === 'evento' && this.suspects.length === 1)) {
           const s = this.suspects[0];
           const sub = !s ? '' : s.state === 'flee' ? 'Suspeito correndo: alcance e imobilize (E) ou ordene parar (F)' : s.state === 'kneel' && s.frisk === 'none' ? 'Revistar (segure E)' : s.state === 'kneel' && s.frisk === 'clean' ? 'Nada encontrado: liberar (E) — prender sem motivo é abuso' : s.state === 'kneel' && s.frisk === 'contraband' ? 'Arma escondida encontrada: algeme (segure E)' : 'Dê o comando verbal (F) e mantenha distância segura';
           return { title: 'Abordagem', sub };
@@ -131,10 +143,10 @@ export class Occurrence {
   score(): Score {
     const c = this.conduct; const lines: string[] = [];
     const val = (s: Suspect) => s.state === 'cuffed' ? (s.frisk === 'clean' ? 0.5 : 1) : s.state === 'released' ? (s.frisk === 'clean' ? 1 : 0) : s.state === 'down' ? 0.5 : 0;
-    const sv = this.suspects.map(val); const objectives = sv.length ? Math.round((sv.reduce((a: number, b: number) => a + b, 0) / sv.length) * 30) : 0;
+    const sv = this.suspects.map(val); const objectives = sv.length ? Math.round((sv.reduce((a: number, b: number) => a + b, 0) / sv.length) * 30) : this.kind === 'evento' && this.victims.length && this.victimsPending === 0 && this.phase !== 'failed' ? 30 : 0;
     const cuffed = this.suspects.filter((s) => s.state === 'cuffed').length, down = this.suspects.filter((s) => s.state === 'down').length, esc = this.suspects.filter((s) => s.state === 'escaped').length, rel = this.suspects.filter((s) => s.state === 'released').length;
     lines.push(`Suspeitos: ${cuffed} presos, ${down} neutralizados, ${esc} fugiram${rel ? `, ${rel} liberado(s) após revista` : ''}`);
-    if (this.kind === 'abordagem') { const s = this.suspects[0]; if (s) lines.push(`Revista: ${s.frisk === 'none' ? 'não realizada' : s.frisk === 'clean' ? 'nada encontrado' : 'arma escondida apreendida'}`); }
+    if (this.friskFlow) { const s = this.suspects[0]; if (s) lines.push(`Revista: ${s.frisk === 'none' ? 'não realizada' : s.frisk === 'clean' ? 'nada encontrado' : 'arma escondida apreendida'}`); }
     if (this.kind === 'perseguicao') lines.push(`Veículo: ${this.carStopped ? 'parado e recuperado' : 'não interceptado'}`);
     const vOk = this.victims.filter((v) => v.vitals.alive && v.attended).length;
     const civilians = Math.max(0, (this.victims.length ? Math.round((vOk / this.victims.length) * 30) : 30) - c.civiliansHurt * 15);

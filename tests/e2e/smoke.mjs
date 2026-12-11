@@ -609,7 +609,7 @@ try {
   await page.evaluate(() => window.__occ.menu.nav.focusId('resume')); await page.keyboard.press('Enter'); await frames(3);
   // exportar / importar
   const ex = await page.evaluate(async () => { const cr = window.__occ.career; const json = cr.sm.exportJSON(cr.c); const bad = await cr.importText('{"game":"outro"}'); const unchanged = cr.c.money; const mod = JSON.parse(json); mod.money = 123456; const ok = await cr.importText(JSON.stringify(mod)); const after = cr.c.money; const back = await cr.importText(json); return { len: json.length, bad, unchanged, ok, after, restored: cr.c.money, v: JSON.parse(json).schemaVersion }; });
-  check('CP06: exportar/importar JSON validado (arquivo inválido recusado; válido aplicado)', ex.v === 2 && ex.bad.includes('RECUSADA') && ex.ok.includes('IMPORTADO') && ex.after === 123456 && ex.restored === ex.unchanged, JSON.stringify(ex));
+  check('CP06: exportar/importar JSON validado (arquivo inválido recusado; válido aplicado)', ex.v === 3 && ex.bad.includes('RECUSADA') && ex.ok.includes('IMPORTADO') && ex.after === 123456 && ex.restored === ex.unchanged, JSON.stringify(ex));
   // salvar → recarregar a página → continuar
   const before = await C(); await page.evaluate(() => window.__occ.career.save('smoke'));
   await page.reload({ waitUntil: 'load' }); await page.waitForFunction(() => window.__occ?.state === 'menu', { timeout: 180000 });
