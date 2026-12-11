@@ -223,7 +223,7 @@ try {
   check('CP03: ocorrência despachada (objetivo e GPS)', await page.evaluate(() => window.__occ.tac.occ.phase === 'dispatch' && document.querySelector('#obj .b').textContent.includes('Ocorrência')), await page.evaluate(() => document.querySelector('#obj .b').textContent));
   check('HUD: vida/proteção ligadas ao estado e painel da equipe (3 bots)', await page.evaluate(() => document.querySelector('#vitals .hpn').textContent === '100' && document.querySelectorAll('#squad .bot').length === 3), await page.evaluate(() => document.getElementById('squad').textContent));
   // armário
-  await page.evaluate(() => { const g = window.__occ; const a = g.tac.armoryPos; const sp = g.layout.spawn; const dx = sp.x - a.x, dz = sp.z - a.z, d = Math.hypot(dx, dz); g.player.pos.x = a.x + dx / d * 1.3; g.player.pos.z = a.z + dz / d * 1.3; g.player.pos.y = 0.15; g.lookAtPoint(a.x, 1.2, a.z); });
+  await page.evaluate(() => { const g = window.__occ; const a = g.tac.armoryPos; const sp = g.layout.spawn; const dx = sp.x - a.x, dz = sp.z - a.z, d = Math.hypot(dx, dz); g.player.pos.x = a.x + dx / d * 2.1; g.player.pos.z = a.z + dz / d * 2.1; g.player.pos.y = 0.15; g.lookAtPoint(a.x, 1.2, a.z); });
   await frames(5);
   check('Prompt do armário perto do equipamento', await page.evaluate(() => document.getElementById('prompt').textContent.includes('Armário')), await page.evaluate(() => document.getElementById('prompt').textContent));
   await page.screenshot({ path: SHOTS + '09-armario-batalhao.png' });

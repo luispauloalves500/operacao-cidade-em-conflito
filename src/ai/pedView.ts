@@ -8,8 +8,8 @@ import type { Pose } from './tactical';
 export interface PersonLike { id: number; active: boolean; x: number; y: number; z: number; yaw: number; speed: number; phase: number; height: number; skin: number; shirt: number; pants: number; state?: string; downYaw?: number; pose?: Pose; hair?: number; }
 /** Pose → (braço base, perna esq, perna dir, balanço dos braços, abaixamento do corpo). Ângulo positivo = para frente. */
 export const POSES: Record<Pose, [number, number, number, number, number]> = {
-  walk: [0, 0, 0, 1, 0], aim: [1.45, 0, 0, 0, 0], crouchAim: [1.45, 1.1, -0.25, 0, 0.32], handsUp: [2.9, 0, 0, 0, 0],
-  kneel: [2.9, 1.5, -1.2, 0, 0.5], kneelCuffed: [-0.42, 1.5, -1.2, 0, 0.5], sit: [2.5, 1.5, 1.5, 0, 0.58], down: [0, 0, 0, 0, 0],
+  walk: [0, 0, 0, 1, 0], aim: [1.45, 0, 0, 0, 0], crouchAim: [1.45, 0.6, -0.9, 0, 0.3], handsUp: [2.9, 0, 0, 0, 0],
+  kneel: [2.9, -1.45, -1.45, 0, 0.72], kneelCuffed: [-0.42, -1.45, -1.45, 0, 0.72], sit: [2.5, 1.5, 1.5, 0, 0.58], down: [0, 0, 0, 0, 0],
 };
 
 // parte: 0 = corpo/cabeça (fixo), 1 = perna esq, 2 = perna dir, 3 = braço esq, 4 = braço dir
