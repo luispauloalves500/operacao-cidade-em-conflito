@@ -3,6 +3,7 @@ import { newCareer, applyResult, computeReward, rankForXp, eligibleRank, evaluat
 import { SaveManager, MemoryKV, KEY, BACKUP } from '../../src/career/save';
 import { SHOP } from '../../src/career/shop';
 import { DEFAULT_LOADOUT } from '../../src/combat/loadout';
+import { generateLayout } from '../../src/world/layout';
 
 const clean = { unjustified: 0, civiliansHurt: 0, friendlyFire: 0, botsDown: 0 };
 const res = (o: Partial<Result> = {}): Result => ({ kind: 'assalto', grade: 'A', total: 88, failed: false, conduct: { ...clean }, ...o });
@@ -92,5 +93,14 @@ describe('CP06 · save versionado, migração e exportar/importar', () => {
     const kv = new MemoryKV(); const sm = new SaveManager(kv, null); const c = newCareer(); c.money = 777; await sm.save(c);
     await expect(sm.importJSON('{"x":1}')).rejects.toThrow(SaveError); expect(JSON.parse(kv.data.get(KEY)!).money).toBe(777);
     const imp = await sm.importJSON(exportCareer({ ...c, money: 5000 })); expect(imp.money).toBe(5000); expect(JSON.parse(kv.data.get(KEY)!).money).toBe(5000);
+  });
+});
+
+describe('CP06 · residência no bairro', () => {
+  it('casa térrea reservada, determinística, longe das ocorrências', () => {
+    const L = generateLayout(1408), L2 = generateLayout(1408); const b = L.buildings.filter((q) => q.special === 'residencia');
+    expect(b).toHaveLength(1); expect(b[0].floors).toBe(1); expect(L.residencia).toEqual(L2.residencia); expect(L.residencia.name).toBe('Residência');
+    for (const q of [L.incident, L.stop, L.galpao]) expect(Math.hypot(q.x - L.residencia.x, q.z - L.residencia.z)).toBeGreaterThan(12);
+    expect(Math.abs(L.residencia.nx) + Math.abs(L.residencia.nz)).toBe(1);
   });
 });
