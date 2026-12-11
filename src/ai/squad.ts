@@ -7,7 +7,7 @@ import { type Suspect, type SuspectCtx, isThreat, isSubdued, canCuff, cuff, yell
 
 export type Order = 'follow' | 'hold' | 'stack' | 'breach';
 export type BotState = 'move' | 'idle' | 'combat' | 'cuff' | 'attend' | 'revive' | 'down' | 'riding';
-export interface Victim extends Actor { attended: boolean; claimed: number; }
+export interface Victim extends Actor { attended: boolean; claimed: number; hurtByPolice?: boolean; }
 export interface Bot extends Actor {
   slot: number; order: Order; state: BotState; goal: { x: number; z: number } | null; face: number | null;
   stuckT: number; progT: number; progX: number; progZ: number; useTrail: boolean; teleports: number;

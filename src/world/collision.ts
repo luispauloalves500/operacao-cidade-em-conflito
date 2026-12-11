@@ -129,3 +129,16 @@ export function rayBox(o: Vec3, d: Vec3, b: Box, maxT: number): number | null {
   }
   return t0;
 }
+
+/** Raio × cilindros verticais (viatura/trânsito como círculos de altura h a partir de y0). Retorna o menor t ou null. */
+export function rayCircles(o: Vec3, d: Vec3, maxT: number, circles: Circle[], y0 = 0): number | null {
+  let best: number | null = null;
+  for (const c of circles) {
+    const ox = o.x - c.x, oz = o.z - c.z; const a = d.x * d.x + d.z * d.z; if (a < 1e-9) continue;
+    const b = ox * d.x + oz * d.z; const cc = ox * ox + oz * oz - c.r * c.r; const disc = b * b - a * cc; if (disc < 0) continue;
+    const s = Math.sqrt(disc); let t = (-b - s) / a; if (t < 0) t = cc < 0 ? 0 : (-b + s) / a; if (t < 0 || t > maxT) continue;
+    const y = o.y + d.y * t; if (y < y0 || y > y0 + c.h) continue;
+    if (best === null || t < best) best = t;
+  }
+  return best;
+}

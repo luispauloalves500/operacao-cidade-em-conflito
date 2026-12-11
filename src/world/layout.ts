@@ -8,13 +8,15 @@ export interface Building extends Rect { special?: 'batalhao' | 'garagem'; floor
 /** dir: mão única (+1 = sentido crescente do eixo da rua). Ruas estreitas da Vila são de mão única. */
 export interface Road extends Rect { axis: 'x' | 'z'; dir: 1 | -1; }
 export interface Poi { name: string; x: number; z: number; }
+/** Local da ocorrência de teste: fachada (x,z na parede) e normal para fora. */
+export interface Incident extends Poi { nx: number; nz: number; }
 export interface PropXZ { x: number; z: number; rot: number; }
 export interface Car extends PropXZ { color: number; }
 export interface Layout {
   seed: number; bounds: number;
   roads: Road[]; blocks: (Rect & { kind: 'casas' | 'praca' | 'base' })[]; buildings: Building[]; walls: (Rect & { h: number })[];
   lamps: PropXZ[]; poles: PropXZ[]; wires: [number, number][]; bins: PropXZ[]; cars: Car[]; trees: PropXZ[]; benches: PropXZ[];
-  targets: PropXZ[]; barriers: PropXZ[]; spawn: PropXZ; carSpawn: PropXZ; pois: Poi[];
+  targets: PropXZ[]; barriers: PropXZ[]; spawn: PropXZ; carSpawn: PropXZ; pois: Poi[]; incident: Incident;
 }
 
 export const SHOP_SIGNS = ['PADARIA ESPERANÇA', 'MERCADINHO DO ZÉ', 'FARMÁCIA BEM-ESTAR', 'BAR DO TONHÃO', 'AÇAÍ DA VILA', 'OFICINA DOIS IRMÃOS', 'SALÃO BELA VISTA', 'LANCHONETE GUANABARA', 'ARMARINHO CRUZEIRO', 'CHAVEIRO 24H', 'PAPELARIA ESTRELA', 'LAN HOUSE CONECTA'] as const;
@@ -28,7 +30,7 @@ export const SIDEWALK_H = 0.15;
 export function generateLayout(seed = 1408): Layout {
   const rng = new Rng(seed);
   const B = 112;
-  const L: Layout = { seed, bounds: B, roads: [], blocks: [], buildings: [], walls: [], lamps: [], poles: [], wires: [], bins: [], cars: [], trees: [], benches: [], targets: [], barriers: [], spawn: { x: 0, z: 0, rot: 0 }, carSpawn: { x: 0, z: 0, rot: 0 }, pois: [] };
+  const L: Layout = { seed, bounds: B, roads: [], blocks: [], buildings: [], walls: [], lamps: [], poles: [], wires: [], bins: [], cars: [], trees: [], benches: [], targets: [], barriers: [], spawn: { x: 0, z: 0, rot: 0 }, carSpawn: { x: 0, z: 0, rot: 0 }, pois: [], incident: { name: '', x: 0, z: 0, nx: 0, nz: 1 } };
   // eixos de ruas com irregularidade (ruas estreitas: 6–8 m de asfalto)
   const xs = [-70, -22, 26, 72].map((v) => v + rng.range(-4, 4));
   const zs = [-66, -18, 30, 76].map((v) => v + rng.range(-4, 4));
@@ -100,6 +102,15 @@ export function generateLayout(seed = 1408): Layout {
     if (L.pois.length >= 3) break;
     if (s.d < 45 || used.has(s.b.shop) || L.pois.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < 45)) continue;
     used.add(s.b.shop); L.pois.push({ name: SHOP_SIGNS[s.b.shop], x: s.x, z: s.z });
+  }
+  // ocorrência de teste: preferir o "Mercadinho do Zé" (ou outra loja) a 55–150 m do batalhão, fachada larga
+  const cand = shops.filter((s) => s.d > 55 && s.d < 150 && !L.pois.some((p) => p.x === s.x && p.z === s.z)
+    && ((s.b.face === 'N' || s.b.face === 'S') ? s.b.x1 - s.b.x0 : s.b.z1 - s.b.z0) >= 8);
+  const pick = cand.find((s) => s.b.shop === 1) ?? cand[0] ?? shops[shops.length - 1];
+  if (pick) {
+    const b = pick.b; const n = b.face === 'N' ? [0, -1] : b.face === 'S' ? [0, 1] : b.face === 'E' ? [1, 0] : [-1, 0];
+    const wx = b.face === 'E' ? b.x1 : b.face === 'W' ? b.x0 : (b.x0 + b.x1) / 2, wz = b.face === 'S' ? b.z1 : b.face === 'N' ? b.z0 : (b.z0 + b.z1) / 2;
+    L.incident = { name: SHOP_SIGNS[b.shop], x: wx, z: wz, nx: n[0], nz: n[1] };
   }
   return L;
 }
