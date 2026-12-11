@@ -111,10 +111,15 @@ try {
   check('Botão direito mira (ADS)', await wait(() => window.__occ.aimAmount > 0.95, null, 20000));
   await page.evaluate(() => { const g = window.__occ; const t = g.layout.targets[3]; g.lookAtPoint(t.x, 0.15 + 1.47, t.z); });
   const mag0 = await page.evaluate(() => window.__occ.weapon.mag);
-  await page.evaluate(() => window.__occ.input.simMouse(0, true)); await sleep(600); await page.evaluate(() => window.__occ.input.simMouse(0, false));
-  await wait(() => window.__occ.rangeHits >= 1, null, 8000);
+  // até 3 cliques (dispersão aleatória mínima na mira a 24 m pode errar a placa de 32 cm)
+  let clicks = 0;
+  for (; clicks < 3; ) {
+    await page.evaluate(() => { const g = window.__occ; const t = g.layout.targets[3]; g.lookAtPoint(t.x, 0.15 + 1.47, t.z); g.input.simMouse(0, true); }); clicks++; await sleep(600); await page.evaluate(() => window.__occ.input.simMouse(0, false));
+    if (await wait(() => window.__occ.rangeHits >= 1, null, 5000)) break;
+    await frames(10);
+  }
   const shot = await page.evaluate(() => ({ mag: window.__occ.weapon.mag, hits: window.__occ.rangeHits, down: window.__occ.range.downCount, decals: window.__occ.fx.decalCount }));
-  check('Disparo consome munição (semiautomática: 1 tiro por clique)', shot.mag === mag0 - 1, `${mag0} → ${shot.mag}`);
+  check('Disparo consome munição (semiautomática: 1 tiro por clique)', shot.mag === mag0 - clicks, `${mag0} → ${shot.mag} em ${clicks} clique(s)`);
   check('Acerto derruba a placa (feedback + contagem do objetivo)', shot.hits === 1 && shot.down >= 1, JSON.stringify(shot));
   await frames(3);
   await page.screenshot({ path: SHOTS + '03-mira-estande.png' });
@@ -195,8 +200,11 @@ try {
   // calçada com pedestres (screenshot): atrás de um pedestre caminhando, olhando ao longo da calçada
   await page.evaluate(() => { const g = window.__occ; g.peds.peds.forEach((p) => { if (p.state === 'flee') p.timer = 0; }); });
   await frames(20);
-  await page.evaluate(() => { const g = window.__occ; const ps = g.peds.active.filter((p) => p.state === 'walk' && !p.cross); const p = ps[0]; const n = g.peds.nodes[p.to]; const dx = n.x - p.x, dz = n.z - p.z, d = Math.hypot(dx, dz) || 1;
-    g.player.pos.x = p.x - dx / d * 7; g.player.pos.z = p.z - dz / d * 7; g.player.pos.y = 0.15; g.lookAtPoint(p.x + dx / d * 10, 1.4, p.z + dz / d * 10); });
+  await page.evaluate(() => { const g = window.__occ; const all = g.peds.active;
+    let best = null; for (const p of all.filter((p) => p.state === 'walk' && !p.cross)) { const n = g.peds.nodes[p.to]; const dx = n.x - p.x, dz = n.z - p.z, d = Math.hypot(dx, dz) || 1; const cx = p.x - dx / d * 9, cz = p.z - dz / d * 9;
+      const clear = all.every((q) => Math.hypot(q.x - cx, q.z - cz) > 4); const ahead = all.filter((q) => { const ax = q.x - cx, az = q.z - cz; const along = (ax * dx + az * dz) / d; return along > 3 && along < 30 && Math.abs((ax * -dz + az * dx) / d) < 6; }).length;
+      if (clear && (!best || ahead > best.ahead)) best = { cx, cz, tx: p.x + dx / d * 12, tz: p.z + dz / d * 12, ahead }; }
+    if (best) { g.player.pos.x = best.cx; g.player.pos.z = best.cz; g.player.pos.y = 0.15; g.lookAtPoint(best.tx, 1.3, best.tz); } });
   await frames(8);
   await page.screenshot({ path: SHOTS + '08-calcada-pedestres.png' });
   // rua com trânsito (screenshot)
