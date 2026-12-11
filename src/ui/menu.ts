@@ -9,7 +9,7 @@ export interface MenuCallbacks {
 type ScreenId = 'main' | 'options' | 'controls' | 'credits' | 'pause' | 'bench' | 'armory' | 'report' | 'career' | 'shop' | 'regions' | 'none';
 export interface Row { id: string; label: string; value?: () => string; confirm?: () => void; left?: () => void; right?: () => void; disabled?: () => boolean; }
 
-export const VERSION = 'CP07 · v0.7.0';
+export const VERSION = 'CP08 · v0.8.0';
 export class Menu {
   readonly nav = new MenuNav();
   screen: ScreenId = 'none'; private prev: ScreenId = 'main';
@@ -73,7 +73,7 @@ export class Menu {
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'credits') {
       title = '<h2>Créditos</h2>'; onBack = back;
-      body = `<p class="text">Operação: Cidade em Conflito — checkpoint CP07 (Mundo dinâmico).<br>Projeto e direção: Luis Paulo Alves.<br>
+      body = `<p class="text">Operação: Cidade em Conflito — checkpoint CP08 (Campanha).<br>Projeto e direção: Luis Paulo Alves.<br>
         Santa Guanabara, o Morro do Cruzeiro, a UOE, personagens, marcas, letreiros e armas são fictícios. Gráficos e sons gerados proceduralmente em código, sem recursos de terceiros.<br>Feito com Three.js (licença MIT).</p>`;
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'pause') {

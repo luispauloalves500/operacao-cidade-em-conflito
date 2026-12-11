@@ -31,7 +31,7 @@ export class SpecialOp {
     g.morro.closeGate(); g.morro.resetBarricades(); this.reportT = -1; this.psnap = null; this.arrived = false; this.ap = newAutoState(); this.bossBroken = false;
     const px = s.x - 3.2, pz = s.z + 1.5; Object.assign(g.player.pos, { x: px, y: g.district.collision.groundAt(px, pz, 0.35, 1), z: pz }); g.player.yaw = 0; g.player.pitch = 0; g.player.vel = { x: 0, y: 0, z: 0 };
     t.squad.resetTrail(px, pz); for (const b of t.squad.bots) { b.x = px - 1.2 + b.slot * 1.2; b.z = pz + 2.2; b.y = g.player.pos.y; b.state = 'idle'; b.active = true; b.goal = null; b.path = null; }
-    g.stage = Math.max(1, g.stage);
+    g.stage = Math.max(1, g.stage); this.clearAccess(40);
     g.sfx.radio(); g.hud.toast('CENTRAL → UOE · OPERAÇÃO ESPECIAL<br><small>Morro do Cruzeiro: capturar (ou neutralizar) o dono do morro · embarque no blindado (E)</small>', 5);
   }
   end(): void { const g = this.g; if (g.mode === 'car') g.exitCar(true); g.useVehicle('viatura'); g.morro.closeGate(); g.morro.resetBarricades(); this.psnap = null; this.reportT = -1; }
@@ -153,8 +153,14 @@ export class SpecialOp {
     return [[px, pz], [tx, tz]];
   }
   // ---------- piloto automático (jogador no posto de atirador) ----------
+  /** Interdita o acesso ao morro: carros do trânsito perto do blindado são remanejados para longe
+   *  (sem isso um carro parado no fim da avenida travava o comboio e o piloto dava ré). */
+  clearAccess(r: number): void {
+    const g = this.g, v = g.blindado; if (v.z < -112) return; const p = g.player.pos;
+    for (const a of g.traffic.agents) if (a.active && Math.hypot(a.x - v.x, a.z - v.z) < r) g.traffic.spawn(a, { x: p.x, z: p.z });
+  }
   autopilot(dt: number): DriveInput {
-    const v = this.g.blindado; this.stats.autopilot += dt; const was = this.ap.arrived;
+    const v = this.g.blindado; this.stats.autopilot += dt; const was = this.ap.arrived; this.clearAccess(24);
     const nearBar = v.touched.has('barricada') || this.g.morro.barricades.some((b) => b.alive && Math.hypot(b.x - v.x, b.z - v.z) < 6);
     const d = followPath(v, this.roadPath(), this.ap, dt, nearBar);
     if (this.ap.arrived && !was) { this.arrived = true; this.g.sfx.radio(); this.g.hud.toast('MOTORISTA: CHEGAMOS NO LARGO<br><small>Desembarque (E) e suba com a equipe</small>', 3); }

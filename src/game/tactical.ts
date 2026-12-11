@@ -258,7 +258,7 @@ export class Tactical {
       return { prompt: `${key} — ${c.label}`, consumed: false };
     }
     if (inp.held('interact')) {
-      if (!this.hold || this.hold.ref !== c.ref) { this.releaseHold(); this.hold = { ref: c.ref, t: 0 }; if (c.kind === 'cuff') (c.ref as Suspect).claimed = 0; }
+      if (!this.hold || this.hold.ref !== c.ref) { this.releaseHold(); this.hold = { ref: c.ref, t: 0 }; if (c.kind === 'cuff' || c.kind === 'frisk') (c.ref as Suspect).claimed = 0; }
       this.hold.t += dt;
       if (this.hold.t >= c.hold) { this.complete(c); this.releaseHold(); return { prompt: '', consumed: true }; }
       return { prompt: `${key} — ${c.label} <i class="hold"><u style="width:${Math.round((this.hold.t / c.hold) * 100)}%"></u></i>`, consumed: true };
@@ -269,7 +269,9 @@ export class Tactical {
   private releaseHold(): void { if (this.hold && (this.hold.ref as Suspect)?.claimed === 0) (this.hold.ref as Suspect).claimed = -1; this.hold = null; }
   private orderToast(t: string): void { this.g.sfx.radio(); this.g.hud.toast(`EQUIPE: ${t}`, 1.6); }
   /** CP07: colega que reservou a prisão mas está longe (preso no caminho) não bloqueia o jogador. */
-  private botAway(s: Suspect): boolean { const b = this.squad.bots.find((q) => q.id === s.claimed); return !b || Math.hypot(b.x - s.x, b.z - s.z) > 2.2; }
+  /** CP08: o colega só "segura" a prisão quando já está algemando de fato (perto e com o cronômetro correndo);
+   *  reserva feita de longe, ou colega travado no caminho, nunca bloqueia o jogador. */
+  private botAway(s: Suspect): boolean { const b = this.squad.bots.find((q) => q.id === s.claimed); return !b || b.state !== 'cuff' || b.taskT <= 0 || Math.hypot(b.x - s.x, b.z - s.z) > 1.6; }
   candidate(): Cand | null {
     const p = this.g.player.pos; const list: Cand[] = []; const dist = (x: number, z: number) => Math.hypot(x - p.x, z - p.z);
     const da = dist(this.armoryPos.x, this.armoryPos.z); if (da < 2.4) list.push({ kind: 'armory', label: 'Armário e loja do batalhão', hold: 0, ref: null, d: da });
