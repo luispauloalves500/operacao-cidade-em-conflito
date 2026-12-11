@@ -588,8 +588,6 @@ try {
   await key('KeyE'); await frames(10);
   const rest = await C();
   check('CP06: descansar salva o jogo e encerra o turno (+R$ 250)', rest.saves > sv0 && (sh0 > 0 ? rest.money === m0 + 250 : true) && rest.shift === 0, JSON.stringify({ m0, money: rest.money, sh0, saves: rest.saves }));
-  await page.evaluate(() => { const g = window.__occ; const r = g.career.res; const w = r.spots.wardrobe; g.player.yaw = Math.atan2(-(w.x - g.player.pos.x), -(w.z - g.player.pos.z)); g.player.pitch = -0.15; }); await frames(6);
-  await page.screenshot({ path: SHOTS + '27-residencia.png' });
   // guarda-roupa: compra roupa civil (saldo pessoal) e veste → folga (sem chamados)
   const wr = await page.evaluate(() => { const g = window.__occ; const k = g.career.purchase('civil_casual'); const r = g.career.res; const w = r.spots.wardrobe; Object.assign(g.player.pos, { x: w.x, y: 0.15, z: w.z }); g.stepSim(0.1); return { k, label: g.tac.candidate()?.label, money: g.career.c.money }; });
   await key('KeyE'); await frames(3);
@@ -599,6 +597,10 @@ try {
   check('CP06: guarda-roupa — roupa civil comprada (R$ 80) e vestida = folga', wr.k === 'ok' && wr.label.startsWith('Guarda-roupa') && wscr === 'shop' && duty.outfit === 'civil_casual' && !duty.onDuty, JSON.stringify({ wr, wscr, duty }));
   await page.evaluate(() => window.__occ.menu.nav.focusId('out_farda')); await page.keyboard.press('Enter'); await frames(3);
   await page.evaluate(() => window.__occ.menu.nav.focusId('back')); await page.keyboard.press('Enter'); await frames(3);
+  // mobília comprada (R$ 600) aparece na casa
+  const mob = await page.evaluate(() => { const g = window.__occ; const k = g.career.purchase('mobilia'); const r = g.career.res; const i = r.spots.inside, b = r.spots.bed; Object.assign(g.player.pos, { x: i.x, y: 0.15, z: i.z }); g.lookAtPoint(b.x, 0.7, b.z); return { k, vis: r.extra.visible }; });
+  check('CP06: mobília comprada com saldo pessoal aparece na residência', mob.k === 'ok' && mob.vis, JSON.stringify(mob));
+  await frames(30); await page.screenshot({ path: SHOTS + '27-residencia.png' });
   // tela de carreira
   await page.keyboard.press('Escape'); await frames(3); await page.evaluate(() => window.__occ.menu.nav.focusId('career')); await page.keyboard.press('Enter'); await frames(4);
   check('CP06: tela de carreira (patente, economias, progresso por ocorrência)', await page.evaluate(() => window.__occ.menu.screen === 'career' && document.querySelector('.career').textContent.includes('Orçamento da UOE') && document.querySelector('.career').textContent.includes('Operação especial')));
