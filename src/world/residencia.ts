@@ -21,14 +21,19 @@ export function buildResidencia(b: Building, site: Incident, col: CollisionWorld
     if (collide) col.addRect(Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), 0, yb, tag);
   };
   const { x0, x1, z0, z1 } = b; const front = b.face; const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2; const dw = DOOR / 2;
-  const wallC = b.color, inC = 0xe9e2d2, floorC = 0x9a7b5c, trim = 0x6d655b;
-  box('s', x0, 0, z0, x1, y0 + 0.03, z1, floorC);
+  const wallC = b.color, inC = 0xe9e2d2, floorC = 0x8a6440, trim = 0x6d655b;
+  box('s', x0 + T, 0, z0 + T, x1 - T, y0 + 0.05, z1 - T, floorC);
   const side = (f: string, ax0: number, az0: number, ax1: number, az1: number) => {
     if (f !== front) { box('s', ax0, 0, az0, ax1, y0 + H, az1, wallC, true); return; }
     if (f === 'N' || f === 'S') { box('s', ax0, 0, az0, cx - dw, y0 + H, az1, wallC, true); box('s', cx + dw, 0, az0, ax1, y0 + H, az1, wallC, true); box('s', cx - dw, y0 + 2.2, az0, cx + dw, y0 + H, az1, wallC); }
     else { box('s', ax0, 0, az0, ax1, y0 + H, cz - dw, wallC, true); box('s', ax0, 0, cz + dw, ax1, y0 + H, az1, wallC, true); box('s', ax0, y0 + 2.2, cz - dw, ax1, y0 + H, cz + dw, wallC); }
   };
   side('N', x0, z0, x1, z0 + T); side('S', x0, z1 - T, x1, z1); side('W', x0, z0 + T, x0 + T, z1 - T); side('E', x1 - T, z0 + T, x1, z1 - T);
+  // revestimento interno claro (pintura), com o vão da porta
+  const e = 0.02, top = y0 + H - 0.05;
+  const lineNS = (z: number, isFront: boolean) => { if (isFront) { box('s', x0 + T, y0, z, cx - dw, top, z + e, inC); box('s', cx + dw, y0, z, x1 - T, top, z + e, inC); box('s', cx - dw, y0 + 2.2, z, cx + dw, top, z + e, inC); } else box('s', x0 + T, y0, z, x1 - T, top, z + e, inC); };
+  const lineWE = (x: number, isFront: boolean) => { if (isFront) { box('s', x, y0, z0 + T, x + e, top, cz - dw, inC); box('s', x, y0, cz + dw, x + e, top, z1 - T, inC); box('s', x, y0 + 2.2, cz - dw, x + e, top, cz + dw, inC); } else box('s', x, y0, z0 + T, x + e, top, z1 - T, inC); };
+  lineNS(z0 + T, front === 'N'); lineNS(z1 - T - e, front === 'S'); lineWE(x0 + T, front === 'W'); lineWE(x1 - T - e, front === 'E');
   // pintura interna (faces internas mais claras), rodapé, laje e beiral
   box('s', x0 + T, y0, z0 + T, x1 - T, y0 + 0.12, z0 + T + 0.02, trim); box('s', x0 + T, y0, z1 - T - 0.02, x1 - T, y0 + 0.12, z1 - T, trim);
   box('s', x0 - 0.05, y0 + H, z0 - 0.05, x1 + 0.05, y0 + H + 0.22, z1 + 0.05, trim); box('s', x0 - 0.35, y0 + H + 0.22, z0 - 0.35, x1 + 0.35, y0 + H + 0.3, z1 + 0.35, 0x8c6f5a);
@@ -51,7 +56,7 @@ export function buildResidencia(b: Building, site: Incident, col: CollisionWorld
   furn('x', D * 0.5, -L + 0.45, 1.8, 0.8, 0.45, 0x2f4a6b); furn('x', D * 0.5, -L + 0.1, 1.8, 0.2, 0.85, 0x2f4a6b, false); furn('x', D * 0.5, L - 0.2, 1.2, 0.35, 0.5, 0x3a2b20); furn('x', D * 0.5, L - 0.22, 1.1, 0.06, 0.65, 0x111418, false, 0.5);
   // reforma: tapete, cortina, quadro
   furn('r', D * 0.5, 0, 2.4, 1.6, 0.02, 0xa8443a, false, 0.035); furn('r', D - 0.06, 0, 0.04, 1.6, 1.2, 0x6c8a4a, false, 1.1); furn('r', 2.6, -L - 0.03, 0.9, 0.04, 0.6, 0xd9b44a, false, 1.4);
-  const mk = (k: 's' | 'f' | 'x' | 'r') => { const g = mergeGeometries(sets[k], false)!; sets[k].forEach((q) => q.dispose()); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })); m.castShadow = k === 's'; m.receiveShadow = true; return m; };
+  const mk = (k: 's' | 'f' | 'x' | 'r') => { const g = mergeGeometries(sets[k], false)!; sets[k].forEach((q) => q.dispose()); const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, envMapIntensity: 0.3 })); m.castShadow = k === 's'; m.receiveShadow = true; return m; };
   const group = new THREE.Group(); const main = mk('s'); const fm = mk('f'); const extra = mk('x'); const reform = mk('r'); extra.visible = false; reform.visible = false;
   group.add(main, fm, extra, reform);
   return { group, extra, reform, inner: [x0 + T, z0 + T, x1 - T, z1 - T],
