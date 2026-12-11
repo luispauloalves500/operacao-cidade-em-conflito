@@ -244,12 +244,12 @@ try {
   check('CP06: SM-7 e colete pesado bloqueados até comprar', await page.evaluate(() => document.querySelector('[data-id="prim"]').textContent.includes('na loja')));
   await page.evaluate(() => window.__occ.menu.nav.focusId('shop')); await page.keyboard.press('Enter'); await frames(3);
   check('CP06: armário abre a loja do batalhão', await page.evaluate(() => window.__occ.menu.screen === 'shop'));
-  const pr0 = await page.evaluate(() => window.__occ.career.c.pr);
+  const { pr: pr0, money: money0 } = await page.evaluate(() => ({ pr: window.__occ.career.c.pr, money: window.__occ.career.c.money }));
   await page.evaluate(() => window.__occ.menu.nav.focusId('buy_sm7')); await page.keyboard.press('Enter'); await frames(3);
   await page.evaluate(() => window.__occ.menu.nav.focusId('buy_colete_pesado')); await page.keyboard.press('Enter'); await frames(3);
   await page.screenshot({ path: SHOTS + '26-loja-batalhao.png' });
   const bought = await page.evaluate(() => ({ owned: window.__occ.career.c.owned, pr: window.__occ.career.c.pr, money: window.__occ.career.c.money }));
-  check('CP06: compra na loja (SM-7 40 PR + colete pesado 50 PR, orçamento da UOE)', bought.owned.includes('sm7') && bought.owned.includes('colete_pesado') && bought.pr === pr0 - 90 && bought.money === 1000, JSON.stringify(bought));
+  check('CP06: compra na loja (SM-7 40 PR + colete pesado 50 PR, orçamento da UOE)', bought.owned.includes('sm7') && bought.owned.includes('colete_pesado') && bought.pr === pr0 - 90 && bought.money === money0, JSON.stringify({ ...bought, pr0, money0 }));
   await page.evaluate(() => window.__occ.menu.nav.focusId('back')); await page.keyboard.press('Enter'); await frames(3);
   check('CP06: loja volta ao armário', await page.evaluate(() => window.__occ.menu.screen === 'armory'));
   await page.evaluate(() => window.__occ.menu.nav.focusId('prim')); await page.keyboard.press('ArrowRight'); await frames(3);
