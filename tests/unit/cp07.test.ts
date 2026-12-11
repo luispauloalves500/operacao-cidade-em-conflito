@@ -87,3 +87,34 @@ describe('CP07 save schema 3', () => {
     expect(() => migrate({ game: 'occ', schemaVersion: 4 })).toThrow();
   });
 });
+
+import { generateExpansion, nextLod, rectDist, LOD, EXP_DEPTH } from '../../src/world/sectorGen';
+import { generateLayout } from '../../src/world/layout';
+describe('CP07 expansão por setores', () => {
+  const L = generateLayout(1408); const E = generateExpansion(L);
+  it('4 setores ao sul, determinísticos, avenidas contínuas com o bairro', () => {
+    expect(E.sectors.length).toBe(4); expect(E.z0).toBe(L.bounds); expect(E.z1).toBe(L.bounds + EXP_DEPTH);
+    expect(JSON.stringify(generateExpansion(generateLayout(1408)))).toBe(JSON.stringify(E));
+    const zr = L.roads.filter((r) => r.axis === 'z'); for (const r of zr) expect(E.roads.some((q) => q.axis === 'z' && q.x0 === r.x0 && q.x1 === r.x1 && q.z0 === L.bounds)).toBe(true);
+    const nb = E.sectors.reduce((s, x) => s + x.buildings.length, 0); expect(nb).toBeGreaterThan(40);
+    for (const s of E.sectors) for (const b of s.buildings) { const mx = (b.x0 + b.x1) / 2, mz = (b.z0 + b.z1) / 2; expect(mx >= s.rect.x0 && mx < s.rect.x1 && mz >= s.rect.z0 && mz < s.rect.z1).toBe(true);
+      for (const r of E.roads) expect(b.x1 <= r.x0 + 0.01 || b.x0 >= r.x1 - 0.01 || b.z1 <= r.z0 + 0.01 || b.z0 >= r.z1 - 0.01).toBe(true); } // prédio nunca na rua
+  });
+  it('LOD com histerese: off→lo→hi (só com detalhe pronto) e volta sem oscilar', () => {
+    expect(nextLod('off', LOD.load + 1, false)).toBe('off'); expect(nextLod('off', LOD.load - 1, false)).toBe('lo');
+    expect(nextLod('lo', LOD.unload - 1, false)).toBe('lo'); expect(nextLod('lo', LOD.unload + 1, false)).toBe('off');
+    expect(nextLod('lo', LOD.hiIn - 1, false)).toBe('lo'); expect(nextLod('lo', LOD.hiIn - 1, true)).toBe('hi');
+    expect(nextLod('hi', (LOD.hiIn + LOD.hiOut) / 2, true)).toBe('hi'); expect(nextLod('hi', LOD.hiOut + 1, true)).toBe('lo');
+    // oscilação em torno do limiar não troca de estado a cada passo
+    let s: 'off' | 'lo' | 'hi' = 'hi', swaps = 0; for (let i = 0; i < 100; i++) { const d = LOD.hiIn + 10 + Math.sin(i) * 8; const n = nextLod(s, d, true); if (n !== s) swaps++; s = n; } expect(swaps).toBe(0);
+    expect(LOD.prep).toBeGreaterThan(LOD.hiIn); expect(LOD.unload).toBeGreaterThan(LOD.load); expect(rectDist(0, 0, { x0: -1, z0: -1, x1: 1, z1: 1 })).toBe(0); expect(rectDist(0, 10, { x0: -1, z0: -1, x1: 1, z1: 1 })).toBe(9);
+  });
+});
+describe('CP07 residência (bug do tapete)', () => {
+  it('reforma e mobília nascem ocultas', async () => {
+    const { buildResidencia } = await import('../../src/world/residencia'); const { CollisionWorld } = await import('../../src/world/collision');
+    const b = L0.buildings.find((q) => q.special === 'residencia')!; const r = buildResidencia(b, L0.residencia, new CollisionWorld(8));
+    expect(r.reform.visible).toBe(false); expect(r.extra.visible).toBe(false);
+  });
+});
+const L0 = generateLayout(1408);

@@ -30,7 +30,7 @@ export class District {
   northGap: [number, number] = [0, 0];
   private wires!: THREE.LineSegments;
 
-  constructor(readonly layout: Layout, private tex: CityTextures, preset: GraphicsPreset) {
+  constructor(readonly layout: Layout, private tex: CityTextures, preset: GraphicsPreset, opts: { openSouth?: boolean } = {}) {
     const std = (o: THREE.MeshStandardMaterialParameters) => { const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o }); this.materials.push(m); return m; };
     const ns = new THREE.Vector2(0.6, 0.6);
     const M = {
@@ -85,7 +85,7 @@ export class District {
     const E = B - 0.5;
     // CP05: abertura no limite norte para a estrada de acesso ao Morro do Cruzeiro (continuação da 3ª avenida)
     const rr = layout.roads[2]; const rx = (rr.x0 + rr.x1) / 2; this.northGap = [rx - 4.8, rx + 4.8];
-    col.addRect(-B - 5, -B - 5, rx - 4.8, -E, 0, 30, 'limite'); col.addRect(rx + 4.8, -B - 5, B + 5, -E, 0, 30, 'limite'); col.addRect(-B - 5, E, B + 5, B + 5, 0, 30, 'limite');
+    col.addRect(-B - 5, -B - 5, rx - 4.8, -E, 0, 30, 'limite'); col.addRect(rx + 4.8, -B - 5, B + 5, -E, 0, 30, 'limite'); if (!opts.openSouth) col.addRect(-B - 5, E, B + 5, B + 5, 0, 30, 'limite'); // CP07: sul aberto para o Setor Industrial (streaming)
     col.addRect(-B - 5, -B - 5, -E, B + 5, 0, 30, 'limite'); col.addRect(E, -B - 5, B + 5, B + 5, 0, 30, 'limite');
 
     // malhas por setor
@@ -156,7 +156,8 @@ export class District {
     this.triangles += ((geo.index ? geo.index.count : geo.attributes.position.count) / 3) * items.length;
   }
 
-  private buildBuilding(bd: Building, cb: Record<string, GeoBuilder>, rng: Rng, tanks: PropItem[]): void {
+  /** Público no CP07: os setores do streaming montam prédios com o mesmo gerador. */
+  buildBuilding(bd: Building, cb: Record<string, GeoBuilder>, rng: Rng, tanks: PropItem[]): void {
     const y0 = SIDEWALK_H, top = y0 + bd.floors * FLOOR_H;
     const wallB = bd.style === 'tijolo' ? cb.brick : cb.facade;
     const tint = new THREE.Color(bd.style === 'tijolo' ? 0xffffff : bd.color);

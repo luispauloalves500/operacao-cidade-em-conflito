@@ -11,6 +11,7 @@ import { MorroWorld } from '../world/morro';
 import { generateMorro, type MorroLayout } from '../world/morroGen';
 import { makeSky, makeEnvironment, makeBackdrop, SUN_DIR } from '../world/sky';
 import { WorldLayer } from './worldLayer';
+import { SectorStreamer } from '../world/sectors';
 import { PlayerController } from '../player/controller';
 import { WeaponState, recoilKick, weaponById } from '../combat/weapons';
 import { Tactical } from './tactical';
@@ -61,7 +62,7 @@ export class Game {
   frameInfo = { calls: 0, triangles: 0, frameMs: 0 };
   frameCount = 0;
   /** CP06: carreira (save, loja, residência) e multiplicador de dispersão (treinamento). */
-  career!: CareerLayer; spreadMul = 1; world!: WorldLayer;
+  career!: CareerLayer; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer;
   private flyT = 0; private lockWanted = false; private gpu = 'desconhecida';
   private antialias: boolean;
   // CP02
@@ -104,7 +105,8 @@ export class Game {
     progress(0.3, 'Traçando ruas da Vila Esperança'); await yieldFrame();
     this.layout = generateLayout(1408);
     progress(0.45, 'Erguendo quarteirões'); await yieldFrame();
-    this.district = new District(this.layout, this.tex, this.preset);
+    { const B = this.layout.bounds; this.layout.barriers = this.layout.barriers.filter((b) => b.z < B - 3); } // CP07: pontas sul abertas (Setor Industrial)
+    this.district = new District(this.layout, this.tex, this.preset, { openSouth: true });
     this.scene.add(this.district.group);
     progress(0.55, 'Subindo o Morro do Cruzeiro'); await yieldFrame();
     this.morroL = generateMorro(2026, (this.district.northGap[0] + this.district.northGap[1]) / 2);
@@ -140,6 +142,7 @@ export class Game {
     progress(0.83, 'Carreira (save)'); this.career = new CareerLayer(this); await this.career.load();
     this.tac = new Tactical(this); this.tac.init(); this.career.applyAll();
     this.world = new WorldLayer(this);
+    this.sectors = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps); this.scene.add(this.sectors.group);
     this.updateWorld(0.016, this.camera.position.x, this.camera.position.z, 0, -1);
     progress(0.85, 'Compilando shaders'); await yieldFrame();
     this.applyPreset(true); this.resize();
@@ -491,6 +494,7 @@ export class Game {
   private _v1 = new THREE.Vector3();
   /** Simulação do bairro (trânsito, pedestres, semáforos) — roda também no menu/benchmark. */
   updateWorld(dt: number, vx: number, vz: number, fx: number, fz: number): void {
+    this.sectors?.update(vx, vz);
     if (this.state !== 'playing') this.simTime += dt;
     const p = this.preset; const v = this.vehicle; const inCar = this.mode === 'car';
     const obstacles: { x: number; z: number; r: number }[] = [];
@@ -595,7 +599,7 @@ export class Game {
     else if (inp.pressed('siren')) { this.siren = !this.siren; this.sfx.siren(this.siren); this.events.emit('siren', { on: this.siren }); }
     if (inp.pressed('horn')) this.sfx.horn();
     if (inp.pressed('camera')) { this.camMode = this.camMode === 'cockpit' ? 'chase' : 'cockpit'; this.chaseInit = false; }
-    const outside = (Math.abs(v.x) > this.net.bounds - 1 || Math.abs(v.z) > this.net.bounds - 1) && !this.morro.inZone(v.x, v.z, 3);
+    const outside = (Math.abs(v.x) > this.net.bounds - 1 || Math.abs(v.z) > this.net.bounds - 1) && !this.morro.inZone(v.x, v.z, 3) && !this.sectors.inZone(v.x, v.z, 2);
     if ((!gunner && inp.pressed('recover')) || outside || v.y < -3) this.recoverCar();
     if (v.stuckTime > 2.5 && !this.stuckHint && !gunner) { this.stuckHint = true; this.hud.toast(`Viatura presa? <b>${inp.lastDevice === 'pad' ? 'D-pad ↓' : 'R'}</b> recupera`, 3); }
     const obstacles: Circle[] = this.dynamicNear(v.x, v.z, 30, false);

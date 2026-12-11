@@ -34,7 +34,7 @@ export class LampLights {
       if (this.n >= this.heads.instanceMatrix.count) break;
       const ox = Math.sin(l.rot) * 1.5, oz = Math.cos(l.rot) * 1.5; q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, l.rot);
       m.compose(p.set(l.x + ox, 6.89, l.z + oz), q, s.set(1, 1, 1)); this.heads.setMatrixAt(this.n, m);
-      m.compose(p.set(l.x + ox * 1.2, ground + 0.03, l.z + oz * 1.2), q, s.set(11, 1, 11)); this.pools.setMatrixAt(this.n, m); this.n++;
+      m.compose(p.set(l.x + ox * 1.2, ground + 0.03, l.z + oz * 1.2), q, s.set(13, 1, 13)); this.pools.setMatrixAt(this.n, m); this.n++;
     }
     this.heads.count = this.pools.count = this.n; this.heads.instanceMatrix.needsUpdate = this.pools.instanceMatrix.needsUpdate = true;
     this.heads.computeBoundingSphere(); this.pools.computeBoundingSphere(); return start;
@@ -44,7 +44,7 @@ export class LampLights {
   get count(): number { return this.n; }
   setLevel(k: number): void {
     k = Math.round(k * 50) / 50; if (k === this.level) return; this.level = k;
-    this.group.visible = k > 0.02; this.poolMat.opacity = 0.42 * k; this.headMat.color.setRGB(0.35 + 0.65 * k, 0.33 + 0.55 * k, 0.3 + 0.3 * k);
+    this.group.visible = k > 0.02; this.poolMat.opacity = 0.6 * k; this.headMat.color.setRGB(0.35 + 0.65 * k, 0.33 + 0.55 * k, 0.3 + 0.3 * k);
   }
 }
 /** Faróis do trânsito: lentes + facho (aditivo) com a matriz de cada carro; frente = -z. */

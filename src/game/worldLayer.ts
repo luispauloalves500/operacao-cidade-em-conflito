@@ -10,6 +10,7 @@ import { facadeOf, SHOP_SIGNS, type Incident } from '../world/layout';
 import { Rng } from '../util/rng';
 
 const STREETS = ['Rua das Acácias', 'Rua Sete de Setembro', 'Travessa da Paz', 'Rua do Comércio', 'Rua Esperança', 'Rua dos Ipês', 'Avenida Central', 'Rua da Feira'];
+const SRGB = THREE.SRGBColorSpace;
 type Uni = Record<string, { value: THREE.Color | THREE.Vector3 }>;
 export class WorldLayer {
   lamps: LampLights; readonly sunDir = new THREE.Vector3(-0.55, 0.42, 0.62).normalize(); L!: Lighting;
@@ -43,10 +44,10 @@ export class WorldLayer {
     const L = lighting(h); this.L = L;
     this.sunDir.set(...L.sunDir);
     const u = (g.sky.material as THREE.ShaderMaterial).uniforms as unknown as Uni;
-    (u.top.value as THREE.Color).setRGB(...L.skyTop); (u.mid.value as THREE.Color).setRGB(...L.skyMid); (u.horizon.value as THREE.Color).setRGB(...L.skyHorizon); (u.sunCol.value as THREE.Color).setRGB(...L.sunGlow);
-    g.hemi.color.setRGB(...L.hemiSky); g.hemi.groundColor.setRGB(...L.hemiGround); g.hemi.intensity = L.hemiIntensity;
-    g.sun.color.setRGB(...L.sunColor); g.sun.intensity = L.sunIntensity;
-    const fog = g.scene.fog as THREE.Fog; if (fog) fog.color.copy(this.fogC.setRGB(...L.fog));
+    (u.top.value as THREE.Color).setRGB(...L.skyTop, SRGB); (u.mid.value as THREE.Color).setRGB(...L.skyMid, SRGB); (u.horizon.value as THREE.Color).setRGB(...L.skyHorizon, SRGB); (u.sunCol.value as THREE.Color).setRGB(...L.sunGlow, SRGB);
+    g.hemi.color.setRGB(...L.hemiSky, SRGB); g.hemi.groundColor.setRGB(...L.hemiGround, SRGB); g.hemi.intensity = L.hemiIntensity;
+    g.sun.color.setRGB(...L.sunColor, SRGB); g.sun.intensity = L.sunIntensity;
+    const fog = g.scene.fog as THREE.Fog; if (fog) fog.color.copy(this.fogC.setRGB(...L.fog, SRGB));
     g.scene.environmentIntensity = L.env; g.vm.scene.environmentIntensity = L.env;
     for (const b of this.backdropMats) b.m.color.copy(b.base).multiplyScalar(L.backdrop);
     const vk = 0.35 + 0.65 * Math.min(1, L.hemiIntensity / 0.85); for (const v of this.vmLights) v.l.intensity = v.base * vk;

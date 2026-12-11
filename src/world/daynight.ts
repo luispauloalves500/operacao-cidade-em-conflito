@@ -24,7 +24,7 @@ const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.
 /** Paletas: dia (CP06 original ~17h é "tarde dourada"), crepúsculo e noite. */
 const DAY = { top: hex(0x3d6fa8), mid: hex(0x9fbad3), hor: hex(0xc9cdd0), fog: hex(0xb4c2cf), sun: hex(0xfff0d8), glow: hex(0xffd9a0), hs: hex(0xbfd4ff), hg: hex(0x6b5a48) };
 const DUSK = { top: hex(0x2c3f6e), mid: hex(0xc98a6a), hor: hex(0xe7a070), fog: hex(0x9a8a86), sun: hex(0xff9a50), glow: hex(0xff8a40), hs: hex(0x9a8fb0), hg: hex(0x4a3a30) };
-const NIGHT = { top: hex(0x03060f), mid: hex(0x0b1424), hor: hex(0x1a2232), fog: hex(0x101722), sun: hex(0x8fa8d8), glow: hex(0x203048), hs: hex(0x34466e), hg: hex(0x141018) };
+const NIGHT = { top: hex(0x050a18), mid: hex(0x111c32), hor: hex(0x26304a), fog: hex(0x1c2536), sun: hex(0x9fb4e0), glow: hex(0x2a3a5a), hs: hex(0x6478b0), hg: hex(0x2a2632) };
 
 export function lighting(hour: number): Lighting {
   const h = wrapHour(hour); const el = sunElevation(h);
@@ -41,8 +41,8 @@ export function lighting(hour: number): Lighting {
   const lamps = 1 - sstep(-0.05, 0.12, el);
   const night = isNight(h);
   return {
-    hour: h, sunDir, sunUp: el, sunColor: base('sun'), sunIntensity: el > 0 ? lerp(0.22, 2.7, sstep(0, 0.45, el)) : 0.22, hemiSky: base('hs'), hemiGround: base('hg'), hemiIntensity: lerp(0.32, 0.85, day),
-    env: lerp(0.18, 1, day), skyTop: base('top'), skyMid: base('mid'), skyHorizon: base('hor'), sunGlow: base('glow'), fog: base('fog'), lamps, headlights: lamps > 0.3, night, phase: phaseOf(h), backdrop: lerp(0.16, 1, day),
+    hour: h, sunDir, sunUp: el, sunColor: base('sun'), sunIntensity: el > 0 ? lerp(0.5, 2.7, sstep(0, 0.45, el)) : 0.5, hemiSky: base('hs'), hemiGround: base('hg'), hemiIntensity: lerp(0.75, 0.85, day),
+    env: lerp(0.3, 1, day), skyTop: base('top'), skyMid: base('mid'), skyHorizon: base('hor'), sunGlow: base('glow'), fog: base('fog'), lamps, headlights: lamps > 0.3, night, phase: phaseOf(h), backdrop: lerp(0.22, 1, day),
   };
 }
 /** Descanso: dorme até as 7h seguintes (ou +8h se já for dia). Retorna [nova hora, dias avançados]. */

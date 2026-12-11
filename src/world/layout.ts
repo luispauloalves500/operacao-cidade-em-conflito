@@ -144,7 +144,7 @@ function nearCrossing(a: number, centers: number[], widths: number[], margin = 6
   return centers.some((c, i) => Math.abs(a - c) < widths[i] / 2 + margin);
 }
 
-function fillBlock(rng: Rng, r: Rect, blk: Rect, B: number, L: Layout): void {
+export function fillBlock(rng: Rng, r: Rect, blk: Rect, B: number, L: Layout): void {
   const w = r.x1 - r.x0, d = r.z1 - r.z0;
   // divide em duas fileiras pelo eixo maior; cada lote fica de frente para uma rua
   const splitX = w < d;
