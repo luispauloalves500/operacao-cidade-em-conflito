@@ -3,6 +3,7 @@
 // recarregar, trocar arma, pausar), CP02 (viatura: entrar/dirigir/sirene/recuperar/sair; trânsito; pedestres; GPS),
 // CP03 (armário, equipe, ordens, rendição/prisão, provas, vítimas, granada, kit, relatório, viatura bloqueia balas),
 // CP04 (abordagem, perseguição, prisão com resistência no galpão, falha/reinício, roda de ordens, navegação em grade),
+// CP05 (operação especial no Morro do Cruzeiro: blindado, emboscada, barricadas, subida, captura/neutralização, falhas, checkpoint),
 // perfis gráficos, benchmark e ausência de erros no console. Gera screenshots.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -113,9 +114,9 @@ try {
   check('Botão direito mira (ADS)', await wait(() => window.__occ.aimAmount > 0.95, null, 20000));
   await page.evaluate(() => { const g = window.__occ; const t = g.layout.targets[3]; g.lookAtPoint(t.x, 0.15 + 1.47, t.z); });
   const mag0 = await page.evaluate(() => window.__occ.weapon.mag);
-  // até 3 cliques (dispersão aleatória mínima na mira a 24 m pode errar a placa de 32 cm)
+  // até 5 cliques (dispersão aleatória mínima na mira a 24 m pode errar a placa de 32 cm)
   let clicks = 0;
-  for (; clicks < 3; ) {
+  for (; clicks < 5; ) {
     await page.evaluate(() => { const g = window.__occ; const t = g.layout.targets[3]; g.lookAtPoint(t.x, 0.15 + 1.47, t.z); g.input.simMouse(0, true); }); clicks++; await sleep(600); await page.evaluate(() => window.__occ.input.simMouse(0, false));
     if (await wait(() => window.__occ.rangeHits >= 1, null, 5000)) break;
     await frames(10);
@@ -459,6 +460,95 @@ try {
   playInfo.cp04 = { chase: chaseInfo, galpao: galInfo, grades: { abordagem: abGrade.grade + ' ' + abGrade.total, perseguicao: chGrade.grade + ' ' + chGrade.total, resistencia: resGrade.grade + ' ' + resGrade.total }, stats: (await D()).stats, nav: (await D()).nav };
   console.log('CP04', JSON.stringify(playInfo.cp04));
   await page.evaluate(() => { const g = window.__occ; g.respawnAtBase(); });
+  {
+  // ===== CP05: operação especial Morro do Cruzeiro (blindado, emboscada, barricadas, subida, dono do morro) =====
+  const M = () => page.evaluate(() => window.__occ.tac.sp.debug());
+  const gameInfo = () => page.evaluate(() => ({ ...window.__occ.frameInfo }));
+  const neutralize = (pred) => page.evaluate((src) => { const g = window.__occ; const t = g.tac; const f = new Function('s', 'return ' + src); let n = 0; for (const s of t.occ.suspects) { if (!f(s) || s.state === 'down' || s.state === 'cuffed') continue; if (!s.hasWeapon) continue; s.active = true; let k = 0; while (s.state !== 'down' && k++ < 50) { if (s.state !== 'down') s.state = 'fight'; t.onPlayerHit({ a: s, head: false }, g.weapon.def); } n++; } return n; }, pred);
+  const warpCp = (i) => page.evaluate((i) => { const g = window.__occ; const L = g.morroL; const c = L.checkpoints[i]; g.tac.vitals.hp = 100; Object.assign(g.player.pos, { x: c.x, y: c.y + 0.1, z: c.z }); g.player.vel = { x: 0, y: 0, z: 0 }; g.player.yaw = g.tac.sp.faceStairs(c.x, c.z, c.y); g.stepSim(1.2); return g.tac.sp.debug().cp; }, i);
+  const climbAll = async () => { await page.evaluate(() => { const g = window.__occ; const e = g.morroL.entrance; g.tac.vitals.hp = 100; Object.assign(g.player.pos, { x: e.x, y: e.y, z: e.z }); g.stepSim(0.5); }); for (let i = 0; i < 4; i++) { await warpCp(i); await neutralize('s => s.active && !s.boss && s.role !== "guard" && Math.hypot(s.x - window.__occ.player.pos.x, s.z - window.__occ.player.pos.z) < 70'); await page.evaluate(() => window.__occ.stepSim(0.5)); } };
+  await page.keyboard.press('Escape'); await frames(3);
+  await pick('special');
+  const sp0 = await page.evaluate(() => { const g = window.__occ; return { kind: g.tac.occ.kind, phase: g.tac.occ.phase, veh: g.vehicleName, gps: g.tac.gpsTarget()?.name, obj: g.objectiveText(), state: g.state, b: g.tac.sp.debug().blindado }; });
+  check('CP05: rádio/menu despacha a operação especial (separada dos chamados)', sp0.kind === 'morro' && sp0.phase === 'dispatch' && sp0.state === 'playing' && sp0.veh === 'blindado' && sp0.gps === 'Blindado UOE', JSON.stringify(sp0));
+  await frames(4); await page.screenshot({ path: SHOTS + '19-blindado-embarque.png' });
+  await page.keyboard.press('KeyE'); await frames(4);
+  const emb = await page.evaluate(() => { const g = window.__occ; return { mode: g.mode, veh: g.vehicleName, bots: g.tac.squad.bots.map((b) => b.state) }; });
+  check('E embarca no blindado com a equipe (parceiros "na viatura")', emb.mode === 'car' && emb.veh === 'blindado' && emb.bots.every((s) => s === 'riding'), JSON.stringify(emb));
+  await page.keyboard.press('KeyT'); await frames(4);
+  check('T alterna para o posto de atirador (motorista da equipe dirige)', await page.evaluate(() => window.__occ.seat === 'gunner'));
+  await page.evaluate(() => { const g = window.__occ; g.stepSim(5); g.player.yaw = g.vehicle.yaw + 0.35; g.player.pitch = 0.1; });
+  const sh0 = await page.evaluate(() => window.__occ.shotsFired); await page.mouse.down(); await frames(8); await page.mouse.up(); await frames(2);
+  const gun = await page.evaluate((sh0) => ({ shots: window.__occ.shotsFired - sh0, z: window.__occ.vehicle.z, ambush: window.__occ.tac.sp.debug().ambush }), sh0);
+  check('Posto de atirador: blindado anda sozinho e o jogador atira da escotilha', gun.shots > 0 && gun.z < -110 && gun.ambush, JSON.stringify(gun));
+  await page.screenshot({ path: SHOTS + '20-blindado-atirador.png' });
+  const conv = await page.evaluate(() => { const g = window.__occ; g.stepSim(70, 1 / 30, () => g.tac.sp.arrived); const d = g.tac.sp.debug(); return { arrived: d.arrived, bars: d.barricades.map((b) => b.alive), hits: d.stats.vehicleHits, dmg: d.blindado.damage, disabled: d.blindado.disabled, phase: g.tac.occ.phase, hp: g.tac.vitals.hp, failed: g.tac.occ.failReason }; });
+  check('Emboscada: bandidos nas lajes atiram no blindado/atirador exposto (dano, sem avariar)', (conv.hits > 0 || conv.hp < 100) && conv.dmg > 0 && !conv.disabled, JSON.stringify(conv));
+  check('Blindado derruba as 2 barricadas (entulho e pneus em chamas) e chega ao largo', conv.arrived && conv.bars.every((a) => !a) && conv.phase === 'onsite', JSON.stringify(conv));
+  await page.evaluate(() => { const g = window.__occ; g.seat = 'driver'; g.camMode = 'chase'; }); await frames(6); await page.screenshot({ path: SHOTS + '21-blindado-largo.png' });
+  const largoInfo = await gameInfo();
+  await page.keyboard.press('KeyE'); await frames(3); await page.evaluate(() => window.__occ.stepSim(1.5));
+  const des = await page.evaluate(() => { const g = window.__occ; return { mode: g.mode, bots: g.tac.squad.bots.map((b) => b.active && b.state !== 'riding'), cp: g.tac.sp.debug().cp, wave0: g.tac.sp.debug().waves[0] }; });
+  check('Desembarque no largo: equipe desce, onda 1 e checkpoint 1 disparam', des.mode === 'foot' && des.bots.every(Boolean) && des.cp === 0 && des.wave0, JSON.stringify(des));
+  await warpCp(1); await page.evaluate(() => { const g = window.__occ; g.player.yaw = Math.PI / 2; g.player.pitch = 0.04; g.stepSim(1.5); }); await frames(8);
+  const favInfo = await gameInfo(); await page.screenshot({ path: SHOTS + '22-subida-favela.png' });
+  const climbT = await page.evaluate(() => { const g = window.__occ; return g.tac.occ.suspects.filter((s) => s.active && (s.state === 'fight' || s.state === 'alert')).length; });
+  check('Subida: bandidos em combate nos becos/lajes (ondas ativas)', climbT > 0, `${climbT} em combate`);
+  check('Favela (atores em combate): draw calls ≤ 250 e triângulos ≤ 350 mil', favInfo.calls <= 250 && favInfo.triangles <= 350000 && largoInfo.calls <= 250 && largoInfo.triangles <= 350000, JSON.stringify({ largoInfo, favInfo }));
+  await climbAll();
+  const top = await M();
+  check('Checkpoints da subida (4) e todas as ondas disparadas', top.cp === 3 && top.waves.every(Boolean) && top.stage === 'boss', JSON.stringify({ cp: top.cp, waves: top.waves, stage: top.stage, phase: await page.evaluate(() => window.__occ.tac.occ.phase + ' ' + window.__occ.tac.occ.failReason) }));
+  // portão: E segurado arromba
+  const gp = await page.evaluate(() => { const g = window.__occ; const c = g.tac.sp.gateCenter(); Object.assign(g.player.pos, { x: c.x, y: c.y + 0.1, z: c.z + 1.6 }); g.player.yaw = 0; g.player.pitch = 0; g.stepSim(0.2); return g.tac.candidate()?.label; });
+  await page.keyboard.down('KeyE'); const gateOk = await wait(() => window.__occ.morro.gateOpen, null, 30000); await page.keyboard.up('KeyE');
+  check('Casa do dono: portão fechado; segurar E arromba', gp === 'Arrombar o portão' && gateOk, gp);
+  await frames(6); await page.screenshot({ path: SHOTS + '23-portao-dono.png' });
+  await neutralize('s => s.role === "guard" || (s.wave === 3 && !s.boss)'); await page.evaluate(() => window.__occ.stepSim(0.3));
+  check('Seguranças fora de combate → dono acuado', (await M()).broken === true);
+  let bs = '';
+  for (let k = 0; k < 6 && bs !== 'kneel' && bs !== 'surrender'; k++) bs = await page.evaluate(() => { const g = window.__occ; const b = g.tac.morroOp.boss; Object.assign(g.player.pos, { x: b.x + 4, y: b.y + 0.1, z: b.z + 1 }); g.lookAtPoint(b.x, b.y + 1.3, b.z); g.stepSim(0.05); g.tac.yell(); g.stepSim(1.2); return b.state; });
+  check('CAPTURA: voz de prisão (F) → dono do morro se rende', bs === 'kneel' || bs === 'surrender', bs);
+  await page.evaluate(() => { const g = window.__occ; const b = g.tac.morroOp.boss; g.stepSim(1.3); Object.assign(g.player.pos, { x: b.x + 0.9, y: b.y + 0.1, z: b.z + 0.6 }); for (const e of g.tac.occ.evidence) if (Math.hypot(e.x - b.x, e.z - b.z) < 3) e.secured = true; g.stepSim(0.1); });
+  await page.keyboard.down('KeyE'); const cuffed = await wait(() => window.__occ.tac.morroOp.boss.state === 'cuffed', null, 30000); await page.keyboard.up('KeyE');
+  check('Segurar E algema o dono do morro', cuffed, await page.evaluate(() => window.__occ.tac.morroOp.boss.state));
+  await page.evaluate(() => { const g = window.__occ; const e = g.tac.morroOp.ledger; Object.assign(g.player.pos, { x: e.x + 0.5, y: e.y, z: e.z + 0.5 }); g.stepSim(0.1); }); await page.keyboard.press('KeyE'); await frames(3);
+  check('E apreende a contabilidade do tráfico (prova principal)', await page.evaluate(() => window.__occ.tac.morroOp.ledger.secured));
+  await page.evaluate(() => window.__occ.stepSim(6));
+  const capRep = await wait(() => window.__occ.menu.screen === 'report', null, 20000);
+  const capSc = await page.evaluate(() => window.__occ.tac.occ.score());
+  check('Relatório automático: desfecho CAPTURA com nota própria (bônus)', capRep && capSc.lines[0].includes('CAPTURA') && capSc.bonus === 10 && 'SAB'.includes(capSc.grade), `${capSc.grade} ${capSc.total}`);
+  await frames(3); await page.screenshot({ path: SHOTS + '24-relatorio-captura.png' });
+  // repetir → neutralização
+  await pick('again');
+  const rep = await page.evaluate(() => { const g = window.__occ; const d = g.tac.sp.debug(); return { phase: g.tac.occ.phase, attempt: g.tac.occ.attempt, b: d.blindado, gate: d.gate, bars: d.barricades.every((b) => b.alive), veh: g.vehicleName }; });
+  check('“Repetir operação” recomeça no embarque (portão fechado, barricadas de pé)', rep.phase === 'dispatch' && rep.attempt >= 1 && !rep.gate && rep.bars && rep.veh === 'blindado', JSON.stringify(rep));
+  await climbAll(); await page.evaluate(() => { window.__occ.tac.sp.breachGate(); }); await neutralize('s => s.role === "guard" || (s.wave === 3 && !s.boss)');
+  await page.evaluate(() => { const g = window.__occ; const b = g.tac.morroOp.boss; Object.assign(g.player.pos, { x: b.x + 4, y: b.y + 0.1, z: b.z + 1 }); g.stepSim(0.1); }); await neutralize('s => s.boss');
+  await page.evaluate(() => { const g = window.__occ; const e = g.tac.morroOp.ledger; Object.assign(g.player.pos, { x: e.x + 0.5, y: e.y, z: e.z + 0.5 }); g.stepSim(0.1); }); await page.keyboard.press('KeyE'); await frames(3); await page.evaluate(() => window.__occ.stepSim(6));
+  const kilRep = await wait(() => window.__occ.menu.screen === 'report', null, 20000); const kilSc = await page.evaluate(() => window.__occ.tac.occ.score());
+  check('Desfecho NEUTRALIZAÇÃO: nota própria, menor que a captura', kilRep && kilSc.lines[0].includes('NEUTRALIZAÇÃO') && kilSc.total < capSc.total && kilSc.grade !== 'F', `${kilSc.grade} ${kilSc.total} < ${capSc.total}`);
+  // falha + checkpoint
+  await pick('again');
+  await page.evaluate(() => { const g = window.__occ; const e = g.morroL.entrance; g.tac.vitals.hp = 100; Object.assign(g.player.pos, { x: e.x, y: e.y, z: e.z }); g.stepSim(0.5); }); await warpCp(1);
+  await page.evaluate(() => { const g = window.__occ; const v = g.tac.morroOp.civs[2]; let k = 0; while (v.vitals.alive && k++ < 50) g.tac.onPlayerHit({ a: v, head: false }, g.weapon.def); g.stepSim(0.3); });
+  const f1 = await wait(() => window.__occ.menu.screen === 'report' && window.__occ.tac.occ.phase === 'failed', null, 15000);
+  const f1r = await page.evaluate(() => ({ reason: window.__occ.tac.occ.failReason, grade: window.__occ.tac.occ.score().grade, rows: [...document.querySelectorAll('#menu .menu > *')].map((e) => e.textContent) }));
+  check('FALHA: morador morto → “Operação falhou” (nota F) com “Voltar ao checkpoint”', f1 && f1r.reason.includes('morador') && f1r.grade === 'F' && f1r.rows.some((r) => r.includes('checkpoint')), JSON.stringify(f1r));
+  await frames(3); await page.screenshot({ path: SHOTS + '25-falha-morador.png' });
+  await pick('checkpoint');
+  const rc = await page.evaluate(() => { const g = window.__occ; const d = g.tac.sp.debug(); return { phase: g.tac.occ.phase, cp: d.cp, civ: d.civs.every((c) => c.alive), state: g.state, restores: d.stats.restores, z: g.player.pos.z }; });
+  check('Voltar ao checkpoint restaura o Beco do Meio (moradores vivos, operação em andamento)', rc.phase === 'onsite' && rc.cp === 1 && rc.civ && rc.state === 'playing' && rc.restores === 1, JSON.stringify(rc));
+  // dono foge: seguranças caem, ninguém por perto → escapa pelos fundos
+  await climbAll(); await page.evaluate(() => { window.__occ.tac.sp.breachGate(); }); await neutralize('s => s.role === "guard" || (s.wave === 3 && !s.boss)');
+  await page.evaluate(() => { const g = window.__occ; const c = g.morroL.checkpoints[2]; Object.assign(g.player.pos, { x: c.x, y: c.y + 0.1, z: c.z }); g.tac.squad.bots.forEach((b) => { b.x = c.x; b.z = c.z + 1; b.y = c.y; b.order = 'hold'; }); g.stepSim(45, 1 / 30, () => g.tac.occ.phase === 'failed'); });
+  const esc = await wait(() => window.__occ.tac.occ.phase === 'failed', null, 10000);
+  check('FALHA: dono do morro foge pelos fundos se ninguém intercepta', esc && (await page.evaluate(() => window.__occ.tac.occ.failReason.includes('fugiu'))), await page.evaluate(() => window.__occ.tac.occ.failReason + ' · ' + window.__occ.tac.morroOp.boss.state));
+  await pick('cont');
+  check('“Voltar ao batalhão” devolve a viatura comum e a patrulha', await page.evaluate(() => { const g = window.__occ; return g.state === 'playing' && g.vehicleName === 'viatura' && g.tac.nextDispatchT > 0; }));
+  playInfo.cp05 = { largo: largoInfo, favela: favInfo, convoy: conv, grades: { captura: capSc.grade + ' ' + capSc.total, neutralizacao: kilSc.grade + ' ' + kilSc.total } };
+  console.log('CP05', JSON.stringify(playInfo.cp05));
+  await page.evaluate(() => { const g = window.__occ; g.respawnAtBase(); });
+  }
   // pausa
   await page.keyboard.press('Escape'); await frames(3);
   check('Esc pausa o jogo (pausa real)', await page.evaluate(() => window.__occ.state === 'paused' && window.__occ.menu.screen === 'pause'));

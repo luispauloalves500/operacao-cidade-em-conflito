@@ -3,7 +3,7 @@
 FPS policial tático em mundo aberto na cidade fictícia de Santa Guanabara. Three.js + TypeScript + Vite, build estático no GitHub Pages.
 
 - **Jogar:** https://luispauloalves500.github.io/operacao-cidade-em-conflito/
-- **GDD:** [docs/GDD.md](docs/GDD.md) · **Checkpoint atual:** [docs/CP04.md](docs/CP04.md) (anteriores: [CP03](docs/CP03.md), [CP02](docs/CP02.md), [CP01](docs/CP01.md))
+- **GDD:** [docs/GDD.md](docs/GDD.md) · **Checkpoint atual:** [docs/CP05.md](docs/CP05.md) (anteriores: [CP04](docs/CP04.md), [CP03](docs/CP03.md), [CP02](docs/CP02.md), [CP01](docs/CP01.md))
 
 ## Controles
 | Ação | Teclado/mouse | Gamepad |
@@ -21,6 +21,8 @@ FPS policial tático em mundo aberto na cidade fictícia de Santa Guanabara. Thr
 | **Viatura:** acelerar / frear-ré / esterçar | W / S / A-D | RT / LT / analógico |
 | Freio de mão / sirene / buzina | Espaço / F / H | A / Y / L3 |
 | Câmera cabine-externa / recuperar viatura | V ou C / R | B / D-pad ↓ |
+| **Operação especial** (Morro do Cruzeiro) | menu principal ou pausa → “Operação especial” | idem |
+| Blindado: volante ↔ posto de atirador (o motorista da equipe dirige; atire da escotilha) | T | D-pad ↑ |
 
 ## Desenvolvimento
 ```bash
