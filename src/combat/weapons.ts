@@ -1,6 +1,7 @@
 /** Armas fictícias (GDD §04: categorias fictícias, balanceamento arcade-tático) e máquina de estados pura. */
 export interface WeaponDef {
-  id: string; name: string; category: 'pistola' | 'carabina';
+  id: string; name: string; category: 'pistola' | 'carabina' | 'submetralhadora' | 'menos-letal';
+  stun?: number; // s de atordoamento (menos letal: dano 0)
   auto: boolean; rpm: number; magSize: number; reserve: number; damage: number; range: number;
   reloadMs: number; reloadEmptyMs: number;
   spreadHip: number; spreadAds: number; spreadMove: number; bloomPerShot: number; bloomRecover: number; // rad, rad/s
@@ -12,7 +13,12 @@ export const WEAPONS: WeaponDef[] = [
     spreadHip: 0.022, spreadAds: 0.004, spreadMove: 0.02, bloomPerShot: 0.012, bloomRecover: 0.09, recoilPitch: 0.032, recoilYaw: 0.008, recoilRecover: 0.55, adsFov: 0.82, weight: 1 },
   { id: 'cr5', name: 'CR-5 Tuiuiú', category: 'carabina', auto: true, rpm: 720, magSize: 30, reserve: 120, damage: 29, range: 140, reloadMs: 2100, reloadEmptyMs: 2600,
     spreadHip: 0.03, spreadAds: 0.0025, spreadMove: 0.03, bloomPerShot: 0.006, bloomRecover: 0.12, recoilPitch: 0.018, recoilYaw: 0.009, recoilRecover: 0.7, adsFov: 0.6, weight: 1.15 },
+  { id: 'sm7', name: 'SM-7 Carcará', category: 'submetralhadora', auto: true, rpm: 850, magSize: 32, reserve: 128, damage: 21, range: 70, reloadMs: 1800, reloadEmptyMs: 2200,
+    spreadHip: 0.024, spreadAds: 0.005, spreadMove: 0.018, bloomPerShot: 0.005, bloomRecover: 0.14, recoilPitch: 0.012, recoilYaw: 0.008, recoilRecover: 0.8, adsFov: 0.75, weight: 0.95 },
+  { id: 'et1', name: 'ET-1 Sabiá', category: 'menos-letal', auto: false, rpm: 90, magSize: 2, reserve: 8, damage: 0, stun: 5, range: 11, reloadMs: 1600, reloadEmptyMs: 1600,
+    spreadHip: 0.02, spreadAds: 0.008, spreadMove: 0.015, bloomPerShot: 0.0, bloomRecover: 0.1, recoilPitch: 0.012, recoilYaw: 0.003, recoilRecover: 0.6, adsFov: 0.85, weight: 0.9 },
 ];
+export const weaponById = (id: string): WeaponDef => WEAPONS.find((w) => w.id === id) ?? WEAPONS[0];
 
 export type WeaponPhase = 'ready' | 'reloading' | 'switching';
 export class WeaponState {

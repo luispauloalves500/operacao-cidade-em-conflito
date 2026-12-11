@@ -5,7 +5,7 @@ const pistol = () => new WeaponState(WEAPONS.find((w) => w.id === 'pt9')!);
 const carbine = () => new WeaponState(WEAPONS.find((w) => w.id === 'cr5')!);
 
 describe('Armas fictícias', () => {
-  it('nomes fictícios e categorias do GDD', () => { expect(WEAPONS.map((w) => w.category)).toEqual(['pistola', 'carabina']); for (const w of WEAPONS) expect(w.name).toMatch(/^[A-Z]{2}-\d /); });
+  it('nomes fictícios e categorias do GDD', () => { expect(WEAPONS.map((w) => w.category)).toEqual(['pistola', 'carabina', 'submetralhadora', 'menos-letal']); for (const w of WEAPONS) expect(w.name).toMatch(/^[A-Z]{2}-\d /); });
   it('semiautomática exige soltar o gatilho', () => {
     const w = pistol(); expect(w.trigger(0, true)).toBe('fired'); expect(w.trigger(1000, true)).toBe('idle'); w.trigger(1000, false); expect(w.trigger(1001, true)).toBe('fired');
   });
