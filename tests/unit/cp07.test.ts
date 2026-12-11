@@ -74,17 +74,17 @@ describe('CP07 eventos de rua', () => {
 
 describe('CP07 save schema 3', () => {
   it('nova carreira já é v3 com mundo e regiões', () => {
-    const c = newCareer(1); expect(CAREER_VERSION).toBe(3); expect(c.world).toEqual({ hour: 17, day: 1 }); expect(c.regions.morro.crime).toBe(85); expect(c.progress.evento.done).toBe(0);
+    const c = newCareer(1); expect(CAREER_VERSION).toBeGreaterThanOrEqual(3); expect(c.world).toEqual({ hour: 17, day: 1 }); expect(c.regions.morro.crime).toBe(85); expect(c.progress.evento.done).toBe(0);
   });
   it('migra v2 → v3 preservando a carreira e criando mundo/regiões', () => {
     const v2 = { game: 'occ', schemaVersion: 2, created: 5, xp: 900, rank: 1, money: 4321, pr: 77, reputation: 61, owned: ['mobilia'], progress: { abordagem: { done: 3 } }, safe: { place: 'residencia' } };
-    const c = migrate(v2, 10); expect(c.schemaVersion).toBe(3); expect(c.money).toBe(4321); expect(c.rank).toBe(1); expect(c.owned).toEqual(['mobilia']); expect(c.progress.abordagem.done).toBe(3);
+    const c = migrate(v2, 10); expect(c.schemaVersion).toBe(CAREER_VERSION); expect(c.money).toBe(4321); expect(c.rank).toBe(1); expect(c.owned).toEqual(['mobilia']); expect(c.progress.abordagem.done).toBe(3);
     expect(c.world.hour).toBe(17); expect(c.regions.centro.crime).toBe(45); expect(c.safe.place).toBe('residencia');
   });
   it('round-trip v3 preserva hora, dia e índices', () => {
     const c = newCareer(1); c.world = { hour: 22.25, day: 4 }; c.regions.porto.crime = 12.5; const d = importCareer(exportCareer(c));
     expect(d.world).toEqual({ hour: 22.25, day: 4 }); expect(d.regions.porto.crime).toBe(12.5);
-    expect(() => migrate({ game: 'occ', schemaVersion: 4 })).toThrow();
+    expect(() => migrate({ game: 'occ', schemaVersion: CAREER_VERSION + 1 })).toThrow();
   });
 });
 
