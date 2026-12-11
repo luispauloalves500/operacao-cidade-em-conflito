@@ -1,6 +1,7 @@
 // Smoke test em Chromium headless (puppeteer-core + SwiftShader): carrega o build (local ou BASE_URL publicado),
 // verifica assets/MIME, menu por teclado e gamepad, gameplay FPS (mover, correr, agachar, colisão, mirar, atirar,
-// recarregar, trocar arma, pausar), perfis gráficos, benchmark e ausência de erros no console. Gera screenshots.
+// recarregar, trocar arma, pausar), CP02 (viatura: entrar/dirigir/sirene/recuperar/sair; trânsito; pedestres; GPS),
+// perfis gráficos, benchmark e ausência de erros no console. Gera screenshots.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import puppeteer from 'puppeteer-core';
@@ -78,7 +79,7 @@ try {
   await page.evaluate(() => window.__occ.menu.nav.focusId('play'));
   await padPress(0);
   check('Gamepad: A inicia o jogo', await wait(() => window.__occ.state === 'playing', null, 10000));
-  check('HUD visível (objetivo, munição, minimapa)', await page.evaluate(() => !document.getElementById('hud').classList.contains('hidden') && document.querySelector('#obj .b').textContent.includes('placas') && !!document.getElementById('mini')));
+  check('HUD visível (objetivo, munição, minimapa)', await page.evaluate(() => !document.getElementById('hud').classList.contains('hidden') && document.querySelector('#obj .b').textContent.includes('viatura') && document.querySelector('#obj .s').textContent.includes('Estande') && !!document.getElementById('mini')));
 
   // Movimento
   const P = () => page.evaluate(() => { const p = window.__occ.player; return { x: p.pos.x, y: p.pos.y, z: p.pos.z, sp: p.horizontalSpeed, eye: p.eye, sprint: p.sprinting, crouch: p.crouching }; });
@@ -135,6 +136,70 @@ try {
   const cm1 = await page.evaluate(() => window.__occ.weapon.mag);
   check('Carabina automática dispara segurando o gatilho', cm1 <= cm0 - 3, `${cm0} → ${cm1}`);
   check('Recuo levanta a mira durante a rajada', await page.evaluate(() => window.__occ.player.pitch) > 0);
+  // ===== CP02: viatura, trânsito, pedestres, GPS =====
+  await page.evaluate(() => { const g = window.__occ; g.switchWeapon?.(0); const v = g.vehicle; g.player.pos.x = v.x + 4.5; g.player.pos.z = v.z - 4.5; g.player.pos.y = 0; g.lookAtPoint(v.x, 0.7, v.z); });
+  await frames(8);
+  await page.screenshot({ path: SHOTS + '05-viatura-patio.png' });
+  await page.evaluate(() => { const g = window.__occ; const v = g.vehicle; g.player.pos.x = v.x + 2.2; g.player.pos.z = v.z; g.lookAtPoint(v.x, 0.9, v.z); });
+  await frames(4);
+  check('Prompt "Entrar na viatura" perto do carro', await page.evaluate(() => !document.getElementById('prompt').classList.contains('hidden') && document.getElementById('prompt').textContent.includes('Entrar')));
+  // a pé, a viatura bloqueia (colisor dinâmico)
+  const blocked = await page.evaluate(() => { const g = window.__occ; const v = g.vehicle; return { vx: v.x, d0: Math.hypot(g.player.pos.x - v.x, g.player.pos.z - v.z) }; });
+  await page.evaluate(() => { const g = window.__occ; g.player.yaw = Math.PI / 2; g.input.simKey('KeyW', true); }); await frames(20); await page.evaluate(() => window.__occ.input.simKey('KeyW', false));
+  const dAfter = await page.evaluate(() => { const g = window.__occ; return Math.abs(g.player.pos.x - g.vehicle.x); });
+  check('A pé: viatura é sólida (colisão dinâmica)', dAfter > 1.1, `distância lateral ${dAfter.toFixed(2)} m (antes ${blocked.d0.toFixed(2)})`);
+  await page.evaluate(() => window.__occ.input.simKey('KeyE', true)); await frames(3); await page.evaluate(() => window.__occ.input.simKey('KeyE', false));
+  check('E entra na viatura (objetivo avança para patrulha)', await wait(() => window.__occ.mode === 'car' && window.__occ.stage === 1, null, 10000), await page.evaluate(() => document.querySelector('#obj .b').textContent));
+  check('HUD de direção (km/h) e GPS com rota no minimapa', await page.evaluate(() => !document.getElementById('drive').classList.contains('hidden') && !document.getElementById('gps').classList.contains('hidden') && (window.__occ.gpsRoute?.length ?? 0) >= 2), await page.evaluate(() => window.__occ.hud.gpsText));
+  const c0 = await page.evaluate(() => { const v = window.__occ.vehicle; return { x: v.x, z: v.z, yaw: v.yaw }; });
+  await page.evaluate(() => window.__occ.input.simKey('KeyW', true));
+  check('W acelera a viatura (> 5 m/s)', await wait(() => window.__occ.vehicle.speed > 5, null, 60000), await page.evaluate(() => `${window.__occ.vehicle.kmh.toFixed(0)} km/h`));
+  await page.evaluate(() => window.__occ.input.simKey('KeyD', true)); await frames(12); await page.evaluate(() => { const i = window.__occ.input; i.simKey('KeyD', false); i.simKey('KeyW', false); i.simKey('KeyS', true); });
+  const c1 = await page.evaluate(() => { const v = window.__occ.vehicle; return { x: v.x, z: v.z, yaw: v.yaw }; });
+  check('A/D esterçam (rumo muda)', Math.abs(c1.yaw - c0.yaw) > 0.05 && Math.hypot(c1.x - c0.x, c1.z - c0.z) > 3, `Δyaw=${(c1.yaw - c0.yaw).toFixed(2)} rad`);
+  await page.evaluate(() => window.__occ.input.simKey('KeyF', true)); await frames(3); await page.evaluate(() => window.__occ.input.simKey('KeyF', false));
+  check('F liga sirene e giroflex', await page.evaluate(() => window.__occ.siren && document.querySelector('#drive .sir').textContent.includes('ON')));
+  check('S freia a viatura', await wait(() => window.__occ.vehicle.speed < 1, null, 60000));
+  await page.evaluate(() => window.__occ.input.simKey('KeyS', false));
+  await page.screenshot({ path: SHOTS + '06-cabine-sirene.png' });
+  // recuperação: viatura "presa" numa parede → R volta para a rua alinhada à via
+  await page.evaluate(() => { const g = window.__occ; const b = g.layout.buildings.find((b) => !b.special && b.x1 - b.x0 > 5); g.vehicle.recover({ x: (b.x0 + b.x1) / 2, z: b.z1 + 2.2, yaw: 0 }); g.input.simKey('KeyR', true); });
+  await frames(3); await page.evaluate(() => window.__occ.input.simKey('KeyR', false)); await frames(2);
+  const rec = await page.evaluate(() => { const g = window.__occ; const v = g.vehicle; const onRoad = g.layout.roads.some((r) => v.x >= r.x0 && v.x <= r.x1 && v.z >= r.z0 && v.z <= r.z1); return { onRoad, x: v.x, z: v.z, yaw: v.yaw }; });
+  check('R recupera a viatura para a rua', rec.onRoad, JSON.stringify(rec));
+  // câmera externa + dirigir pela rua com trânsito
+  await page.evaluate(() => { const i = window.__occ.input; i.simKey('KeyV', true); }); await frames(3); await page.evaluate(() => window.__occ.input.simKey('KeyV', false));
+  check('V alterna para câmera externa', await page.evaluate(() => window.__occ.camMode === 'chase'));
+  await page.evaluate(() => window.__occ.input.simKey('KeyW', true)); await frames(25); await page.evaluate(() => window.__occ.input.simKey('KeyW', false)); await frames(6);
+  await page.screenshot({ path: SHOTS + '07-externa-giroflex.png' });
+  // gamepad: RT acelera
+  const sp0 = await page.evaluate(() => window.__occ.vehicle.speed);
+  await page.evaluate(() => { window.__pad.buttons[7].pressed = true; window.__pad.buttons[7].value = 1; }); await frames(15);
+  const sp1 = await page.evaluate(() => window.__occ.vehicle.speed);
+  await page.evaluate(() => { window.__pad.buttons[7].pressed = false; window.__pad.buttons[7].value = 0; });
+  check('Gamepad: RT acelera a viatura', sp1 > sp0 + 0.5, `${sp0.toFixed(1)} → ${sp1.toFixed(1)} m/s`);
+  await page.evaluate(() => { const g = window.__occ; g.vehicle.vx = g.vehicle.vz = 0; g.input.simKey('KeyE', true); }); await frames(3); await page.evaluate(() => window.__occ.input.simKey('KeyE', false));
+  check('E sai da viatura (a pé, fora do carro)', await wait(() => window.__occ.mode === 'foot', null, 10000) && await page.evaluate(() => { const g = window.__occ; return Math.hypot(g.player.pos.x - g.vehicle.x, g.player.pos.z - g.vehicle.z) > 1.2; }));
+  // trânsito e pedestres
+  const tr0 = await page.evaluate(() => window.__occ.traffic.active.map((a) => [a.x, a.z]));
+  await frames(30);
+  const tr1 = await page.evaluate(() => window.__occ.traffic.active.map((a) => [a.x, a.z]));
+  const movedCars = tr0.filter((p, i) => Math.hypot(p[0] - tr1[i][0], p[1] - tr1[i][1]) > 1).length;
+  const allOnRoad = await page.evaluate(() => { const g = window.__occ; return g.traffic.active.every((a) => g.layout.roads.some((r) => a.x >= r.x0 - 0.5 && a.x <= r.x1 + 0.5 && a.z >= r.z0 - 0.5 && a.z <= r.z1 + 0.5)); });
+  check('Trânsito: carros circulam pelas ruas (sempre no asfalto)', movedCars >= 3 && allOnRoad, `${movedCars}/${tr0.length} em movimento`);
+  const pedInfo = await page.evaluate(() => { const g = window.__occ; return { n: g.peds.active.length, walking: g.peds.active.filter((p) => p.state === 'walk' && p.speed > 0.5).length, skins: new Set(g.peds.active.map((p) => p.skin)).size }; });
+  check('Pedestres caminham (aparência variada)', pedInfo.walking >= 5 && pedInfo.skins >= 5, JSON.stringify(pedInfo));
+  const flee = await page.evaluate(() => { const g = window.__occ; const p = g.peds.active.find((p) => p.state === 'walk'); g.player.pos.x = p.x + 6; g.player.pos.z = p.z; g.player.pos.y = 0.15; g.player.pitch = 0.6; g.fire(); return { id: p.id, state: g.peds.peds[p.id].state }; });
+  await frames(10);
+  check('Disparo assusta pedestres próximos (fogem)', flee.state === 'flee' || await page.evaluate((id) => window.__occ.peds.peds[id].state, flee.id) === 'flee', JSON.stringify(flee));
+  // calçada com pedestres (screenshot): atrás de um pedestre caminhando, olhando ao longo da calçada
+  await page.evaluate(() => { const g = window.__occ; g.peds.peds.forEach((p) => { if (p.state === 'flee') p.timer = 0; }); });
+  await frames(20);
+  await page.evaluate(() => { const g = window.__occ; const ps = g.peds.active.filter((p) => p.state === 'walk' && !p.cross); const p = ps[0]; const n = g.peds.nodes[p.to]; const dx = n.x - p.x, dz = n.z - p.z, d = Math.hypot(dx, dz) || 1;
+    g.player.pos.x = p.x - dx / d * 7; g.player.pos.z = p.z - dz / d * 7; g.player.pos.y = 0.15; g.lookAtPoint(p.x + dx / d * 10, 1.4, p.z + dz / d * 10); });
+  await frames(8);
+  await page.screenshot({ path: SHOTS + '08-calcada-pedestres.png' });
+  // rua com trânsito (screenshot)
   // rua (screenshot)
   await page.evaluate(() => { const g = window.__occ; const r = g.layout.roads.find((r) => r.axis === 'z' && r.x0 > -40 && r.x0 < 0); g.player.pos.x = r.x0 + 1.6; g.player.pos.z = 14; g.player.pos.y = 0; g.player.yaw = -0.08; g.player.pitch = 0.03; g.switchWeapon?.(0); });
   await sleep(2500);

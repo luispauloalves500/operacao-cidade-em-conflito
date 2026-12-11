@@ -51,8 +51,7 @@ export class PedView {
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           vec3 pv = limbPivot(); transformed = rotX(la) * (transformed - pv) + pv;`)
         .replace('#include <color_vertex>', `#if defined( USE_COLOR_ALPHA ) || defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )
-          vColor = vec3(1.0);
-          vColor = aMat < 0.5 ? aSkin : aMat < 1.5 ? aShirt : aMat < 2.5 ? aPants : aMat < 3.5 ? vec3(0.08) : aHair;
+          vColor = vec4(aMat < 0.5 ? aSkin : aMat < 1.5 ? aShirt : aMat < 2.5 ? aPants : aMat < 3.5 ? vec3(0.08) : aHair, 1.0);
           #endif`);
     };
     const max3 = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(max * n), n);

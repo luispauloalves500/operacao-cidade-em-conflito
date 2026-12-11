@@ -42,7 +42,7 @@ export function buildPedGraph(L: Layout): PedNode[] {
   return nodes;
 }
 
-export interface PedCtx { time: number; cars: { x: number; z: number; vx: number; vz: number }[]; viewer: { x: number; z: number }; nearDist: number; }
+export interface PedCtx { time: number; cars: { x: number; z: number; vx: number; vz: number }[]; viewer: { x: number; z: number; fx?: number; fz?: number }; nearDist: number; recycle?: number; }
 
 export class Peds {
   peds: Ped[] = []; private rng: Rng; private frame = 0; events: { type: 'hit-car' | 'hit-shot'; ped: Ped }[] = [];
@@ -93,7 +93,9 @@ export class Peds {
     this.frame++;
     for (const p of this.peds) {
       if (!p.active) continue;
-      const far = Math.hypot(p.x - ctx.viewer.x, p.z - ctx.viewer.z) > ctx.nearDist;
+      const dist = Math.hypot(p.x - ctx.viewer.x, p.z - ctx.viewer.z); const far = dist > ctx.nearDist;
+      // reciclagem: quem está longe demais reaparece perto do jogador, fora do campo de visão (densidade constante)
+      if (ctx.recycle && dist > ctx.recycle && (p.state === 'walk' || p.state === 'idle' || p.state === 'wait') && this.recycle(p, ctx)) continue;
       if (far && p.state === 'walk' && (this.frame + p.id) % 3 !== 0) continue;
       this.step(p, far && p.state === 'walk' ? dt * 3 : dt, ctx, far);
     }
@@ -144,6 +146,16 @@ export class Peds {
     p.x += dx / d * spd * dt; p.z += dz / d * spd * dt; p.yaw = Math.atan2(-dx, -dz);
     p.y = p.cross && Math.min(Math.hypot(p.x - A.x, p.z - A.z), d) > PED_INSET + 0.2 ? 0 : SIDEWALK_H;
     p.phase += dt * spd * 4.2;
+  }
+  private recycle(p: Ped, ctx: PedCtx): boolean {
+    const v = ctx.viewer, R = ctx.recycle!;
+    for (let t = 0; t < 8; t++) {
+      const i = this.rng.int(0, this.nodes.length - 1); const n = this.nodes[i]; const dx = n.x - v.x, dz = n.z - v.z; const d = Math.hypot(dx, dz);
+      if (d < 22 || d > R * 0.85) continue;
+      if (v.fx !== undefined && d < R * 0.6 && (dx * v.fx + dz * (v.fz ?? 0)) / d > 0.2) continue; // não surge na frente
+      p.x = n.x; p.z = n.z; p.y = SIDEWALK_H; p.from = i; this.pickNext(p, -1); p.state = 'walk'; return true;
+    }
+    return false;
   }
   private pickNext(p: Ped, prev: number): void {
     const links = this.nodes[p.from].links; const opts = links.filter((l) => l.to !== prev);

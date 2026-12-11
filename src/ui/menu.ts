@@ -8,7 +8,7 @@ export interface MenuCallbacks {
 type ScreenId = 'main' | 'options' | 'controls' | 'credits' | 'pause' | 'bench' | 'none';
 interface Row { id: string; label: string; value?: () => string; confirm?: () => void; left?: () => void; right?: () => void; disabled?: () => boolean; }
 
-export const VERSION = 'CP01 · v0.1.0';
+export const VERSION = 'CP02 · v0.2.0';
 export class Menu {
   readonly nav = new MenuNav();
   screen: ScreenId = 'none'; private prev: ScreenId = 'main';
@@ -59,11 +59,13 @@ export class Menu {
         <b>WASD / analógico esq.</b><span>Mover</span><b>Mouse / analógico dir.</b><span>Olhar</span>
         <b>Shift / L3</b><span>Correr</span><b>C ou Ctrl / B</b><span>Agachar</span><b>Espaço / A</b><span>Saltar obstáculo</span>
         <b>Botão esq. / RT</b><span>Atirar</span><b>Botão dir. / LT</b><span>Mirar</span><b>R / X</b><span>Recarregar</span>
-        <b>Q, 1, 2 / Y</b><span>Trocar arma</span><b>Esc / Start</b><span>Pausa</span><b>F3 / Select</b><span>Painel de desempenho</span></div>`;
+        <b>Q, 1, 2 / Y</b><span>Trocar arma</span><b>E / X</b><span>Entrar/sair da viatura</span><b>Esc / Start</b><span>Pausa</span><b>F3 / Select</b><span>Painel de desempenho</span>
+        <b class="sec">VIATURA</b><b>W, S / RT, LT</b><span>Acelerar, frear/ré</span><b>A, D / analógico esq.</b><span>Esterçar</span><b>Espaço / A</b><span>Freio de mão</span>
+        <b>F / Y</b><span>Sirene e giroflex</span><b>H / L3</b><span>Buzina</span><b>V ou C / B</b><span>Câmera cabine/externa</span><b>R / D-pad ↓</b><span>Recuperar viatura</span><b>Mouse / analógico dir.</b><span>Olhar ao redor</span></div>`;
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'credits') {
       title = '<h2>Créditos</h2>'; onBack = back;
-      body = `<p class="text">Operação: Cidade em Conflito — checkpoint CP01 (Fundação).<br>Projeto e direção: Luis Paulo Alves.<br>
+      body = `<p class="text">Operação: Cidade em Conflito — checkpoint CP02 (Bairro piloto).<br>Projeto e direção: Luis Paulo Alves.<br>
         Santa Guanabara, a UOE, personagens, marcas, letreiros e armas são fictícios. Gráficos e sons gerados proceduralmente em código, sem recursos de terceiros.<br>Feito com Three.js (licença MIT).</p>`;
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'pause') {

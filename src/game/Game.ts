@@ -1,4 +1,4 @@
-/** Orquestra renderização, mundo, jogador, combate, UI e benchmark (CP01 — Fundação). */
+/** Orquestra renderização, mundo, jogador, combate, viatura, trânsito, pedestres, GPS, UI e benchmark (CP02 — Bairro piloto). */
 import * as THREE from 'three';
 import { Input } from '../core/input';
 import { EventBus } from '../core/events';
@@ -16,6 +16,13 @@ import { TargetRange } from '../combat/targets';
 import { Sfx } from '../audio/sfx';
 import { Menu } from '../ui/menu';
 import { Hud } from '../ui/hud';
+import { buildRoadNet, nearestRoadPoint, route, type RoadNet } from '../world/roadnet';
+import { Vehicle, CAR, type DriveInput } from '../vehicles/vehicle';
+import { ViaturaView, TrafficView, SignalView, blobTexture } from '../vehicles/render';
+import { Traffic, roadYaw } from '../ai/traffic';
+import { Peds, buildPedGraph } from '../ai/peds';
+import { PedView } from '../ai/pedView';
+import type { Circle } from '../world/collision';
 
 type State = 'loading' | 'menu' | 'playing' | 'paused' | 'bench';
 const FOG_COLOR = new THREE.Color(0xb4c2cf);
@@ -49,6 +56,12 @@ export class Game {
   frameCount = 0;
   private flyT = 0; private lockWanted = false; private gpu = 'desconhecida';
   private antialias: boolean;
+  // CP02
+  net!: RoadNet; vehicle!: Vehicle; viatura!: ViaturaView; traffic!: Traffic; trafficView!: TrafficView; signals!: SignalView; peds!: Peds; pedView!: PedView;
+  mode: 'foot' | 'car' = 'foot'; camMode: 'cockpit' | 'chase' = 'cockpit'; siren = false; simTime = 0; stage = 0; conduct = 0;
+  gpsRoute: [number, number][] | null = null; private routeT = 0; private routeFrom = { x: 1e9, z: 1e9 }; private beam!: THREE.Group;
+  private chase = new THREE.Vector3(); private chaseInit = false; private freeLook = { yaw: 0, pitch: 0 }; private shake = 0;
+  drive: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false }; private stuckHint = false; visibleActors = { cars: 0, peds: 0 };
 
   constructor(private container: HTMLElement, public settings: Settings) {
     this.antialias = this.preset.antialias;
@@ -97,6 +110,15 @@ export class Game {
     this.range = new TargetRange(this.layout.targets, this.district.collision); this.scene.add(this.range.group);
     const sp = this.layout.spawn; this.player = new PlayerController(this.district.collision, sp.x, sp.z, sp.rot);
     this.hud.bakeMap(this.layout);
+    progress(0.78, 'Viatura, trânsito e moradores'); await yieldFrame();
+    this.net = buildRoadNet(this.layout); const blob = blobTexture();
+    const cs = this.layout.carSpawn; this.vehicle = new Vehicle(cs.x, cs.z, cs.rot);
+    this.viatura = new ViaturaView(this.tex.flash, blob); this.scene.add(this.viatura.group);
+    this.traffic = new Traffic(this.net, PRESETS.ultra.traffic); this.trafficView = new TrafficView(this.district.carMaterial, blob, PRESETS.ultra.traffic); this.scene.add(this.trafficView.group);
+    this.signals = new SignalView(this.net, this.district.collision); this.scene.add(this.signals.group);
+    this.peds = new Peds(buildPedGraph(this.layout), this.district.collision, this.net, PRESETS.ultra.peds); this.pedView = new PedView(PRESETS.ultra.peds); this.scene.add(this.pedView.mesh);
+    this.beam = this.makeBeam(); this.scene.add(this.beam);
+    this.updateWorld(0.016, this.camera.position.x, this.camera.position.z, 0, -1);
     progress(0.85, 'Compilando shaders'); await yieldFrame();
     this.applyPreset(true); this.resize();
     this.camera.position.set(0, 30, 60); this.camera.lookAt(0, 0, 0); this.camera.updateMatrixWorld();
@@ -132,6 +154,8 @@ export class Game {
   resetRange(): void {
     this.range.reset(); this.fx.clear(); this.hitIds.clear(); this.shotsFired = 0; this.shotsHit = 0; this.rangeDone = false; this.rangeStart = this.now || 1;
     this.weapons.forEach((w) => { w.mag = w.def.magSize; w.reserve = w.def.reserve; w.phase = 'ready'; });
+    if (this.mode === 'car') this.exitCar(true);
+    const cs = this.layout.carSpawn; this.vehicle.recover({ x: cs.x, z: cs.z, yaw: cs.rot }); this.vehicle.damage = 0;
     const sp = this.layout.spawn; Object.assign(this.player.pos, { x: sp.x, y: 0, z: sp.z }); this.player.yaw = sp.rot; this.player.pitch = 0;
     this.player.vel = { x: 0, y: 0, z: 0 };
   }
@@ -167,6 +191,7 @@ export class Game {
     const houses = this.backdrop.group.children.find((o) => (o as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh;
     if (houses) houses.count = Math.min(p.backdropHouses, houses.instanceMatrix.count);
     this.district.applyPreset(p);
+    this.traffic.setCount(p.traffic); this.peds.setCount(p.peds);
     this.dynScale = 1;
   }
   resize(): void {
@@ -185,6 +210,7 @@ export class Game {
     if (this.state === 'playing') this.updatePlay(dt);
     else if (this.state === 'bench') this.updateBench(dt);
     else if (this.state === 'menu') this.updateFlyover(dt);
+    if (this.state === 'menu' || this.state === 'bench') { const c = this.camera; const d = c.getWorldDirection(this._v1); this.updateWorld(dt, c.position.x, c.position.z, d.x, d.z); }
     if (this.menu.open) { if (this.skipMenuInput) this.skipMenuInput = false; else this.menu.update(this.input); }
     this.render();
     if (this.state !== 'loading') { this.stats.push(rawMs); this.dynStats.push(rawMs); }
@@ -195,6 +221,12 @@ export class Game {
   private updatePlay(dt: number): void {
     const inp = this.input, s = this.settings, pl = this.player;
     if (inp.pressed('pause')) { this.pause(); return; }
+    this.simTime += dt;
+    if (this.mode === 'car') { this.updateDrive(dt); this.updatePatrol(dt); return; }
+    // obstáculos dinâmicos (viatura parada + carros próximos) para a cápsula do jogador
+    this.district.collision.dynamic = this.dynamicNear(pl.pos.x, pl.pos.z, 25, true);
+    const nearCar = Math.hypot(pl.pos.x - this.vehicle.x, pl.pos.z - this.vehicle.z) < 3.4;
+    if (nearCar && inp.pressed('interact')) { this.enterCar(); return; }
     // olhar
     const sens = s.sensitivity * (1 - this.aim * 0.35);
     const inv = s.invertY ? -1 : 1;
@@ -229,6 +261,8 @@ export class Game {
     pl.pitch -= dp * 0.6; // a mira volta ~60% do recuo sozinha (recuo legível, controlável)
     this.updateCamera(dt);
     this.range.update(dt, this.now); this.fx.update(dt);
+    this.updateWorld(dt, pl.pos.x, pl.pos.z, -Math.sin(pl.yaw), -Math.cos(pl.yaw));
+    this.updatePatrol(dt, nearCar ? `<b>${this.input.lastDevice === 'pad' ? 'X' : 'E'}</b> — Entrar na viatura` : '');
     const speedN = Math.min(1, pl.horizontalSpeed / 7);
     this.vm.update(dt, { aim: this.aim, reload: w.reloadProgress(this.now), bob: pl.bobPhase, move: pl.grounded ? speedN : 0, sprint: pl.sprinting ? 1 : 0, crouch: pl.crouching ? 1 : 0,
       lookX: (inp.mouseDX * 0.002 + lx * 0.05), lookY: (inp.mouseDY * 0.002 + ly * 0.05), land: pl.landKick, headBob: s.headBob });
@@ -238,7 +272,7 @@ export class Game {
       this.rangeDone = true; const secs = ((this.now - this.rangeStart) / 1000).toFixed(1); const acc = this.shotsFired ? Math.round((this.shotsHit / this.shotsFired) * 100) : 0;
       this.hud.toast(`ESTANDE CONCLUÍDO<br><small>${secs} s · precisão ${acc}%</small>`, 4);
     }
-    const objective = this.rangeDone ? 'Explore a Vila Esperança. Esc abre o menu de pausa.' : `Acerte as ${total} placas do estande da UOE (${this.hitIds.size}/${total})`;
+    const objective = this.objectiveText();
     const status = w.phase === 'reloading' ? 'RECARREGANDO' : w.mag === 0 ? (w.reserve ? 'SEM MUNIÇÃO — R' : 'SEM MUNIÇÃO') : w.mag <= w.def.magSize * 0.25 ? 'POUCA MUNIÇÃO' : '';
     const spreadPx = (w.spread(this.aim, speedN) / THREE.MathUtils.degToRad(this.camera.fov)) * innerHeight;
     this.hud.update(dt, { objective, mag: w.mag, reserve: w.reserve, weapon: w.def.name, status, spreadPx, aim: this.aim, x: pl.pos.x, z: pl.pos.z, yaw: pl.yaw, perf: this.settings.showPerf ? this.perfText() : null, locked: !!document.pointerLockElement || this.input.lastDevice === 'pad', playing: true });
@@ -261,7 +295,17 @@ export class Game {
     // posição aproximada do cano em coordenadas de mundo
     this._muzzle.copy(this.camera.position).addScaledVector(this._dir, 0.6).addScaledVector(right, 0.14 * (1 - this.aim)).addScaledVector(up, -0.1 * (1 - this.aim) - 0.03);
     let hitTarget = false;
-    if (hit) {
+    this.peds.alarm(pl.pos.x, pl.pos.z, 35);
+    const maxT = hit ? hit.t : w.def.range;
+    const ph = this.peds.raycast(this._o, this._dir, maxT);
+    const th = this.rayTraffic(this._o, this._dir, ph ? ph.t : maxT);
+    if (ph && !th) {
+      this.peds.knockDown(ph.ped, 'hit-shot', pl.pos.x, pl.pos.z); this._p.copy(this._o).addScaledVector(this._dir, ph.t);
+      if (w.def.auto) this.fx.tracer(this._muzzle, this._p);
+    } else if (th) {
+      this._p.copy(this._o).addScaledVector(this._dir, th.t); this._n.copy(this._dir).negate(); this.fx.impact(this._p, this._n, true); this.sfx.thud(); this.traffic.bump(th.agent);
+      if (w.def.auto) this.fx.tracer(this._muzzle, this._p);
+    } else if (hit) {
       this._p.copy(this._o).addScaledVector(this._dir, hit.t); this._n.set(hit.nx, hit.ny, hit.nz);
       const tg = this.range.byBox(hit.box);
       if (tg) { hitTarget = true; this.range.hit(tg, this.now); this.hitIds.add(tg.box.id); this.shotsHit++; this.sfx.ding(); this.hud.hitmarker(); this.fx.impact(this._p, this._n, true); this.events.emit('targetDown', { id: tg.box.id, total: this.range.targets.length, down: this.range.downCount }); }
@@ -321,7 +365,8 @@ export class Game {
   private updateShadows(focus: THREE.Vector3): void {
     if (!this.sun.castShadow) return;
     const p = this.preset; const texel = (2 * p.shadowRange) / p.shadows;
-    const fx = Math.round(focus.x / (texel * 8)) * texel * 8, fz = Math.round(focus.z / (texel * 8)) * texel * 8;
+    const snap = texel * (this.mode === 'car' ? 24 : 8); // dirigindo: grade maior = menos re-render do mapa de sombras
+    const fx = Math.round(focus.x / snap) * snap, fz = Math.round(focus.z / snap) * snap;
     this.sun.target.position.set(fx, 0, fz); this.sun.position.set(fx, 0, fz).addScaledVector(SUN_DIR, 200);
     this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld();
     const key = `${fx},${fz}`;
@@ -337,12 +382,19 @@ export class Game {
     this.sky.position.copy(cam.position);
     this.projView.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); this.frustum.setFromProjectionMatrix(this.projView);
     this.district.updateCulling(cam, this.frustum);
+    if (this.state !== 'loading') {
+      const ad = this.preset.actorDistance;
+      this.visibleActors.cars = this.trafficView.update(this.traffic.agents, cam, this.frustum, ad);
+      this.visibleActors.peds = this.pedView.update(this.peds.peds, cam, this.frustum, ad * 0.75);
+      this.signals.update(this.simTime);
+      this.viatura.update(this.vehicle, this.siren, this.simTime, this.mode === 'car' && this.camMode === 'cockpit' && this.state !== 'menu', this.mode === 'car' && this.drive.brake > 0.1 && this.vehicle.forwardSpeed > 0.3);
+    }
     const focus = this._p.copy(cam.position); if (this.state === 'playing' || this.state === 'paused') { const d = new THREE.Vector3(); cam.getWorldDirection(d); focus.addScaledVector(d.setY(0).normalize(), this.preset.shadowRange * 0.45); }
     this.updateShadows(focus);
     r.info.reset(); r.clear();
     r.render(this.scene, cam);
     this.frameInfo.calls = r.info.render.calls; this.frameInfo.triangles = r.info.render.triangles;
-    if (this.state === 'playing' || this.state === 'paused') { r.clearDepth(); r.render(this.vm.scene, this.vm.camera); }
+    if ((this.state === 'playing' || this.state === 'paused') && this.mode === 'foot') { r.clearDepth(); r.render(this.vm.scene, this.vm.camera); }
   }
 
   private updateDynamicRes(dt: number): void {
@@ -351,6 +403,190 @@ export class Game {
     const m = this.dynStats.median(); let s = this.dynScale;
     if (m > 24) s = Math.max(0.6, s - 0.1); else if (m < 14 && s < 1) s = Math.min(1, s + 0.1);
     if (s !== this.dynScale) { this.dynScale = +s.toFixed(2); this.resize(); this.dynStats.reset(); }
+  }
+  // ===================== CP02 =====================
+  private _v1 = new THREE.Vector3();
+  /** Simulação do bairro (trânsito, pedestres, semáforos) — roda também no menu/benchmark. */
+  updateWorld(dt: number, vx: number, vz: number, fx: number, fz: number): void {
+    if (this.state !== 'playing') this.simTime += dt;
+    const p = this.preset; const v = this.vehicle; const inCar = this.mode === 'car';
+    const obstacles: { x: number; z: number; r: number }[] = [];
+    for (const pd of this.peds.peds) if (pd.active && pd.state !== 'down' && Math.abs(pd.x - vx) < 90 && Math.abs(pd.z - vz) < 90) obstacles.push({ x: pd.x, z: pd.z, r: 0.35 });
+    if (!inCar && this.state === 'playing') obstacles.push({ x: this.player.pos.x, z: this.player.pos.z, r: 0.4 });
+    for (const c of v.circles()) obstacles.push({ x: c.x, z: c.z, r: c.r });
+    const siren = inCar && this.siren ? { x: v.x, z: v.z, fx: v.fwdX, fz: v.fwdZ } : null;
+    this.traffic.update(dt, { time: this.simTime, obstacles, siren, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear, recycle: p.actorDistance * 1.1 });
+    const cars = this.traffic.active.map((a) => ({ x: a.x, z: a.z, vx: -Math.sin(a.yaw) * a.speed, vz: -Math.cos(a.yaw) * a.speed }));
+    cars.push({ x: v.x + v.fwdX * 1.2, z: v.z + v.fwdZ * 1.2, vx: v.vx, vz: v.vz }, { x: v.x, z: v.z, vx: v.vx, vz: v.vz }, { x: v.x - v.fwdX * 1.2, z: v.z - v.fwdZ * 1.2, vx: v.vx, vz: v.vz });
+    this.peds.update(dt, { time: this.simTime, cars, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear, recycle: p.actorDistance * 0.75 });
+    // eventos: atropelamento / disparo em civil → registro de conduta (sem violência gráfica)
+    for (const e of this.peds.events) {
+      if (this.state !== 'playing') continue;
+      if (e.type === 'hit-car' && Math.hypot(e.ped.x - v.x, e.ped.z - v.z) < 4) { this.conduct++; this.hud.toast('PEDESTRE ATINGIDO PELA VIATURA<br><small>Conduta registrada · reduza a velocidade</small>', 3); this.sfx.thud(); }
+      else if (e.type === 'hit-shot') { this.conduct++; this.hud.toast('CIVIL ATINGIDO<br><small>Conduta registrada · atire apenas no estande</small>', 3); }
+    }
+    this.peds.events.length = 0;
+    for (const a of this.traffic.agents) if (a.honkEvent) { a.honkEvent = false; const d = Math.hypot(a.x - vx, a.z - vz); if (d < 60 && this.state === 'playing') this.sfx.honk(d); }
+  }
+  /** Obstáculos dinâmicos (círculos) perto de um ponto: viatura (se parada / jogador a pé) e carros do trânsito. */
+  private dynamicNear(x: number, z: number, r: number, withViatura: boolean): Circle[] {
+    const out: Circle[] = [];
+    if (withViatura) for (const c of this.vehicle.circles()) out.push(c);
+    for (const a of this.traffic.active) {
+      if (Math.abs(a.x - x) > r || Math.abs(a.z - z) > r) continue;
+      const fx = -Math.sin(a.visYaw), fz = -Math.cos(a.visYaw);
+      for (const k of [-1.15, 0, 1.15]) out.push({ x: a.x + fx * k, z: a.z + fz * k, r: 0.92, h: 1.5, tag: 'transito' });
+    }
+    return out;
+  }
+  private rayTraffic(o: THREE.Vector3, d: THREE.Vector3, maxT: number): { t: number; agent: import('../ai/traffic').Agent } | null {
+    let best: { t: number; agent: import('../ai/traffic').Agent } | null = null;
+    for (const a of this.traffic.active) {
+      const fx = -Math.sin(a.visYaw), fz = -Math.cos(a.visYaw);
+      for (const k of [-1.15, 0, 1.15]) {
+        const cx = a.x + fx * k, cz = a.z + fz * k; const ox = o.x - cx, oz = o.z - cz; const A = d.x * d.x + d.z * d.z, B = ox * d.x + oz * d.z, C = ox * ox + oz * oz - 0.85 * 0.85;
+        const disc = B * B - A * C; if (disc < 0 || A < 1e-8) continue; const t = (-B - Math.sqrt(disc)) / A; if (t < 0 || t > maxT) continue;
+        const y = o.y + d.y * t; if (y < 0.2 || y > 1.45) continue; if (!best || t < best.t) best = { t, agent: a };
+      }
+    }
+    return best;
+  }
+  enterCar(): void {
+    this.mode = 'car'; this.camMode = this.camMode || 'cockpit'; this.aim = 0; this.aimToggled = false; this.weapon.cancelReload(); this.chaseInit = false; this.freeLook = { yaw: 0, pitch: 0 };
+    this.district.collision.dynamic = []; this.sfx.door(); this.sfx.engineStart(); if (this.siren) this.sfx.siren(true);
+    if (this.stage === 0) { this.stage = 1; this.sfx.ding(); this.hud.toast('VIATURA UOE-01<br><small>Siga o GPS até os pontos de patrulha</small>', 3); this.routeT = 0; this.routeFrom.x = 1e9; }
+    this.events.emit('enterCar', {});
+  }
+  /** Sai pela porta do motorista (esquerda); se bloqueada, tenta direita/trás/frente. */
+  exitCar(force = false): boolean {
+    const v = this.vehicle; if (!force && v.speed > 3) { this.hud.toast('Reduza para sair da viatura', 1.5); return false; }
+    const col = this.district.collision; const cand: [number, number][] = [[-1.7, 0.2], [1.7, 0.2], [0, 3.4], [0, -3.4]];
+    let placed = false;
+    for (const [rx, fz] of cand) {
+      const x = v.x + v.rightX * rx + v.fwdX * fz, z = v.z + v.rightZ * rx + v.fwdZ * fz;
+      if (col.query(x - 0.4, z - 0.4, x + 0.4, z + 0.4).some((b) => b.maxY > 0.5 && b.minX < x + 0.4 && b.maxX > x - 0.4 && b.minZ < z + 0.4 && b.maxZ > z - 0.4)) continue;
+      Object.assign(this.player.pos, { x, y: col.groundAt(x, z, 0.35, 1), z }); placed = true; break;
+    }
+    if (!placed && !force) { this.hud.toast('Saída bloqueada — use R para recuperar a viatura', 2); return false; }
+    this.player.vel = { x: 0, y: 0, z: 0 }; this.player.yaw = v.yaw; this.player.pitch = 0;
+    this.mode = 'foot'; this.drive = { throttle: 0, brake: 0, steer: 0, handbrake: false }; this.sfx.engineStop(); this.sfx.door();
+    v.vx = v.vz = 0; this.events.emit('exitCar', {}); return true;
+  }
+  recoverCar(): void {
+    const v = this.vehicle; const rp = nearestRoadPoint(this.net, v.x, v.z); const road = (rp.axis === 'v' ? this.net.v : this.net.h)[rp.idx];
+    const B = this.net.bounds - 10; let s = Math.max(-B, Math.min(B, rp.s));
+    for (let k = 0; k < 12 && this.traffic.active.some((a) => Math.hypot(a.x - (rp.axis === 'v' ? road.c : s), a.z - (rp.axis === 'v' ? s : road.c)) < 7); k++) s += road.dir * 6;
+    v.recover({ x: rp.axis === 'v' ? road.c : s, z: rp.axis === 'v' ? s : road.c, yaw: roadYaw(rp.axis, road.dir) });
+    this.chaseInit = false; this.stuckHint = false; this.hud.toast('Viatura recuperada', 1.5); this.events.emit('recover', {});
+  }
+  private updateDrive(dt: number): void {
+    const inp = this.input, v = this.vehicle, s = this.settings;
+    const kx = (inp.held('right') ? 1 : 0) - (inp.held('left') ? 1 : 0);
+    this.drive = {
+      throttle: Math.max(inp.held('forward') ? 1 : 0, inp.padValue(7)), brake: Math.max(inp.held('back') ? 1 : 0, inp.padValue(6)),
+      steer: kx || inp.padMove[0], handbrake: inp.held('handbrake'),
+    };
+    if (inp.pressed('interact')) { if (this.exitCar()) return; }
+    if (inp.pressed('siren')) { this.siren = !this.siren; this.sfx.siren(this.siren); this.events.emit('siren', { on: this.siren }); }
+    if (inp.pressed('horn')) this.sfx.horn();
+    if (inp.pressed('camera')) { this.camMode = this.camMode === 'cockpit' ? 'chase' : 'cockpit'; this.chaseInit = false; }
+    if (inp.pressed('recover') || Math.abs(v.x) > this.net.bounds - 1 || Math.abs(v.z) > this.net.bounds - 1) this.recoverCar();
+    if (v.stuckTime > 2.5 && !this.stuckHint) { this.stuckHint = true; this.hud.toast(`Viatura presa? <b>${inp.lastDevice === 'pad' ? 'D-pad ↓' : 'R'}</b> recupera`, 3); }
+    const obstacles: Circle[] = this.dynamicNear(v.x, v.z, 30, false);
+    v.update(dt, this.drive, this.district.collision, obstacles);
+    const imp = v.lastImpact;
+    if (imp && imp.speed > 2.2) {
+      this.sfx.crash(imp.speed); this.shake = Math.min(1, imp.speed / 10);
+      if (imp.tag === 'transito') { let best = null as null | import('../ai/traffic').Agent, bd = 1e9; for (const a of this.traffic.active) { const d = Math.hypot(a.x - v.x, a.z - v.z); if (d < bd) { bd = d; best = a; } } if (best && bd < 6) this.traffic.bump(best); }
+    }
+    this.shake = Math.max(0, this.shake - dt * 2.5);
+    // olhar livre (mouse/analógico direito), volta ao centro sozinho
+    const sens = s.sensitivity; const [lx, ly] = inp.padLook; const inv = s.invertY ? -1 : 1;
+    this.freeLook.yaw -= inp.mouseDX * 0.0022 * sens + lx * 2.2 * dt; this.freeLook.pitch -= (inp.mouseDY * 0.0022 * sens + ly * 1.6 * dt) * inv;
+    this.freeLook.yaw = THREE.MathUtils.clamp(this.freeLook.yaw, -1.9, 1.9); this.freeLook.pitch = THREE.MathUtils.clamp(this.freeLook.pitch, -0.6, 0.45);
+    if (!inp.mouseDX && !lx) this.freeLook.yaw *= Math.max(0, 1 - dt * (v.speed > 3 ? 1.6 : 0.3));
+    if (!inp.mouseDY && !ly) this.freeLook.pitch *= Math.max(0, 1 - dt * (v.speed > 3 ? 1.6 : 0.3));
+    // o jogador acompanha a viatura (minimapa, GPS, pedestres)
+    const pl = this.player; pl.pos.x = v.x; pl.pos.z = v.z; pl.pos.y = v.y; pl.yaw = v.yaw + this.freeLook.yaw;
+    this.updateCarCamera(dt);
+    // som: marcha/rotação simuladas por faixas de velocidade
+    const kmh = v.kmh; const bands = [0, 22, 45, 70, 100, 200]; let g = 1; while (g < bands.length - 1 && kmh > bands[g]) g++;
+    const rpm = v.forwardSpeed < -0.3 ? Math.min(1, -v.forwardSpeed / CAR.reverseMax) : THREE.MathUtils.clamp((kmh - bands[g - 1]) / (bands[g] - bands[g - 1]), 0, 1) * 0.75 + this.drive.throttle * 0.2;
+    this.sfx.engineUpdate(rpm, this.drive.throttle, v.skid);
+    this.range.update(dt, this.now); this.fx.update(dt);
+    this.updateWorld(dt, v.x, v.z, v.fwdX, v.fwdZ);
+    const gear = v.forwardSpeed < -0.3 ? 'R' : v.speed < 0.3 ? 'N' : `D${g}`;
+    this.hud.update(dt, { objective: this.objectiveText(), mag: this.weapon.mag, reserve: this.weapon.reserve, weapon: this.weapon.def.name, status: '', spreadPx: 0, aim: 0, x: v.x, z: v.z, yaw: v.yaw, perf: s.showPerf ? this.perfText() : null, locked: !!document.pointerLockElement || inp.lastDevice === 'pad', playing: true });
+    this.hudDrive = { kmh, gear, siren: this.siren, damage: v.damage };
+  }
+  private hudDrive: { kmh: number; gear: string; siren: boolean; damage: number } | null = null;
+  private updateCarCamera(dt: number): void {
+    const v = this.vehicle, cam = this.camera; const sh = this.shake * 0.04;
+    if (this.camMode === 'cockpit') {
+      const lx = -0.38, ly = 1.26, lz = 0.42; // banco do motorista (esquerda)
+      cam.position.set(v.x + v.rightX * lx + v.fwdX * -lz, v.y + ly + (Math.random() - 0.5) * sh, v.z + v.rightZ * lx + v.fwdZ * -lz);
+      cam.rotation.set(0, 0, 0, 'YXZ'); cam.rotation.y = v.yaw + this.freeLook.yaw; cam.rotation.x = this.freeLook.pitch - 0.06 + v.pitch * 0.6; cam.rotation.z = -v.roll * 0.6;
+    } else {
+      const back = 6.4 + v.speed * 0.06, up = 2.4; const yaw = v.yaw + this.freeLook.yaw;
+      const tx = v.x + Math.sin(yaw) * back, tz = v.z + Math.cos(yaw) * back, ty = v.y + up;
+      if (!this.chaseInit) { this.chase.set(tx, ty, tz); this.chaseInit = true; }
+      const k = Math.min(1, dt * 6); this.chase.x += (tx - this.chase.x) * k; this.chase.y += (ty - this.chase.y) * k; this.chase.z += (tz - this.chase.z) * k;
+      // não atravessar paredes: raio do carro até a câmera
+      const o = this._v1.set(v.x, v.y + 1.6, v.z); const d = this._n.copy(this.chase).sub(o); const len = d.length(); d.normalize();
+      const hit = this.district.collision.raycast(o, d, len, (b) => b.maxY > 1.2 && b.tag !== 'limite');
+      cam.position.copy(hit ? o.addScaledVector(d, Math.max(1.2, hit.t - 0.3)) : this.chase);
+      cam.position.y += (Math.random() - 0.5) * sh;
+      cam.lookAt(v.x + v.fwdX * 2.5, v.y + 1.1 + this.freeLook.pitch * 3, v.z + v.fwdZ * 2.5);
+    }
+    const fov = this.hFovToV(this.settings.fov) * (1 + Math.min(0.08, this.vehicle.speed * 0.003));
+    if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
+  }
+  /** Cadeia de objetivos do CP02 + GPS (rota no minimapa, seta/distância no HUD, feixe no mundo). */
+  private updatePatrol(dt: number, prompt = ''): void {
+    const L = this.layout; const pl = this.player; const px = pl.pos.x, pz = pl.pos.z;
+    let target: { name: string; x: number; z: number } | null = null;
+    if (this.stage === 0) target = { name: 'Viatura UOE-01', x: this.vehicle.x, z: this.vehicle.z };
+    else if (this.stage <= L.pois.length) target = L.pois[this.stage - 1];
+    if (target && this.stage > 0 && Math.hypot(px - target.x, pz - target.z) < 8) {
+      this.sfx.ding(); this.hud.toast(`PONTO VERIFICADO<br><small>${target.name} · ${this.stage}/${L.pois.length}</small>`, 2.6); this.events.emit('poi', { stage: this.stage });
+      this.stage++; this.routeFrom.x = 1e9; target = this.stage <= L.pois.length ? L.pois[this.stage - 1] : null;
+      if (!target) this.hud.toast('PATRULHA CONCLUÍDA<br><small>Bairro livre para exploração</small>', 4);
+    }
+    // rota: recalcula a cada 1 s ou quando o jogador anda 8 m
+    this.routeT -= dt;
+    if (target && this.stage > 0 && (this.routeT <= 0 || Math.hypot(px - this.routeFrom.x, pz - this.routeFrom.z) > 8)) {
+      this.gpsRoute = route(this.net, px, pz, target.x, target.z).points; this.routeT = 1; this.routeFrom = { x: px, z: pz };
+    } else if (!target || this.stage === 0) this.gpsRoute = null;
+    let gps: { name: string; dist: number; rel: number } | null = null;
+    if (target) {
+      let nx = target.x, nz = target.z, dist = Math.hypot(px - target.x, pz - target.z);
+      if (this.gpsRoute) { dist = 0; let prev: [number, number] = [px, pz]; let picked = false; for (const pt of this.gpsRoute.slice(1)) { dist += Math.hypot(pt[0] - prev[0], pt[1] - prev[1]); prev = pt; if (!picked && Math.hypot(pt[0] - px, pt[1] - pz) > 6) { nx = pt[0]; nz = pt[1]; picked = true; } } }
+      const camYaw = this.mode === 'car' ? this.vehicle.yaw + this.freeLook.yaw : pl.yaw;
+      let rel = Math.atan2(-(nx - px), -(nz - pz)) - camYaw; while (rel > Math.PI) rel -= Math.PI * 2; while (rel < -Math.PI) rel += Math.PI * 2;
+      gps = { name: target.name, dist, rel };
+    }
+    this.beam.visible = !!target && this.stage > 0; if (target && this.stage > 0) { this.beam.position.set(target.x, 0.05, target.z); const m = (this.beam.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial; m.opacity = 0.22 + Math.sin(this.simTime * 3) * 0.08; }
+    const markers = [{ x: this.vehicle.x, z: this.vehicle.z, color: '#ffffff', r: this.mode === 'car' ? 0 : 4 }];
+    if (target && this.stage > 0) markers.push({ x: target.x, z: target.z, color: '#f0b040', r: 5 });
+    const drive = this.mode === 'car' ? this.hudDrive : null;
+    this.hud.extra({ sub: this.subText(), gps, drive, prompt, route: this.gpsRoute, markers: markers.filter((m) => m.r > 0) });
+  }
+  objectiveText(): string {
+    const n = this.layout.pois.length;
+    if (this.stage === 0) return 'Entre na viatura UOE-01 no pátio do batalhão';
+    if (this.stage <= n) return `Patrulha: siga o GPS até ${this.layout.pois[this.stage - 1].name} (${this.stage}/${n})`;
+    return 'Patrulha concluída. Explore a Vila Esperança (Esc: pausa)';
+  }
+  private subText(): string {
+    const total = this.range.targets.length;
+    return `Estande ${this.hitIds.size}/${total}${this.conduct ? ` · Conduta: ${this.conduct} registro${this.conduct > 1 ? 's' : ''}` : ''}`;
+  }
+  private makeBeam(): THREE.Group {
+    const g = new THREE.Group();
+    const m = new THREE.MeshBasicMaterial({ color: 0xf0b040, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 60, 16, 1, true), m); beam.position.y = 30; g.add(beam);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.2, 32), new THREE.MeshBasicMaterial({ color: 0xf0b040, transparent: true, opacity: 0.55, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.2; g.add(ring);
+    g.visible = false; return g;
   }
   /** Utilitário para testes automatizados: aponta a mira do jogador para um ponto. */
   lookAtPoint(x: number, y: number, z: number): void {
@@ -365,6 +601,7 @@ export class Game {
       `draw calls ${this.frameInfo.calls}  ·  tris ${(this.frameInfo.triangles / 1000).toFixed(0)}k\n` +
       `perfil ${this.preset.label}  ·  escala ${(this.dynScale * 100).toFixed(0)}%  ·  ${this.renderer.domElement.width}×${this.renderer.domElement.height}\n` +
       `geo ${this.renderer.info.memory.geometries}  tex ${this.renderer.info.memory.textures}  prog ${this.renderer.info.programs?.length ?? 0}\n` +
+      `carros ${this.visibleActors.cars}/${this.traffic.active.length}  ·  pedestres ${this.visibleActors.peds}/${this.peds.active.length}\n` +
       `pos ${p.x.toFixed(1)} ${p.y.toFixed(2)} ${p.z.toFixed(1)}`;
   }
 }

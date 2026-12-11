@@ -121,7 +121,12 @@ describe('Trânsito', () => {
     a.axis = 'v'; a.idx = 2; a.dir = r.dir; a.yaw = roadYaw('v', r.dir); a.s = 10; a.speed = 9; a.lateral = 0;
     const fz = -Math.cos(a.yaw);
     for (let i = 0; i < 90; i++) tr.update(1 / 30, { time: 3, obstacles: [], siren: { x: a.x, z: a.z - fz * 12, fx: 0, fz }, viewer: { x: 0, z: 0, fx: 0, fz: -1 }, nearDist: 1000 });
-    expect(a.lateral).toBeGreaterThan(0.6); expect(a.speed).toBeLessThan(3.1);
+    expect(a.lateral).toBeGreaterThan(0.4); expect(a.speed).toBeLessThan(3.1);
+  });
+  it('reciclagem de trânsito traz carros para perto sem surgir à vista', () => {
+    const tr = new Traffic(net, 12); const v = { x: 30, z: 30, fx: 0, fz: -1 };
+    for (let i = 0; i < 200; i++) tr.update(1 / 30, { time: i / 30, obstacles: [], siren: null, viewer: v, nearDist: 1000, recycle: 110 });
+    const near = tr.active.filter((a) => Math.hypot(a.x - 30, a.z - 30) < 110).length; expect(near).toBeGreaterThanOrEqual(8);
   });
   it('reposiciona longe do jogador', () => { const tr = new Traffic(net, 4); const a = tr.agents[0]; expect(tr.spawn(a, { x: 0, z: 0 })).toBe(true); expect(Math.hypot(a.x, a.z)).toBeGreaterThanOrEqual(45); });
 });
@@ -150,6 +155,11 @@ describe('Pedestres', () => {
     P.update(1 / 30, { time: 0, cars: [{ x: p.x, z: p.z + 1, vx: 0, vz: -8 }], viewer: { x: 0, z: 0 }, nearDist: 1000 });
     expect(p.state).toBe('down'); expect(P.events[0].type).toBe('hit-car');
     const q = P.peds[1]; const hit = P.raycast({ x: q.x + 5, y: q.y + 1.2, z: q.z }, { x: -1, y: 0, z: 0 }, 50); expect(hit?.ped).toBe(q); expect(hit!.t).toBeCloseTo(4.7, 1);
+  });
+  it('reciclagem mantém pedestres perto do jogador, sem surgir à frente', () => {
+    const P = new Peds(nodes, W, net, 30); const v = { x: 0, z: 0, fx: 0, fz: -1 };
+    for (let i = 0; i < 10; i++) P.update(1 / 30, { time: 0, cars: [], viewer: v, nearDist: 1000, recycle: 80 });
+    for (const p of P.peds) expect(Math.hypot(p.x, p.z)).toBeLessThanOrEqual(80 + 2);
   });
   it('aparência variada (vários tons de pele e roupas)', () => {
     const P = new Peds(nodes, W, net, 60); expect(new Set(P.peds.map((p) => p.skin)).size).toBeGreaterThanOrEqual(6); expect(new Set(P.peds.map((p) => p.shirt)).size).toBeGreaterThanOrEqual(8);

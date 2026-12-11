@@ -5,6 +5,7 @@ export type GameEvents = {
   reload: { weapon: string };
   targetDown: { id: number; total: number; down: number };
   settings: void;
+  enterCar: Record<string, never>; exitCar: Record<string, never>; recover: Record<string, never>; siren: { on: boolean }; poi: { stage: number };
 };
 type Handler<T> = (p: T) => void;
 export class EventBus<E extends Record<string, unknown> = GameEvents> {

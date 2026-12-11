@@ -60,7 +60,7 @@ export class ViaturaView {
     // interior (só na câmera de cabine): painel, volante, colunas, teto, portas
     const dash = new THREE.MeshStandardMaterial({ color: 0x1e2124, roughness: 0.85 }); const trim = new THREE.MeshStandardMaterial({ color: 0x3b3f44, roughness: 0.9 }); this.mats.push(dash, trim);
     const dashG = mergeGeometries([box(1.5, 0.22, 0.45, 0, 0.92, -0.72), box(0.5, 0.1, 0.18, -0.38, 1.06, -0.62), box(0.36, 0.3, 0.5, 0, 0.72, -0.25)]);
-    const pillarG = mergeGeometries([(() => { const p = box(0.07, 0.62, 0.07, 0, 0, 0); p.rotateX(-0.62); p.translate(0.7, 1.25, -0.66); return p; })(), (() => { const p = box(0.07, 0.62, 0.07, 0, 0, 0); p.rotateX(-0.62); p.translate(-0.7, 1.25, -0.66); return p; })(),
+    const pillarG = mergeGeometries([(() => { const p = box(0.05, 0.62, 0.06, 0, 0, 0); p.rotateX(-0.62); p.translate(0.72, 1.25, -0.66); return p; })(), (() => { const p = box(0.05, 0.62, 0.06, 0, 0, 0); p.rotateX(-0.62); p.translate(-0.72, 1.25, -0.66); return p; })(),
       box(1.36, 0.03, 1.5, 0, 1.47, 0.15), box(0.04, 0.42, 1.6, 0.82, 0.74, 0.25), box(0.04, 0.42, 1.6, -0.82, 0.74, 0.25), box(0.08, 0.5, 0.08, 0.72, 1.2, 0.35), box(0.08, 0.5, 0.08, -0.72, 1.2, 0.35)]);
     this.geos.push(dashG, pillarG); this.interior.add(new THREE.Mesh(dashG, dash), new THREE.Mesh(pillarG, trim));
     const wg = new THREE.TorusGeometry(0.18, 0.022, 6, 20); this.geos.push(wg); this.wheel = new THREE.Mesh(wg, dash); this.wheel.position.set(-0.38, 1.05, -0.5); this.wheel.rotation.x = -0.45;
@@ -81,7 +81,7 @@ export class ViaturaView {
     // padrão de giroflex: alternado duplo (vermelho 2x, azul 2x)
     const ph = (time * 3.2) % 1; const a = siren && (ph < 0.12 || (ph > 0.2 && ph < 0.32)), b = siren && ((ph > 0.5 && ph < 0.62) || (ph > 0.7 && ph < 0.82));
     this.lightL.color.setHex(a ? 0xff3020 : 0x400808); this.lightR.color.setHex(b ? 0x3060ff : 0x081040);
-    this.glowMat[0].opacity = a ? (cockpit ? 0.25 : 0.95) : 0; this.glowMat[1].opacity = b ? (cockpit ? 0.25 : 0.95) : 0;
+    this.glowMat[0].opacity = a ? (cockpit ? 0.06 : 0.95) : 0; this.glowMat[1].opacity = b ? (cockpit ? 0.06 : 0.95) : 0;
     this.brake.color.setHex(braking ? 0xff2a1a : 0x3a0505);
   }
   dispose(): void { this.geos.forEach((g) => g.dispose()); this.mats.forEach((m) => m.dispose()); }

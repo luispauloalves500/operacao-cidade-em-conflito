@@ -20,7 +20,7 @@ export interface Agent {
   state: 'drive' | 'hit'; timer: number; honk: number; honkEvent: boolean; lastCross: number; active: boolean; acc: number;
 }
 export interface Obstacle { x: number; z: number; r: number; }
-export interface TrafficCtx { time: number; obstacles: Obstacle[]; siren: { x: number; z: number; fx: number; fz: number } | null; viewer: { x: number; z: number; fx: number; fz: number }; nearDist: number; }
+export interface TrafficCtx { recycle?: number; time: number; obstacles: Obstacle[]; siren: { x: number; z: number; fx: number; fz: number } | null; viewer: { x: number; z: number; fx: number; fz: number }; nearDist: number; }
 
 const COLORS = [0xd9d9d9, 0x1d1f22, 0x8a1c1c, 0x2c4a7a, 0xe2e2e2, 0x6b6f72, 0x35553a, 0xb8a46a, 0xf2f2f2, 0x3a3a46, 0x7a2e24, 0x2e6a6a];
 const ACCEL = 3, DECEL = 7, GAP = 7;
@@ -48,14 +48,18 @@ export class Traffic {
     a.x = cx + rx * a.lateral; a.z = cz + rz * a.lateral;
   }
   /** Reposiciona longe do observador (ou em qualquer lugar livre na inicialização). */
-  spawn(a: Agent, viewer: { x: number; z: number } | null): boolean {
+  spawn(a: Agent, viewer: { x: number; z: number; fx?: number; fz?: number } | null, maxDist = Infinity): boolean {
     const B = this.net.bounds - 14;
     for (let tries = 0; tries < 40; tries++) {
       const axis: Axis = this.rng.chance(0.5) ? 'v' : 'h'; const list = axis === 'v' ? this.net.v : this.net.h; const idx = this.rng.int(0, list.length - 1);
       const s = this.rng.range(-B, B); const cs = (axis === 'v' ? this.net.h : this.net.v).map((r) => r.c);
       if (cs.some((c) => Math.abs(c - s) < 9)) continue;
       const x = axis === 'v' ? list[idx].c : s, z = axis === 'v' ? s : list[idx].c;
-      if (viewer && Math.hypot(x - viewer.x, z - viewer.z) < 45) continue;
+      if (viewer) {
+        const dx = x - viewer.x, dz = z - viewer.z, d = Math.hypot(dx, dz);
+        if (d < 45 || d > maxDist) continue;
+        if (viewer.fx !== undefined && d < 110 && (dx * viewer.fx + dz * (viewer.fz ?? 0)) / d > 0.25) continue; // nunca surge à vista
+      }
       if (this.agents.some((o) => o !== a && o.active && Math.hypot(o.x - x, o.z - z) < 12)) continue;
       a.axis = axis; a.idx = idx; a.s = s; a.dir = list[idx].dir; a.speed = 0; a.lateral = 0; a.state = 'drive'; a.timer = 0; a.lastCross = NaN;
       a.yaw = a.visYaw = roadYaw(axis, a.dir); this.place(a); return true;
@@ -68,7 +72,8 @@ export class Traffic {
       if (!a.active) continue;
       // LOD de simulação: agentes distantes atualizam a cada 4 frames com dt acumulado
       a.acc += dt;
-      const far = Math.hypot(a.x - ctx.viewer.x, a.z - ctx.viewer.z) > ctx.nearDist;
+      const dist = Math.hypot(a.x - ctx.viewer.x, a.z - ctx.viewer.z); const far = dist > ctx.nearDist;
+      if (ctx.recycle && dist > ctx.recycle && a.state === 'drive' && (this.frame + a.id) % 20 === 0 && this.spawn(a, ctx.viewer, ctx.recycle * 0.85)) continue;
       if (far && (this.frame + a.id) % 4 !== 0) continue;
       const step = Math.min(0.25, a.acc); a.acc = 0;
       this.step(a, step, ctx, far);
@@ -116,7 +121,7 @@ export class Traffic {
     if (ctx.siren) {
       const dx = a.x - ctx.siren.x, dz = a.z - ctx.siren.z; const behind = dx * ctx.siren.fx + dz * ctx.siren.fz;
       const sameWay = fx * ctx.siren.fx + fz * ctx.siren.fz > 0.5; const lat = Math.abs(dx * -ctx.siren.fz + dz * ctx.siren.fx);
-      if (sameWay && behind > 0 && behind < 32 && lat < 3.5) { latT = 1.25; target = Math.min(target, 2.5); }
+      if (sameWay && behind > 0 && behind < 32 && lat < 3.5) { latT = 0.7; target = Math.min(target, 2.5); }
     }
     a.lateral += (latT - a.lateral) * Math.min(1, dt * 1.5);
     a.speed = a.speed < target ? Math.min(target, a.speed + ACCEL * dt) : Math.max(target, a.speed - DECEL * dt);
