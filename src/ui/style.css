@@ -64,3 +64,14 @@ h2 { letter-spacing: 0.12em; text-transform: uppercase; color: var(--ambar); mar
 @keyframes blink { 50% { opacity: 0.35; } }
 #prompt { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); background: rgba(10,22,26,0.7); padding: 7px 14px; border-radius: 4px; font-size: 14px; letter-spacing: 0.06em; border-left: 3px solid var(--ambar); }
 #prompt b { color: var(--ambar); }
+/* CP03 — vida, equipe, etiquetas, clarão */
+#vitals .util { font-size: 11px; letter-spacing: 0.08em; opacity: 0.85; } #vitals .util b { color: var(--ambar); }
+#squad { position: absolute; right: 26px; top: 18px; font-size: 12px; text-align: right; text-shadow: 0 1px 4px #000; background: linear-gradient(270deg, rgba(10,22,26,0.7), rgba(10,22,26,0)); padding: 8px 12px; border-right: 3px solid #4a8fb0; min-width: 210px; }
+#squad .hd { font-size: 10px; letter-spacing: 0.22em; color: #7fb6cf; } #squad .bot { margin-top: 3px; } #squad .bot i { display: inline-block; width: 46px; height: 4px; background: rgba(255,255,255,0.15); vertical-align: middle; margin-left: 6px; } #squad .bot i u { display: block; height: 100%; background: #7fb6cf; }
+#squad .bot.down { color: #ff7a5a; } #squad .ord { color: var(--ambar); }
+#tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; } #tags .tag { position: absolute; left: 0; top: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; padding: 2px 6px; border-radius: 3px; background: rgba(10,22,26,0.72); white-space: nowrap; }
+#tags .tag.threat { color: #ff6a4a; border: 1px solid #ff6a4a; } #tags .tag.sub { color: #f0c060; } #tags .tag.ok { color: #9fd38a; } #tags .tag.team { color: #7fb6cf; } #tags .tag.vic { color: #f0f0f0; border: 1px solid rgba(255,255,255,0.4); } #tags .tag.ev { color: var(--ambar); }
+#white { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+#hurt { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(170,10,0,0.75) 100%); opacity: 0; pointer-events: none; }
+#prompt .hold { display: inline-block; width: 90px; height: 5px; background: rgba(255,255,255,0.2); margin-left: 10px; vertical-align: middle; } #prompt .hold u { display: block; height: 100%; background: var(--ambar); }
+.report { text-align: left; font-size: 14px; line-height: 1.55; } .report .grade { font-size: 46px; font-weight: 800; color: var(--ambar); float: right; margin-left: 16px; } .report table { width: 100%; border-collapse: collapse; margin-top: 6px; } .report td { padding: 2px 0; } .report td:last-child { text-align: right; color: var(--ambar); }

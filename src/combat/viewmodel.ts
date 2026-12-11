@@ -33,6 +33,12 @@ export class ViewModel {
     this.guns.push({ root: pt.root, mag: pt.mag, muzzle: pt.muzzle, slide: pt.slide, hip: new THREE.Vector3(0.095, -0.1, -0.3), ads: new THREE.Vector3(0, -0.0365, -0.3) });
     const cr = buildCarbine(M);
     this.guns.push({ root: cr.root, stock: cr.stock, mag: cr.mag, muzzle: cr.muzzle, hip: new THREE.Vector3(0.14, -0.13, -0.36), ads: new THREE.Vector3(0, -0.068, -0.3) });
+    // SM-7 Carcará (submetralhadora fictícia) e ET-1 Sabiá (menos letal: corpo amarelo de alta visibilidade)
+    const sm = buildCarbine(M, true);
+    this.guns.push({ root: sm.root, stock: sm.stock, mag: sm.mag, muzzle: sm.muzzle, hip: new THREE.Vector3(0.13, -0.125, -0.33), ads: new THREE.Vector3(0, -0.068, -0.27) });
+    const yellow = std(0xd9b21e, 0.5, 0.05); this.mats.push(yellow);
+    const et = buildPistol({ ...M, metal: yellow });
+    this.guns.push({ root: et.root, mag: et.mag, muzzle: et.muzzle, slide: et.slide, hip: new THREE.Vector3(0.095, -0.1, -0.3), ads: new THREE.Vector3(0, -0.0365, -0.3) });
     this.guns.forEach((gm, i) => { gm.root.visible = i === 0; gm.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.frustumCulled = false; }); this.holder.add(gm.root); });
     const fm = new THREE.SpriteMaterial({ map: flashTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, color: 0xffd9a0 }); this.mats.push(fm);
     this.flash = new THREE.Sprite(fm); this.flash.scale.setScalar(0.12); this.flash.visible = false;
@@ -40,6 +46,8 @@ export class ViewModel {
   get gun(): GunModel { return this.guns[this.current]; }
   aspect(a: number): void { this.camera.aspect = a; this.camera.updateProjectionMatrix(); }
   switchTo(i: number): void { if (i === this.current && this.swapTo < 0) return; this.swapTo = i; this.swapT = 0; }
+  /** Troca imediata (sem animação) — ao equipar no armário. */
+  setGun(i: number): void { this.guns.forEach((g, k) => (g.root.visible = k === i)); this.current = i; this.swapTo = -1; this.swapT = 1; }
   get switching(): boolean { return this.swapTo >= 0; }
   fire(kick: number): void {
     this.recoil.vz += 1.6 * kick; this.recoil.vrx += 22 * kick; this.recoil.ry = (Math.random() - 0.5) * 0.04 * kick;

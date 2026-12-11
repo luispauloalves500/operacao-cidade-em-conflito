@@ -111,10 +111,10 @@ export class Squad {
     ctx.dt = dt; const p = ctx.player;
     for (const b of this.bots) {
       b.shotCd -= dt; b.coverT -= dt; b.yellCd -= dt; b.holdFire = Math.max(0, b.holdFire - dt);
+      // embarque na viatura (feridos são levados junto e recebem atendimento)
+      if (p.inCar) { if (!b.vitals.alive) b.vitals.revive(40); b.state = 'riding'; b.active = false; b.x = p.x; b.z = p.z; b.y = p.y; continue; }
       if (b.state === 'down') { b.pose = 'down'; b.speed = 0; continue; }
       if (!b.vitals.alive) { b.state = 'down'; b.pose = 'down'; out.push({ type: 'down', bot: b }); continue; }
-      // embarque na viatura
-      if (p.inCar) { b.state = 'riding'; b.active = false; b.x = p.x; b.z = p.z; b.y = p.y; continue; }
       if (b.state === 'riding') { b.active = true; this.rejoin(b, ctx); b.state = 'idle'; b.order = 'follow'; b.goal = null; }
       // ameaça visível?
       let threat: Suspect | null = null, td = 38;

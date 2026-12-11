@@ -33,9 +33,22 @@ export class Sfx {
     o.connect(g).connect(this.fx); this.voices++; o.onended = () => this.voices--; o.start(t); o.stop(t + dur + 0.02);
   }
   shot(kind: string): void {
+    if (kind === 'et1') { this.tone(2200, 0.09, 0.25, 'square', 0.5); this.noise(0.14, 'bandpass', 3000, 3, 0.5); return; }
     if (kind === 'pt9') { this.noise(0.22, 'lowpass', 3800, 0.7, 0.9); this.tone(150, 0.12, 0.6, 'triangle', 0.4); this.noise(0.6, 'lowpass', 700, 0.5, 0.18, 0.02); }
     else { this.noise(0.18, 'lowpass', 5200, 0.8, 0.85); this.tone(110, 0.1, 0.55, 'triangle', 0.4); this.noise(0.5, 'bandpass', 900, 0.6, 0.15, 0.015); }
   }
+  /** Disparo distante (NPC): atenuado e abafado pela distância. */
+  shotAt(kind: string, dist: number): void {
+    const g = Math.max(0.05, 1 - dist / 90); const lp = 5000 - Math.min(4200, dist * 60);
+    if (kind === 'et1') { this.tone(1900, 0.08, 0.15 * g, 'square', 0.5); this.noise(0.12, 'bandpass', 2600, 4, 0.3 * g); return; }
+    this.noise(0.2, 'lowpass', lp, 0.7, 0.8 * g); this.tone(120, 0.1, 0.45 * g, 'triangle', 0.4); this.noise(0.7, 'lowpass', 600, 0.5, 0.2 * g, 0.02);
+  }
+  /** Ordem verbal sintetizada (ruído com formantes, sem gravação de voz). */
+  yell(): void { for (let k = 0; k < 3; k++) { this.noise(0.16, 'bandpass', 650 + k * 260, 6, 0.35, 0.02, undefined, k * 0.19); this.tone(190 + k * 12, 0.16, 0.12, 'sawtooth', 0.85, k * 0.19); } }
+  radio(): void { this.noise(0.05, 'highpass', 2500, 1, 0.12); this.tone(1200, 0.06, 0.06, 'square', 1, 0.05); this.noise(0.08, 'bandpass', 1800, 2, 0.08, 0.001, undefined, 0.12); }
+  bang(): void { this.noise(0.7, 'lowpass', 2600, 0.5, 1); this.tone(60, 0.4, 0.8, 'sine', 0.5); this.tone(3800, 1.6, 0.05, 'sine'); }
+  hurt(): void { this.noise(0.12, 'lowpass', 600, 1, 0.5); this.tone(220, 0.15, 0.2, 'triangle', 0.6); }
+  cuff(): void { for (let k = 0; k < 4; k++) this.tone(2600 + k * 150, 0.03, 0.12, 'square', 1, k * 0.06); }
   dry(): void { this.tone(2400, 0.03, 0.25, 'square'); }
   reload(empty: boolean): void { this.tone(900, 0.04, 0.2, 'square', 0.5, 0.15); this.noise(0.05, 'highpass', 3000, 1, 0.3, 0.001, undefined, 0.5); this.tone(700, 0.05, 0.25, 'square', 0.6, empty ? 1.3 : 1.0); }
   ding(): void { this.tone(1850, 0.5, 0.28, 'sine', 0.98); this.tone(2950, 0.3, 0.12, 'sine'); }

@@ -1,4 +1,4 @@
-/** Orquestra renderização, mundo, jogador, combate, viatura, trânsito, pedestres, GPS, UI e benchmark (CP02 — Bairro piloto). */
+/** Orquestra renderização, mundo, jogador, combate, viatura, trânsito, pedestres, GPS, UI e benchmark (CP02) + equipe/ocorrência (CP03). */
 import * as THREE from 'three';
 import { Input } from '../core/input';
 import { EventBus } from '../core/events';
@@ -9,7 +9,8 @@ import { makeCityTextures, type CityTextures } from '../world/textures';
 import { District } from '../world/district';
 import { makeSky, makeEnvironment, makeBackdrop, SUN_DIR } from '../world/sky';
 import { PlayerController } from '../player/controller';
-import { WEAPONS, WeaponState, recoilKick } from '../combat/weapons';
+import { WeaponState, recoilKick, weaponById } from '../combat/weapons';
+import { Tactical } from './tactical';
 import { ViewModel } from '../combat/viewmodel';
 import { Effects } from '../combat/effects';
 import { TargetRange } from '../combat/targets';
@@ -22,7 +23,7 @@ import { ViaturaView, TrafficView, SignalView, blobTexture } from '../vehicles/r
 import { Traffic, roadYaw } from '../ai/traffic';
 import { Peds, buildPedGraph } from '../ai/peds';
 import { PedView } from '../ai/pedView';
-import type { Circle } from '../world/collision';
+import { rayCircles, type Circle } from '../world/collision';
 
 type State = 'loading' | 'menu' | 'playing' | 'paused' | 'bench';
 const FOG_COLOR = new THREE.Color(0xb4c2cf);
@@ -61,13 +62,13 @@ export class Game {
   mode: 'foot' | 'car' = 'foot'; camMode: 'cockpit' | 'chase' = 'cockpit'; siren = false; simTime = 0; stage = 0; conduct = 0;
   gpsRoute: [number, number][] | null = null; private routeT = 0; private routeFrom = { x: 1e9, z: 1e9 }; private beam!: THREE.Group;
   private chase = new THREE.Vector3(); private chaseInit = false; private freeLook = { yaw: 0, pitch: 0 }; private shake = 0;
-  drive: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false }; private stuckHint = false; visibleActors = { cars: 0, peds: 0 };
+  drive: DriveInput = { throttle: 0, brake: 0, steer: 0, handbrake: false }; private stuckHint = false; visibleActors = { cars: 0, peds: 0, tac: 0 };
 
   constructor(private container: HTMLElement, public settings: Settings) {
     this.antialias = this.preset.antialias;
     this.menu = new Menu(settings, {
       play: () => this.startPlay(), benchmark: () => this.startBenchmark(), resume: () => this.resume(), quit: () => this.toMenu(),
-      restart: () => { this.resetRange(); this.resume(); }, settingsChanged: (s) => this.onSettings(s), uiSound: () => { this.sfx.ensure(); this.sfx.ui(); },
+      restart: () => { this.resetRange(); this.resume(); }, restartOcc: () => this.restartOccurrence(), settingsChanged: (s) => this.onSettings(s), uiSound: () => { this.sfx.ensure(); this.sfx.ui(); },
     });
     this.hud = new Hud();
   }
@@ -104,7 +105,7 @@ export class Game {
     this.sun = new THREE.DirectionalLight(0xffe0b0, 2.7); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.035;
     this.scene.add(this.sun, this.sun.target);
     progress(0.72, 'Equipamento da UOE'); await yieldFrame();
-    this.weapons = WEAPONS.map((d) => new WeaponState(d));
+    this.weapons = [new WeaponState(weaponById('pt9'))];
     this.vm = new ViewModel(this.tex.flash); this.vm.scene.environment = this.scene.environment;
     this.fx = new Effects(this.tex.hole); this.scene.add(this.fx.group);
     this.range = new TargetRange(this.layout.targets, this.district.collision); this.scene.add(this.range.group);
@@ -118,6 +119,8 @@ export class Game {
     this.signals = new SignalView(this.net, this.district.collision); this.scene.add(this.signals.group);
     this.peds = new Peds(buildPedGraph(this.layout), this.district.collision, this.net, PRESETS.ultra.peds); this.pedView = new PedView(PRESETS.ultra.peds); this.scene.add(this.pedView.mesh);
     this.beam = this.makeBeam(); this.scene.add(this.beam);
+    progress(0.82, 'Equipe UOE e ocorrência'); await yieldFrame();
+    this.tac = new Tactical(this); this.tac.init();
     this.updateWorld(0.016, this.camera.position.x, this.camera.position.z, 0, -1);
     progress(0.85, 'Compilando shaders'); await yieldFrame();
     this.applyPreset(true); this.resize();
@@ -147,6 +150,12 @@ export class Game {
     if (!this.rangeStart) this.resetRange();
     this.lock();
   }
+  /** Abre uma tela de menu sobre o jogo (armário, relatório): pausa e libera o cursor. */
+  openScreen(fn: () => void): void { this.state = 'paused'; this.skipMenuInput = true; if (document.pointerLockElement) { this.lockWanted = false; document.exitPointerLock(); } fn(); }
+  resumeGame(): void { this.resume(); }
+  setWeapons(ids: string[]): void { this.weapons = ids.map((id) => new WeaponState(weaponById(id))); this.wi = 0; this.vm.setGun(this.tac ? this.tac.vmIndex(this.weapons[0].def) : 0); }
+  restartOccurrence(): void { this.resetRange(); this.tac.reset(); this.stage = 0; this.resume(); this.hud.toast(`OCORRÊNCIA REINICIADA<br><small>${this.tac.occ.name}</small>`, 2.5); }
+  respawnAtBase(): void { this.resetRange(); this.tac.vitals.revive(100); const p = this.player.pos; this.tac.squad.resetTrail(p.x, p.z); for (const b of this.tac.squad.bots) { b.vitals.revive(100); b.state = 'idle'; b.active = true; b.x = p.x + (b.slot - 1) * 1.2; b.z = p.z + 2.5; b.y = p.y; } }
   private resume(): void { this.state = 'playing'; this.menu.show('none'); this.hud.show(true); this.lock(); this.skipMenuInput = true; }
   private pause(): void { if (this.state !== 'playing') return; this.state = 'paused'; this.menu.show('pause'); this.skipMenuInput = true; if (document.pointerLockElement) { this.lockWanted = false; document.exitPointerLock(); } }
   private toMenu(): void { this.state = 'menu'; this.hud.show(false); this.menu.show('main'); }
@@ -222,11 +231,16 @@ export class Game {
     const inp = this.input, s = this.settings, pl = this.player;
     if (inp.pressed('pause')) { this.pause(); return; }
     this.simTime += dt;
+    this.tac.update(dt); this.tac.hud(dt);
+    if (this.state !== 'playing') return; // relatório/falha abriu uma tela
+    if (this.mode === 'car' && this.tac.occ.phase === 'report') { this.tac.submitReport(); return; }
     if (this.mode === 'car') { this.updateDrive(dt); this.updatePatrol(dt); return; }
     // obstáculos dinâmicos (viatura parada + carros próximos) para a cápsula do jogador
     this.district.collision.dynamic = this.dynamicNear(pl.pos.x, pl.pos.z, 25, true);
     const nearCar = Math.hypot(pl.pos.x - this.vehicle.x, pl.pos.z - this.vehicle.z) < 3.4;
-    if (nearCar && inp.pressed('interact')) { this.enterCar(); return; }
+    const tf = this.tac.updateFoot(dt); if (this.state !== 'playing') return;
+    const reporting = this.tac.occ.phase === 'report';
+    if (nearCar && !tf.consumed && !tf.prompt && inp.pressed('interact')) { this.enterCar(); if (reporting) this.tac.submitReport(); return; }
     // olhar
     const sens = s.sensitivity * (1 - this.aim * 0.35);
     const inv = s.invertY ? -1 : 1;
@@ -246,10 +260,10 @@ export class Game {
     // armas
     const w = this.weapon;
     if (w.update(this.now, dt)) this.events.emit('reload', { weapon: w.def.id });
-    if (inp.keyPressed('Digit1')) this.switchWeapon(0); else if (inp.keyPressed('Digit2')) this.switchWeapon(1);
-    else if (inp.pressed('switch') && !inp.keyPressed('Digit1') && !inp.keyPressed('Digit2')) this.switchWeapon((this.wi + 1) % this.weapons.length);
+    if (inp.keyPressed('Digit1')) this.switchWeapon(0); else if (inp.keyPressed('Digit2')) this.switchWeapon(1); else if (inp.keyPressed('Digit3')) this.switchWeapon(2);
+    else if (inp.pressed('switch') && !inp.keyPressed('Digit1') && !inp.keyPressed('Digit2') && !inp.keyPressed('Digit3')) this.switchWeapon((this.wi + 1) % this.weapons.length);
     if (inp.wheel) this.switchWeapon((this.wi + (inp.wheel > 0 ? 1 : this.weapons.length - 1)) % this.weapons.length);
-    if (inp.pressed('reload') && w.startReload(this.now)) this.sfx.reload(w.mag === 0);
+    if (inp.pressed('reload') && !(inp.lastDevice === 'pad' && tf.prompt) && w.startReload(this.now)) this.sfx.reload(w.mag === 0);
     if (!this.vm.switching && !pl.sprinting) {
       const r = w.trigger(this.now, inp.held('fire'));
       if (r === 'fired') this.fire();
@@ -262,7 +276,7 @@ export class Game {
     this.updateCamera(dt);
     this.range.update(dt, this.now); this.fx.update(dt);
     this.updateWorld(dt, pl.pos.x, pl.pos.z, -Math.sin(pl.yaw), -Math.cos(pl.yaw));
-    this.updatePatrol(dt, nearCar ? `<b>${this.input.lastDevice === 'pad' ? 'X' : 'E'}</b> — Entrar na viatura` : '');
+    this.updatePatrol(dt, tf.prompt || (nearCar ? `<b>${this.input.lastDevice === 'pad' ? 'X' : 'E'}</b> — ${reporting ? 'Entrar na viatura e enviar o relatório' : 'Entrar na viatura'}` : ''));
     const speedN = Math.min(1, pl.horizontalSpeed / 7);
     this.vm.update(dt, { aim: this.aim, reload: w.reloadProgress(this.now), bob: pl.bobPhase, move: pl.grounded ? speedN : 0, sprint: pl.sprinting ? 1 : 0, crouch: pl.crouching ? 1 : 0,
       lookX: (inp.mouseDX * 0.002 + lx * 0.05), lookY: (inp.mouseDY * 0.002 + ly * 0.05), land: pl.landKick, headBob: s.headBob });
@@ -277,8 +291,8 @@ export class Game {
     const spreadPx = (w.spread(this.aim, speedN) / THREE.MathUtils.degToRad(this.camera.fov)) * innerHeight;
     this.hud.update(dt, { objective, mag: w.mag, reserve: w.reserve, weapon: w.def.name, status, spreadPx, aim: this.aim, x: pl.pos.x, z: pl.pos.z, yaw: pl.yaw, perf: this.settings.showPerf ? this.perfText() : null, locked: !!document.pointerLockElement || this.input.lastDevice === 'pad', playing: true });
   }
-  private lastLand = 0;
-  private switchWeapon(i: number): void { if (i === this.wi || this.vm.switching) return; this.weapon.cancelReload(); this.wi = i; this.vm.switchTo(i); }
+  private lastLand = 0; lastActorHit = ''; viaturaHits = 0; tac!: Tactical;
+  private switchWeapon(i: number): void { if (i === this.wi || i >= this.weapons.length || this.vm.switching) return; this.weapon.cancelReload(); this.wi = i; this.vm.switchTo(this.tac.vmIndex(this.weapon.def)); }
 
   private _dir = new THREE.Vector3(); private _o = new THREE.Vector3(); private _p = new THREE.Vector3(); private _n = new THREE.Vector3(); private _muzzle = new THREE.Vector3();
   /** Dispara: dispersão em cone, raycast na colisão, impacto/alvo, recuo legível e efeitos. */
@@ -295,15 +309,25 @@ export class Game {
     // posição aproximada do cano em coordenadas de mundo
     this._muzzle.copy(this.camera.position).addScaledVector(this._dir, 0.6).addScaledVector(right, 0.14 * (1 - this.aim)).addScaledVector(up, -0.1 * (1 - this.aim) - 0.03);
     let hitTarget = false;
-    this.peds.alarm(pl.pos.x, pl.pos.z, 35);
-    const maxT = hit ? hit.t : w.def.range;
+    this.peds.alarm(pl.pos.x, pl.pos.z, 35); this.tac.onPlayerShotNoise();
+    let maxT = hit ? hit.t : w.def.range;
+    // CP03: a viatura bloqueia balas (antes atravessavam) e atores táticos podem ser atingidos
+    const vt = rayCircles(this._o, this._dir, maxT, this.vehicle.circles(), this.vehicle.y + 0.15); if (vt !== null) maxT = vt;
+    const ah = this.tac.rayActors(this._o, this._dir, maxT); if (ah) maxT = ah.t;
     const ph = this.peds.raycast(this._o, this._dir, maxT);
     const th = this.rayTraffic(this._o, this._dir, ph ? ph.t : maxT);
+    if (w.def.stun && !ph && !th) this.fx.tracer(this._muzzle, this._p.copy(this._o).addScaledVector(this._dir, maxT));
     if (ph && !th) {
       this.peds.knockDown(ph.ped, 'hit-shot', pl.pos.x, pl.pos.z); this._p.copy(this._o).addScaledVector(this._dir, ph.t);
       if (w.def.auto) this.fx.tracer(this._muzzle, this._p);
     } else if (th) {
       this._p.copy(this._o).addScaledVector(this._dir, th.t); this._n.copy(this._dir).negate(); this.fx.impact(this._p, this._n, true); this.sfx.thud(); this.traffic.bump(th.agent);
+      if (w.def.auto) this.fx.tracer(this._muzzle, this._p);
+    } else if (ah) {
+      this._p.copy(this._o).addScaledVector(this._dir, ah.t); this.lastActorHit = this.tac.onPlayerHit(ah, w.def);
+      if (w.def.auto) this.fx.tracer(this._muzzle, this._p);
+    } else if (vt !== null) {
+      this._p.copy(this._o).addScaledVector(this._dir, vt); this._n.copy(this._dir).negate(); this.fx.impact(this._p, this._n, true); this.sfx.thud(); this.viaturaHits++;
       if (w.def.auto) this.fx.tracer(this._muzzle, this._p);
     } else if (hit) {
       this._p.copy(this._o).addScaledVector(this._dir, hit.t); this._n.set(hit.nx, hit.ny, hit.nz);
@@ -313,7 +337,7 @@ export class Game {
       if (w.def.auto) this.fx.tracer(this._muzzle, this._p);
     }
     this.events.emit('shot', { weapon: w.def.id, hit: hitTarget });
-    this.sfx.shot(w.def.id); this.vm.fire(w.def.category === 'pistola' ? 1 : 0.7); this.fx.muzzle(this._muzzle);
+    this.sfx.shot(w.def.id); this.vm.fire(w.def.category === 'pistola' || w.def.category === 'menos-letal' ? 1 : 0.7); this.fx.muzzle(this._muzzle);
     pl.pitch = Math.min(1.5, pl.pitch + kick.pitch); pl.yaw -= kick.yaw; this.recoil.pitch += kick.pitch;
   }
 
@@ -386,6 +410,7 @@ export class Game {
       const ad = this.preset.actorDistance;
       this.visibleActors.cars = this.trafficView.update(this.traffic.agents, cam, this.frustum, ad);
       this.visibleActors.peds = this.pedView.update(this.peds.peds, cam, this.frustum, ad * 0.75);
+      this.visibleActors.tac = this.tac.render(cam, this.frustum, ad);
       this.signals.update(this.simTime);
       this.viatura.update(this.vehicle, this.siren, this.simTime, this.mode === 'car' && this.camMode === 'cockpit' && this.state !== 'menu', this.mode === 'car' && this.drive.brake > 0.1 && this.vehicle.forwardSpeed > 0.3);
     }
@@ -413,6 +438,7 @@ export class Game {
     const obstacles: { x: number; z: number; r: number }[] = [];
     for (const pd of this.peds.peds) if (pd.active && pd.state !== 'down' && Math.abs(pd.x - vx) < 90 && Math.abs(pd.z - vz) < 90) obstacles.push({ x: pd.x, z: pd.z, r: 0.35 });
     if (!inCar && this.state === 'playing') obstacles.push({ x: this.player.pos.x, z: this.player.pos.z, r: 0.4 });
+    if (this.tac) this.tac.obstacles(obstacles);
     for (const c of v.circles()) obstacles.push({ x: c.x, z: c.z, r: c.r });
     const siren = inCar && this.siren ? { x: v.x, z: v.z, fx: v.fwdX, fz: v.fwdZ } : null;
     this.traffic.update(dt, { time: this.simTime, obstacles, siren, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear, recycle: p.actorDistance * 1.1 });
@@ -454,7 +480,8 @@ export class Game {
   enterCar(): void {
     this.mode = 'car'; this.camMode = this.camMode || 'cockpit'; this.aim = 0; this.aimToggled = false; this.weapon.cancelReload(); this.chaseInit = false; this.freeLook = { yaw: 0, pitch: 0 };
     this.district.collision.dynamic = []; this.sfx.door(); this.sfx.engineStart(); if (this.siren) this.sfx.siren(true);
-    if (this.stage === 0) { this.stage = 1; this.sfx.ding(); this.hud.toast('VIATURA UOE-01<br><small>Siga o GPS até os pontos de patrulha</small>', 3); this.routeT = 0; this.routeFrom.x = 1e9; }
+    if (this.stage === 0) { this.stage = 1; this.sfx.ding(); this.hud.toast(this.tac.active ? 'VIATURA UOE-01<br><small>Equipe embarcada · siga o GPS até a ocorrência</small>' : 'VIATURA UOE-01<br><small>Siga o GPS até os pontos de patrulha</small>', 3); }
+    this.routeT = 0; this.routeFrom.x = 1e9;
     this.events.emit('enterCar', {});
   }
   /** Sai pela porta do motorista (esquerda); se bloqueada, tenta direita/trás/frente. */
@@ -545,9 +572,11 @@ export class Game {
   private updatePatrol(dt: number, prompt = ''): void {
     const L = this.layout; const pl = this.player; const px = pl.pos.x, pz = pl.pos.z;
     let target: { name: string; x: number; z: number } | null = null;
+    const tt = this.tac.gpsTarget(); const occOn = !!tt;
     if (this.stage === 0) target = { name: 'Viatura UOE-01', x: this.vehicle.x, z: this.vehicle.z };
+    else if (tt) target = tt;
     else if (this.stage <= L.pois.length) target = L.pois[this.stage - 1];
-    if (target && this.stage > 0 && Math.hypot(px - target.x, pz - target.z) < 8) {
+    if (target && !occOn && this.stage > 0 && Math.hypot(px - target.x, pz - target.z) < 8) {
       this.sfx.ding(); this.hud.toast(`PONTO VERIFICADO<br><small>${target.name} · ${this.stage}/${L.pois.length}</small>`, 2.6); this.events.emit('poi', { stage: this.stage });
       this.stage++; this.routeFrom.x = 1e9; target = this.stage <= L.pois.length ? L.pois[this.stage - 1] : null;
       if (!target) this.hud.toast('PATRULHA CONCLUÍDA<br><small>Bairro livre para exploração</small>', 4);
@@ -573,13 +602,16 @@ export class Game {
   }
   objectiveText(): string {
     const n = this.layout.pois.length;
+    const o = this.tac.occ;
+    if (this.tac.active || o.phase === 'failed') return o.objective().title;
     if (this.stage === 0) return 'Entre na viatura UOE-01 no pátio do batalhão';
     if (this.stage <= n) return `Patrulha: siga o GPS até ${this.layout.pois[this.stage - 1].name} (${this.stage}/${n})`;
     return 'Patrulha concluída. Explore a Vila Esperança (Esc: pausa)';
   }
   private subText(): string {
-    const total = this.range.targets.length;
-    return `Estande ${this.hitIds.size}/${total}${this.conduct ? ` · Conduta: ${this.conduct} registro${this.conduct > 1 ? 's' : ''}` : ''}`;
+    const total = this.range.targets.length; const o = this.tac.occ;
+    const occ = this.tac.active || o.phase === 'failed' ? (o.phase === 'dispatch' && this.stage === 0 ? 'Armário (E) perto do spawn · depois entre na viatura UOE-01' : o.objective().sub) + ' · ' : '';
+    return `${occ}Estande ${this.hitIds.size}/${total}${this.conduct ? ` · Conduta: ${this.conduct} registro${this.conduct > 1 ? 's' : ''}` : ''}`;
   }
   private makeBeam(): THREE.Group {
     const g = new THREE.Group();
@@ -601,7 +633,7 @@ export class Game {
       `draw calls ${this.frameInfo.calls}  ·  tris ${(this.frameInfo.triangles / 1000).toFixed(0)}k\n` +
       `perfil ${this.preset.label}  ·  escala ${(this.dynScale * 100).toFixed(0)}%  ·  ${this.renderer.domElement.width}×${this.renderer.domElement.height}\n` +
       `geo ${this.renderer.info.memory.geometries}  tex ${this.renderer.info.memory.textures}  prog ${this.renderer.info.programs?.length ?? 0}\n` +
-      `carros ${this.visibleActors.cars}/${this.traffic.active.length}  ·  pedestres ${this.visibleActors.peds}/${this.peds.active.length}\n` +
+      `carros ${this.visibleActors.cars}/${this.traffic.active.length}  ·  pedestres ${this.visibleActors.peds}/${this.peds.active.length}  ·  equipe/ocorrência ${this.visibleActors.tac}\n` +
       `pos ${p.x.toFixed(1)} ${p.y.toFixed(2)} ${p.z.toFixed(1)}`;
   }
 }

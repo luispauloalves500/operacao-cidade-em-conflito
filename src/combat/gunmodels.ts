@@ -87,8 +87,9 @@ export function buildPistol(M: Mats) {
   return { root: g, slide, mag, muzzle };
 }
 
-export function buildCarbine(M: Mats) {
-  const P = new Parts(), MG = new Parts();
+/** CR-5 (carabina) ou, com compact=true, SM-7 (submetralhadora: guarda-mão/cano curtos, carregador reto, polímero escuro). */
+export function buildCarbine(M: Mats, compact = false) {
+  const P = new Parts(), MG = new Parts(); const furn = compact ? M.poly : M.tan; const lz = compact ? 0.075 : 0;
   // receptor superior/inferior (perfil), trilho com ranhuras, guarda-mato
   P.add(profile([[-0.13, 0.032], [0.13, 0.032], [0.135, 0.026], [0.135, 0.0], [0.12, -0.004], [-0.02, -0.004], [-0.025, -0.012], [-0.115, -0.012], [-0.13, 0.0]], 0.044, 0.003), M.metal);
   P.add(profile([[-0.12, -0.004], [0.12, -0.004], [0.12, -0.03], [0.095, -0.04], [0.035, -0.04], [0.025, -0.034], [0.02, -0.058], [-0.05, -0.06], [-0.055, -0.034], [-0.12, -0.03]], 0.04, 0.0025,
@@ -103,15 +104,16 @@ export function buildCarbine(M: Mats) {
   // coronha regulável
   const ST = new Parts();
   ST.add(profile([[-0.165, 0.026], [-0.31, 0.022], [-0.325, 0.014], [-0.328, -0.056], [-0.312, -0.062], [-0.29, -0.05], [-0.21, -0.012], [-0.165, -0.006]], 0.034, 0.004,
-    [[[-0.215, 0.012], [-0.288, 0.01], [-0.298, -0.03], [-0.272, -0.034]]]), M.tan);
+    [[[-0.215, 0.012], [-0.288, 0.01], [-0.298, -0.03], [-0.272, -0.034]]]), furn);
   ST.add(rbox(0.038, 0.088, 0.014, 0.004), M.dark, V(0, -0.018, 0.33)); // soleira
   ST.add(new THREE.CylinderGeometry(0.014, 0.014, 0.16, 10), M.metal, V(0, 0.012, 0.2), new THREE.Euler(Math.PI / 2, 0, 0));
   // guarda-mão octogonal com ranhuras + cano + quebra-chamas
-  P.add(new THREE.CylinderGeometry(0.03, 0.03, 0.27, 8, 1), M.tan, V(0, 0.006, -0.265), new THREE.Euler(Math.PI / 2, 0, Math.PI / 8));
-  for (let i = 0; i < 5; i++) for (const sx of [-1, 1]) P.add(new THREE.BoxGeometry(0.004, 0.012, 0.028), M.dark, V(sx * 0.0285, 0.006, -0.17 - i * 0.045));
-  P.add(new THREE.CylinderGeometry(0.0095, 0.0095, 0.12, 10), M.metal, V(0, 0.006, -0.46), new THREE.Euler(Math.PI / 2, 0, 0));
-  P.add(new THREE.CylinderGeometry(0.0125, 0.0125, 0.045, 8), M.dark, V(0, 0.006, -0.53), new THREE.Euler(Math.PI / 2, 0, Math.PI / 8));
-  P.add(new THREE.CylinderGeometry(0.006, 0.0045, 0.022, 8), M.dark, V(0, 0.034, -0.395), new THREE.Euler(0, 0, 0)); // massa de mira rebatível
+  const hgL = compact ? 0.15 : 0.27, hgZ = compact ? -0.205 : -0.265, brZ = compact ? -0.33 : -0.46, mzZ = compact ? -0.375 : -0.53;
+  P.add(new THREE.CylinderGeometry(0.03, 0.03, hgL, 8, 1), furn, V(0, 0.006, hgZ), new THREE.Euler(Math.PI / 2, 0, Math.PI / 8));
+  for (let i = 0; i < (compact ? 3 : 5); i++) for (const sx of [-1, 1]) P.add(new THREE.BoxGeometry(0.004, 0.012, 0.028), M.dark, V(sx * 0.0285, 0.006, -0.17 - i * 0.045));
+  P.add(new THREE.CylinderGeometry(0.0095, 0.0095, compact ? 0.1 : 0.12, 10), M.metal, V(0, 0.006, brZ), new THREE.Euler(Math.PI / 2, 0, 0));
+  P.add(new THREE.CylinderGeometry(compact ? 0.016 : 0.0125, compact ? 0.016 : 0.0125, compact ? 0.07 : 0.045, 8), M.dark, V(0, 0.006, mzZ), new THREE.Euler(Math.PI / 2, 0, Math.PI / 8));
+  if (!compact) P.add(new THREE.CylinderGeometry(0.006, 0.0045, 0.022, 8), M.dark, V(0, 0.034, -0.395), new THREE.Euler(0, 0, 0)); // massa de mira rebatível
   // mira holográfica: base, capô com janela, vidro e ponto (ponto em y=0.068 → alinhado ao ADS)
   P.add(rbox(0.04, 0.012, 0.07, 0.003), M.poly, V(0, 0.045, -0.03));
   { // capô da mira: seção frontal (x,y) com janela, extrudada ao longo de Z (tubo vazado)
@@ -123,17 +125,23 @@ export function buildCarbine(M: Mats) {
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.036, 0.034), M.glass); glass.position.set(0, 0.07, -0.045);
   const dot = new THREE.Mesh(new THREE.CircleGeometry(0.0012, 8), M.dot); dot.position.set(0, 0.068, -0.044);
   // carregador curvo (anima)
-  MG.add(profile([[0.04, -0.01], [0.093, -0.01], [0.1, -0.07], [0.118, -0.13], [0.13, -0.16], [0.088, -0.172], [0.076, -0.14], [0.06, -0.08], [0.046, -0.04]], 0.028, 0.002), M.metal);
-  MG.add(new THREE.BoxGeometry(0.032, 0.008, 0.046), M.dark, V(0, -0.168, -0.108), new THREE.Euler(-0.3, 0, 0));
+  if (compact) { // carregador reto e estreito
+    MG.add(profile([[0.045, -0.01], [0.085, -0.01], [0.088, -0.17], [0.05, -0.17]], 0.022, 0.002), M.metal);
+    MG.add(new THREE.BoxGeometry(0.026, 0.01, 0.044), M.dark, V(0, -0.172, -0.067));
+  } else {
+    MG.add(profile([[0.04, -0.01], [0.093, -0.01], [0.1, -0.07], [0.118, -0.13], [0.13, -0.16], [0.088, -0.172], [0.076, -0.14], [0.06, -0.08], [0.046, -0.04]], 0.028, 0.002), M.metal);
+    MG.add(new THREE.BoxGeometry(0.032, 0.008, 0.046), M.dark, V(0, -0.168, -0.108), new THREE.Euler(-0.3, 0, 0));
+  }
   // mãos: direita na empunhadura, esquerda sob o guarda-mão
   hand(P, M.arms, { palm: V(0.01, -0.085, 0.1), palmRot: new THREE.Euler(-0.3, 0, 0), size: [0.024, 0.07, 0.05],
     fingers: [[V(0.004, -0.048, 0.06), V(-0.018, -0.05, 0.064)], [V(0.006, -0.066, 0.064), V(-0.018, -0.068, 0.068)], [V(0.006, -0.082, 0.068), V(-0.018, -0.084, 0.072)], [V(0.006, -0.098, 0.074), V(-0.016, -0.1, 0.078)]],
     thumb: [V(-0.018, -0.05, 0.09), V(-0.024, -0.03, 0.055)], wrist: V(0.014, -0.125, 0.13), elbow: V(0.11, -0.25, 0.36) });
   limb(P, V(0.021, -0.04, 0.035), V(0.022, -0.036, -0.002), 0.0082, 0.0082, M.arms.glove, 6, true); // indicador estendido (disciplina de gatilho)
-  hand(P, M.arms, { palm: V(-0.022, -0.026, -0.28), palmRot: new THREE.Euler(0, 0, 0.5), size: [0.022, 0.05, 0.075],
-    fingers: [[V(-0.014, -0.034, -0.305), V(0.022, -0.026, -0.3)], [V(-0.014, -0.036, -0.285), V(0.024, -0.028, -0.282)], [V(-0.014, -0.036, -0.265), V(0.024, -0.028, -0.264)], [V(-0.012, -0.034, -0.247), V(0.022, -0.026, -0.248)]],
-    thumb: [V(-0.03, 0.0, -0.26), V(-0.026, 0.014, -0.31)], wrist: V(-0.045, -0.04, -0.23), elbow: V(-0.16, -0.2, -0.02) });
+  const W = (x: number, y: number, z: number) => V(x, y, z + lz);
+  hand(P, M.arms, { palm: W(-0.022, -0.026, -0.28), palmRot: new THREE.Euler(0, 0, 0.5), size: [0.022, 0.05, 0.075],
+    fingers: [[W(-0.014, -0.034, -0.305), W(0.022, -0.026, -0.3)], [W(-0.014, -0.036, -0.285), W(0.024, -0.028, -0.282)], [W(-0.014, -0.036, -0.265), W(0.024, -0.028, -0.264)], [W(-0.012, -0.034, -0.247), W(0.022, -0.026, -0.248)]],
+    thumb: [W(-0.03, 0.0, -0.26), W(-0.026, 0.014, -0.31)], wrist: W(-0.045, -0.04, -0.23), elbow: W(-0.16, -0.2, -0.02) });
   const g = P.build(); const mag = MG.build(); const stock = ST.build(); g.add(mag, stock, glass, dot);
-  const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.006, -0.555); g.add(muzzle);
+  const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.006, compact ? -0.415 : -0.555); g.add(muzzle);
   return { root: g, mag, muzzle, stock };
 }

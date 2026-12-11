@@ -11,6 +11,8 @@ export const TUNING = {
 export class PlayerController {
   pos: Vec3; vel: Vec3 = { x: 0, y: 0, z: 0 };
   yaw: number; pitch = 0; grounded = true; crouching = false; sprinting = false;
+  /** Peso do equipamento (CP03). */
+  speedMul = 1;
   eye = TUNING.eyeStand; height = TUNING.standH; stamina = TUNING.staminaMax;
   bobPhase = 0; landKick = 0; private airTime = 0;
   constructor(private world: CollisionWorld, x: number, z: number, yaw = 0) { this.pos = { x, y: 0, z }; this.yaw = yaw; }
@@ -33,6 +35,7 @@ export class PlayerController {
     this.stamina = this.sprinting ? Math.max(0, this.stamina - dt) : Math.min(T.staminaMax, this.stamina + T.staminaRegen * dt);
     let speed = this.crouching ? T.crouch : this.sprinting ? T.sprint : T.walk;
     if (m.aim) speed *= T.aimMul;
+    speed *= this.speedMul;
     // direção desejada no mundo (yaw 0 olha para -Z)
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
     const fx = -s, fz = -c, rx = c, rz = -s;

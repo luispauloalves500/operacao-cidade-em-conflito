@@ -3,12 +3,12 @@ import { MenuNav, type NavItem, type NavInput } from './menuNav';
 import { PRESETS, PRESET_ORDER, type Settings } from '../core/settings';
 
 export interface MenuCallbacks {
-  play(): void; benchmark(): void; resume(): void; quit(): void; restart(): void; settingsChanged(s: Settings): void; uiSound(): void;
+  play(): void; benchmark(): void; resume(): void; quit(): void; restart(): void; restartOcc(): void; settingsChanged(s: Settings): void; uiSound(): void;
 }
-type ScreenId = 'main' | 'options' | 'controls' | 'credits' | 'pause' | 'bench' | 'none';
-interface Row { id: string; label: string; value?: () => string; confirm?: () => void; left?: () => void; right?: () => void; disabled?: () => boolean; }
+type ScreenId = 'main' | 'options' | 'controls' | 'credits' | 'pause' | 'bench' | 'armory' | 'report' | 'none';
+export interface Row { id: string; label: string; value?: () => string; confirm?: () => void; left?: () => void; right?: () => void; disabled?: () => boolean; }
 
-export const VERSION = 'CP02 · v0.2.0';
+export const VERSION = 'CP03 · v0.3.0';
 export class Menu {
   readonly nav = new MenuNav();
   screen: ScreenId = 'none'; private prev: ScreenId = 'main';
@@ -25,7 +25,7 @@ export class Menu {
   private cyclePreset(d: number): void { const i = PRESET_ORDER.indexOf(this.s.preset); this.s.preset = PRESET_ORDER[(i + d + PRESET_ORDER.length) % PRESET_ORDER.length]; this.change(); }
   show(id: ScreenId): void {
     if (id !== 'options' && id !== 'controls') this.prev = id === 'none' ? this.prev : id;
-    this.screen = id; this.root.classList.toggle('hidden', id === 'none'); this.root.classList.toggle('center', id === 'pause' || id === 'bench');
+    this.screen = id; this.root.classList.toggle('hidden', id === 'none'); this.root.classList.toggle('center', id === 'pause' || id === 'bench' || id === 'armory' || id === 'report');
     if (id === 'none') return;
     const back = () => this.show(this.prev);
     let title = '', body = '', rows: Row[] = [], onBack: (() => void) | null = null;
@@ -59,19 +59,22 @@ export class Menu {
         <b>WASD / analógico esq.</b><span>Mover</span><b>Mouse / analógico dir.</b><span>Olhar</span>
         <b>Shift / L3</b><span>Correr</span><b>C ou Ctrl / B</b><span>Agachar</span><b>Espaço / A</b><span>Saltar obstáculo</span>
         <b>Botão esq. / RT</b><span>Atirar</span><b>Botão dir. / LT</b><span>Mirar</span><b>R / X</b><span>Recarregar</span>
-        <b>Q, 1, 2 / Y</b><span>Trocar arma</span><b>E / X</b><span>Entrar/sair da viatura</span><b>Esc / Start</b><span>Pausa</span><b>F3 / Select</b><span>Painel de desempenho</span>
+        <b>Q, 1, 2, 3 / Y</b><span>Trocar arma (3 = menos letal)</span><b>E / X</b><span>Interagir · segurar: algemar/atender</span><b>Esc / Start</b><span>Pausa</span><b>F3 / Select</b><span>Painel de desempenho</span>
+        <b class="sec">EQUIPE E OCORRÊNCIA</b><b>F / D-pad ↑</b><span>Ordem verbal (“Polícia! Mãos na cabeça!”)</span><b>Z / D-pad ←</b><span>Equipe: seguir</span><b>X / D-pad →</b><span>Equipe: aguardar</span>
+        <b>B / D-pad ↓</b><span>Empilhar no ponto mirado (2× = entrar)</span><b>G / RB</b><span>Granada de luz</span><b>H / R3</b><span>Kit médico</span>
         <b class="sec">VIATURA</b><b>W, S / RT, LT</b><span>Acelerar, frear/ré</span><b>A, D / analógico esq.</b><span>Esterçar</span><b>Espaço / A</b><span>Freio de mão</span>
         <b>F / Y</b><span>Sirene e giroflex</span><b>H / L3</b><span>Buzina</span><b>V ou C / B</b><span>Câmera cabine/externa</span><b>R / D-pad ↓</b><span>Recuperar viatura</span><b>Mouse / analógico dir.</b><span>Olhar ao redor</span></div>`;
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'credits') {
       title = '<h2>Créditos</h2>'; onBack = back;
-      body = `<p class="text">Operação: Cidade em Conflito — checkpoint CP02 (Bairro piloto).<br>Projeto e direção: Luis Paulo Alves.<br>
+      body = `<p class="text">Operação: Cidade em Conflito — checkpoint CP03 (Combate e equipe).<br>Projeto e direção: Luis Paulo Alves.<br>
         Santa Guanabara, a UOE, personagens, marcas, letreiros e armas são fictícios. Gráficos e sons gerados proceduralmente em código, sem recursos de terceiros.<br>Feito com Three.js (licença MIT).</p>`;
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'pause') {
       title = '<h2>Pausado</h2>'; onBack = () => this.cb.resume();
       rows = [
         { id: 'resume', label: 'Continuar', confirm: () => this.cb.resume() },
+        { id: 'restartOcc', label: 'Repetir ocorrência', confirm: () => this.cb.restartOcc() },
         { id: 'restart', label: 'Reiniciar estande', confirm: () => this.cb.restart() },
         { id: 'options', label: 'Opções', confirm: () => this.show('options') },
         { id: 'controls', label: 'Controles', confirm: () => this.show('controls') },
@@ -82,6 +85,13 @@ export class Menu {
       body = `<pre class="text" id="benchOut">${this.benchResult}</pre>`;
       rows = [{ id: 'back', label: 'Voltar', confirm: () => this.show('main') }];
     }
+    this.render(title, body, rows, onBack);
+  }
+  /** Tela montada por fora (armário do batalhão, relatório da ocorrência). */
+  showCustom(id: 'armory' | 'report', title: string, body: string, rows: Row[], onBack: (() => void) | null): void {
+    this.screen = id; this.root.classList.remove('hidden'); this.root.classList.add('center'); this.render(title, body, rows, onBack);
+  }
+  private render(title: string, body: string, rows: Row[], onBack: (() => void) | null): void {
     this.root.innerHTML = `<div class="panel">${title}<div class="menu"></div>${body}</div><div class="version">${VERSION}</div>`;
     const list = this.root.querySelector('.menu')!; this.rows = rows; this.els = [];
     rows.forEach((r, i) => {

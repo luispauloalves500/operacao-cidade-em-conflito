@@ -49,6 +49,8 @@ export class Effects {
       this.pCol[i * 3] = c[0]; this.pCol[i * 3 + 1] = c[1]; this.pCol[i * 3 + 2] = c[2];
     }
   }
+  /** Clarão forte (granada de luz) reaproveitando a mesma luz pontual (sem recompilar shaders). */
+  burst(p: THREE.Vector3, intensity = 60, secs = 0.18): void { this.light.position.copy(p); this.light.intensity = intensity; this.lightT = secs; }
   muzzle(p: THREE.Vector3): void { this.light.position.copy(p); this.light.intensity = 6; this.lightT = 0.05; }
   tracer(a: THREE.Vector3, b: THREE.Vector3): void {
     const t = this.tracers.find((x) => x.t <= 0) || this.tracers[0];

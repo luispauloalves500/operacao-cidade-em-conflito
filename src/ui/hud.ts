@@ -14,11 +14,12 @@ export class Hud {
   constructor() {
     const r = document.createElement('div'); r.id = 'hud'; r.className = 'hidden';
     r.innerHTML = `<div id="scope"></div><div id="cross"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="d"></i></div><div id="hit"></div>
-      <div id="obj"><div class="h">OBJETIVO · CP02</div><div class="b"></div><div class="s"></div></div>
+      <div id="obj"><div class="h">OBJETIVO · CP03</div><div class="b"></div><div class="s"></div></div>
       <div id="gps" class="hidden"><div class="arr">▲</div><div class="n"></div><div class="d"></div></div>
       <div id="drive" class="hidden"><div><span class="kmh">0</span> <span class="u">KM/H</span></div><div class="row"><span class="g">N</span> · <span class="sir">SIRENE OFF</span></div><div class="dmg"><i></i></div></div>
       <div id="prompt" class="hidden"></div>
-      <div id="vitals">VIDA<div class="vbar"><i style="width:100%;background:#d8d2c0"></i></div>PROTEÇÃO<div class="vbar"><i style="width:100%;background:#4a8fb0"></i></div></div>
+      <div id="vitals">VIDA <span class="hpn"></span><div class="vbar"><i class="hp" style="width:100%;background:#d8d2c0"></i></div>PROTEÇÃO <span class="arn"></span><div class="vbar"><i class="ar" style="width:100%;background:#4a8fb0"></i></div><div class="util"></div></div>
+      <div id="squad"></div><div id="tags"></div><div id="white"></div><div id="hurt"></div>
       <canvas id="mini" width="180" height="180"></canvas>
       <div id="ammo"><div class="st"></div><div><span class="n">0</span> <span class="r">/ 0</span></div><div class="w"></div></div>
       <div id="perf" class="hidden"></div><div id="toast"></div><div id="clickToPlay" class="hidden">CLIQUE PARA CONTROLAR A CÂMERA</div>`;
@@ -44,6 +45,25 @@ export class Hud {
     c.fillStyle = '#5d7d49'; for (const t of L.trees) { c.beginPath(); c.arc(X(t.x), X(t.z), 2.5, 0, 7); c.fill(); }
     c.fillStyle = '#e0a23a'; for (const t of L.targets) c.fillRect(X(t.x) - 1.5, X(t.z) - 1.5, 3, 3);
     const bat = L.buildings.find((b) => b.special === 'batalhao'); if (bat) { c.fillStyle = '#2f6f80'; c.fillRect(X(bat.x0), X(bat.z0), (bat.x1 - bat.x0) * k, (bat.z1 - bat.z0) * k); }
+  }
+  private tagEls: HTMLElement[] = [];
+  /** CP03: vida/proteção, utilitários, painel da equipe, etiquetas no mundo, clarão e dano. */
+  tactical(s: { hp: number; armor: number; util: string; squad: string; tags: { x: number; y: number; text: string; cls: string }[]; white: number; hurt: number }): void {
+    const r = this.root;
+    ($<HTMLElement>(r, '#vitals .hp')).style.width = `${Math.max(0, s.hp)}%`; ($<HTMLElement>(r, '#vitals .ar')).style.width = `${Math.max(0, s.armor)}%`;
+    this.set($<HTMLElement>(r, '#vitals .hpn'), String(Math.ceil(s.hp))); this.set($<HTMLElement>(r, '#vitals .arn'), String(Math.ceil(s.armor)));
+    ($<HTMLElement>(r, '#vitals .hp')).style.background = s.hp < 30 ? '#ff6a4a' : '#d8d2c0';
+    const u = $<HTMLElement>(r, '#vitals .util'); if (this.cache.get(u) !== s.util) { this.cache.set(u, s.util); u.innerHTML = s.util; }
+    const sq = $<HTMLElement>(r, '#squad'); if (this.cache.get(sq) !== s.squad) { this.cache.set(sq, s.squad); sq.innerHTML = s.squad; }
+    const box = $<HTMLElement>(r, '#tags');
+    while (this.tagEls.length < s.tags.length) { const e = document.createElement('div'); e.className = 'tag'; box.appendChild(e); this.tagEls.push(e); }
+    this.tagEls.forEach((e, i) => {
+      const t = s.tags[i]; if (!t) { e.style.display = 'none'; return; }
+      e.style.display = ''; e.style.transform = `translate(${t.x.toFixed(0)}px, ${t.y.toFixed(0)}px) translate(-50%, -100%)`;
+      if (e.textContent !== t.text) e.textContent = t.text; if (e.dataset.c !== t.cls) { e.dataset.c = t.cls; e.className = 'tag ' + t.cls; }
+    });
+    ($<HTMLElement>(r, '#white')).style.opacity = String(Math.min(1, s.white).toFixed(2));
+    ($<HTMLElement>(r, '#hurt')).style.opacity = String(Math.min(0.85, s.hurt).toFixed(2));
   }
   /** Extras do CP02: linha secundária do objetivo, GPS, painel da viatura, prompt de interação, rota e marcadores do minimapa. */
   extra(s: { sub: string; gps: { name: string; dist: number; rel: number } | null; drive: { kmh: number; gear: string; siren: boolean; damage: number } | null; prompt: string; route: [number, number][] | null; markers: { x: number; z: number; color: string; r: number }[] }): void {

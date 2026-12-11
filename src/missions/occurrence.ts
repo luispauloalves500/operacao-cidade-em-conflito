@@ -29,7 +29,7 @@ export class Occurrence {
     this.phase = 'dispatch'; this.time = 0; this.failReason = ''; this.reported = false; this.log = []; this.evidence = [];
     this.conduct = { friendlyFire: 0, unjustified: 0, civiliansHurt: 0, botsDown: 0, playerShots: 0, yells: 0 };
     const r = new Rng(9001); const look = () => ({ skin: r.pick(SKIN), shirt: r.pick(CLOTH), pants: r.pick(CLOTH), hair: 0x1a1410, height: r.range(0.96, 1.05) });
-    const defs: [number, number, number, boolean, string][] = [[1.7, 3.2, 0.75, true, 'Suspeito 1'], [3.4, -2.6, 0.35, true, 'Suspeito 2'], [1.3, -4.6, 0.1, false, 'Suspeito 3']];
+    const defs: [number, number, number, boolean, string][] = [[1.6, 3.0, 0.75, true, 'Suspeito 1'], [2.1, -2.2, 0.35, true, 'Suspeito 2'], [1.2, -4.8, 0.1, false, 'Suspeito 3']];
     const face = Math.atan2(this.site.nx, this.site.nz); // de costas para a rua (olhando a loja)
     this.suspects = defs.map(([o, t, ag, armed, name], i) => {
       const p = this.at(o, t); const a = makeActor(200 + i, 'suspect', name, p.x, p.z, look(), 100, 0); a.y = this.ground; a.yaw = face; a.armed = armed;
@@ -40,6 +40,8 @@ export class Occurrence {
       return Object.assign(a, { attended: false, claimed: -1 });
     });
   }
+  /** Caixotes/carrinho de entrega na calçada: cobertura para os dois lados. */
+  props(): { x: number; z: number; w: number; d: number; h: number }[] { return [{ ...this.at(1.85, 1.3), w: 0.9, d: 0.9, h: 1.05 }, { ...this.at(1.9, -3.7), w: 0.8, d: 1.5, h: 1.15 }]; }
   addEvidence(x: number, y: number, z: number, label = 'Arma do suspeito'): Evidence { const e = { id: this.evidence.length, x, y, z, secured: false, label }; this.evidence.push(e); return e; }
   note(t: string): void { this.log.push(t); if (this.log.length > 30) this.log.shift(); }
   get suspectsResolved(): number { return this.suspects.filter(isResolved).length; }
