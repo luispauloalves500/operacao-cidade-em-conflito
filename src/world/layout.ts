@@ -86,7 +86,8 @@ export function generateLayout(seed = 1408): Layout {
       if (Math.abs(car.x) < B - 10 && Math.abs(car.z) < B - 10) L.cars.push({ ...car, color: rng.pick(CAR_COLORS) });
     }
     // barreiras nas pontas das ruas (limite do mapa de teste)
-    for (const end of [-B + 1.5, B - 1.5]) L.barriers.push(along ? { x: (road.x0 + road.x1) / 2, z: end, rot: 0 } : { x: end, z: (road.z0 + road.z1) / 2, rot: Math.PI / 2 });
+    // CP05: a ponta norte da 3ª avenida continua como estrada de acesso ao Morro do Cruzeiro (sem barreira)
+    for (const end of [-B + 1.5, B - 1.5]) if (!(road === L.roads[2] && end < 0)) L.barriers.push(along ? { x: (road.x0 + road.x1) / 2, z: end, rot: 0 } : { x: end, z: (road.z0 + road.z1) / 2, rot: Math.PI / 2 });
   }
   // lixeiras
   for (const b of L.blocks) if (b.kind === 'casas') for (let k = 0; k < 3; k++) {

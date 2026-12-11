@@ -8,10 +8,10 @@ import { type Suspect, makeSuspect, isResolved } from '../ai/suspects';
 import type { Victim } from '../ai/squad';
 
 export type Phase = 'dispatch' | 'onsite' | 'report' | 'done' | 'failed';
-export type EncKind = 'abordagem' | 'perseguicao' | 'resistencia' | 'assalto';
+export type EncKind = 'abordagem' | 'perseguicao' | 'resistencia' | 'assalto' | 'morro';
 /** Rotação do rádio: patrulha → perseguição → prisão → assalto → (repete). */
 export const ENC_ORDER: EncKind[] = ['abordagem', 'perseguicao', 'resistencia', 'assalto'];
-export const ENC_LABEL: Record<EncKind, string> = { abordagem: 'Abordagem', perseguicao: 'Perseguição', resistencia: 'Prisão com resistência', assalto: 'Assalto em andamento' };
+export const ENC_LABEL: Record<EncKind, string> = { abordagem: 'Abordagem', perseguicao: 'Perseguição', resistencia: 'Prisão com resistência', assalto: 'Assalto em andamento', morro: 'Operação especial' };
 export interface Evidence { id: number; x: number; y: number; z: number; secured: boolean; label: string; }
 export interface Conduct { friendlyFire: number; unjustified: number; civiliansHurt: number; botsDown: number; playerShots: number; yells: number; }
 export interface Score { objectives: number; civilians: number; evidence: number; team: number; conduct: number; bonus: number; total: number; grade: string; lines: string[]; }
@@ -22,16 +22,17 @@ const SKIN = [0x8d5524, 0xc68642, 0xe0ac69, 0x5c3a1e, 0xf1c27d, 0x3b2414];
 const CLOTH = [0x7a1f1f, 0x2c3e50, 0x5d6d3a, 0x1c1c1c, 0x8a6d3b, 0x4a235a, 0x9c640c, 0x355c7d];
 
 export class Occurrence {
-  phase: Phase = 'dispatch'; suspects: Suspect[] = []; victims: Victim[] = []; evidence: Evidence[] = [];
+  phase: Phase = 'dispatch';
+  protected look!: () => { skin: number; shirt: number; pants: number; hair: number; height: number }; suspects: Suspect[] = []; victims: Victim[] = []; evidence: Evidence[] = [];
   conduct: Conduct = { friendlyFire: 0, unjustified: 0, civiliansHurt: 0, botsDown: 0, playerShots: 0, yells: 0 };
   time = 0; failReason = ''; reported = false; log: string[] = []; attempt = 0;
   /** Perseguição: veículo parado (PIT/batida/cercado) — o motorista desce. */
   carStopped = false; chaseStarted = false; doorOpen = false;
-  readonly name: string; readonly sx: number; readonly sz: number; private rng: Rng; private look!: () => { skin: number; shirt: number; pants: number; hair: number; height: number };
+  readonly name: string; readonly sx: number; readonly sz: number; private rng: Rng;
   constructor(readonly site: Incident, readonly seed = 77, readonly ground = 0.15, readonly kind: EncKind = 'assalto') {
     this.rng = new Rng(seed);
     const nm = titleCase(site.name || 'Mercadinho do Zé');
-    this.name = kind === 'assalto' ? (site.name ? `Assalto ao ${nm}` : OCC_NAME) : kind === 'abordagem' ? `Atitude suspeita — ${nm}` : kind === 'perseguicao' ? 'Veículo roubado em fuga' : 'Resistência armada no galpão';
+    this.name = kind === 'assalto' ? (site.name ? `Assalto ao ${nm}` : OCC_NAME) : kind === 'abordagem' ? `Atitude suspeita — ${nm}` : kind === 'perseguicao' ? 'Veículo roubado em fuga' : kind === 'morro' ? 'Operação Morro do Cruzeiro' : 'Resistência armada no galpão';
     const out = kind === 'perseguicao' ? 0 : 2; this.sx = site.x + site.nx * out; this.sz = site.z + site.nz * out; this.reset();
   }
   /** Fugas fazem a ocorrência falhar (abordagem e perseguição: o alvo é um só). */

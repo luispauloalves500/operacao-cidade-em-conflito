@@ -1,5 +1,6 @@
 /** Céu em gradiente com sol (shader barato), mapa de ambiente PMREM para reflexos e cenário de fundo (morro + serra). */
 import * as THREE from 'three';
+import { backdropHeight, type MorroLayout } from './morroGen';
 import { Rng } from '../util/rng';
 
 export const SUN_DIR = new THREE.Vector3(-0.55, 0.42, 0.62).normalize(); // fim de tarde
@@ -35,30 +36,32 @@ export function makeEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
 }
 
 /** Morro do Cruzeiro ao fundo (casinhas instanciadas) + serra distante. Sem neblina: névoa "pintada" na cor. */
-export function makeBackdrop(houses: number, bounds: number): { group: THREE.Group; dispose(): void } {
+export function makeBackdrop(houses: number, bounds: number, morro: MorroLayout | null = null): { group: THREE.Group; dispose(): void } {
   const group = new THREE.Group(); const rng = new Rng(31); const disposables: { dispose(): void }[] = [];
   const haze = (c: number, k: number) => new THREE.Color(c).lerp(HORIZON, k);
-  const hillH = (x: number, z: number) => { const d = Math.hypot(x / 1.6, z); return Math.max(0, 70 * Math.exp(-(d * d) / (2 * 120 * 120))) + 6 * Math.sin(x * 0.03) * Math.cos(z * 0.04); };
-  const hcx = 40, hcz = -bounds - 175; // morro ao norte
-  const hg = new THREE.PlaneGeometry(700, 360, 70, 36); hg.rotateX(-Math.PI / 2);
+  // CP05: encosta modelada em coordenadas de mundo; recortada sob o Morro do Cruzeiro jogável (backdropHeight)
+  const W = 760, D = 420, cx = 27, cz = -bounds - 210;
+  const hg = new THREE.PlaneGeometry(W, D, 152, 84); hg.rotateX(-Math.PI / 2); hg.translate(cx, 0, cz);
   const hp = hg.attributes.position as THREE.BufferAttribute; const cols = new Float32Array(hp.count * 3);
+  const hAt = (x: number, z: number) => backdropHeight(morro, x, z) - (z > -bounds - 2 ? 2 : 0);
   for (let i = 0; i < hp.count; i++) {
-    const x = hp.getX(i), z = hp.getZ(i); const y = hillH(x, z) - (z > 120 ? (z - 120) * 0.4 : 0); hp.setY(i, y);
-    const c = haze(y > 22 ? 0x46663a : 0x6a6656, 0.2 + rng.range(-0.04, 0.04)); cols.set([c.r, c.g, c.b], i * 3);
+    const x = hp.getX(i), z = hp.getZ(i); const h0 = hAt(x, z); const y = h0 - 0.05 - Math.max(0, 1 - h0); hp.setY(i, y);
+    const c = haze(y > 30 ? 0x46663a : y > 12 ? 0x5e6a48 : 0x6a6656, 0.2 + rng.range(-0.04, 0.04)); cols.set([c.r, c.g, c.b], i * 3);
   }
   hg.setAttribute('color', new THREE.BufferAttribute(cols, 3)); hg.computeVertexNormals();
   const hm = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });
-  const hill = new THREE.Mesh(hg, hm); hill.position.set(hcx, -1, hcz); group.add(hill); disposables.push(hg, hm);
-  // casinhas no morro (densas na base, rareando no alto, mata no topo)
+  const hill = new THREE.Mesh(hg, hm); group.add(hill); disposables.push(hg, hm);
+  // casinhas na encosta (densas na base, rareando no alto, mata no topo) — fora da favela jogável
   const hb = new THREE.BoxGeometry(1, 1, 1); hb.translate(0, 0.5, 0);
   const hmat = new THREE.MeshLambertMaterial({ fog: false });
   const im = new THREE.InstancedMesh(hb, hmat, houses); const m = new THREE.Matrix4(); const pal = [0xc9b28a, 0xb86a44, 0xcfc2ab, 0x9fb88a, 0x8fa0b0, 0xc8907e, 0xa45a36, 0x8a857c, 0xb0643c, 0xa86440];
-  let n = 0;
-  for (let tries = 0; n < houses && tries < houses * 6; tries++) {
-    const x = rng.range(-330, 330), z = rng.range(-10, 170); const y = hillH(x, z) - (z > 120 ? (z - 120) * 0.4 : 0);
-    if (y > 46 || (y > 26 && rng.chance(0.7)) || z > 165) continue;
+  const r = morro?.rect; let n = 0;
+  for (let tries = 0; n < houses && tries < houses * 8; tries++) {
+    const x = rng.range(cx - 340, cx + 340), z = rng.range(-bounds - 12, cz + 190); const y = hAt(x, z);
+    if (y > 50 || (y > 30 && rng.chance(0.7)) || y < 1.5) continue;
+    if (r && x > r.x0 - 10 && x < r.x1 + 10 && z > r.z0 - 8 && z < r.z1 + 4) continue;
     const w = rng.range(3, 6), d = rng.range(3, 6), h = rng.range(2.6, 6.5);
-    m.compose(new THREE.Vector3(hcx + x, y - 1.5, hcz + z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng.range(-0.3, 0.3)), new THREE.Vector3(w, h, d));
+    m.compose(new THREE.Vector3(x, y - 1.5, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng.range(-0.3, 0.3)), new THREE.Vector3(w, h, d));
     im.setMatrixAt(n, m); im.setColorAt(n, haze(rng.pick(pal), 0.16).multiplyScalar(0.72)); n++;
   }
   im.count = n; im.computeBoundingSphere(); group.add(im); disposables.push(hb, hmat);

@@ -75,7 +75,7 @@ export class ViaturaView {
   }
   update(v: Vehicle, siren: boolean, time: number, cockpit: boolean, braking: boolean): void {
     this.group.position.set(v.x, v.y, v.z); this.group.rotation.set(0, v.yaw, 0);
-    this.body.rotation.set(v.pitch, 0, v.roll);
+    this.body.rotation.set(v.pitch + v.slope, 0, v.roll);
     this.wheel.rotation.z = -v.steer * 2.4;
     this.interior.visible = cockpit;
     // padrão de giroflex: alternado duplo (vermelho 2x, azul 2x)

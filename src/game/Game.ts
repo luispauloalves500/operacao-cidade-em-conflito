@@ -7,6 +7,8 @@ import { FrameStats } from '../perf/stats';
 import { generateLayout, type Layout } from '../world/layout';
 import { makeCityTextures, type CityTextures } from '../world/textures';
 import { District } from '../world/district';
+import { MorroWorld } from '../world/morro';
+import { generateMorro, type MorroLayout } from '../world/morroGen';
 import { makeSky, makeEnvironment, makeBackdrop, SUN_DIR } from '../world/sky';
 import { PlayerController } from '../player/controller';
 import { WeaponState, recoilKick, weaponById } from '../combat/weapons';
@@ -18,14 +20,15 @@ import { Sfx } from '../audio/sfx';
 import { Menu } from '../ui/menu';
 import { Hud } from '../ui/hud';
 import { buildRoadNet, nearestRoadPoint, route, type RoadNet } from '../world/roadnet';
-import { Vehicle, CAR, type DriveInput } from '../vehicles/vehicle';
+import { Vehicle, BLINDADO, type DriveInput } from '../vehicles/vehicle';
+import { BlindadoView } from '../vehicles/blindado';
 import { ViaturaView, TrafficView, SignalView, blobTexture } from '../vehicles/render';
 import { Traffic, roadYaw } from '../ai/traffic';
 import { Peds, buildPedGraph } from '../ai/peds';
 import { PedView } from '../ai/pedView';
 import { rayCircles, type Circle } from '../world/collision';
 
-type State = 'loading' | 'menu' | 'playing' | 'paused' | 'bench';
+type State = 'loading' | 'menu' | 'playing' | 'paused' | 'bench' | 'freecam';
 const FOG_COLOR = new THREE.Color(0xb4c2cf);
 const yieldFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
@@ -41,7 +44,7 @@ export class Game {
   renderer!: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1500);
-  layout!: Layout; tex!: CityTextures; district!: District; backdrop!: ReturnType<typeof makeBackdrop>;
+  layout!: Layout; tex!: CityTextures; district!: District; morroL!: MorroLayout; morro!: MorroWorld; backdrop!: ReturnType<typeof makeBackdrop>;
   sky!: THREE.Mesh; sun!: THREE.DirectionalLight; hemi!: THREE.HemisphereLight;
   player!: PlayerController; weapons: WeaponState[] = []; wi = 0;
   vm!: ViewModel; fx!: Effects; range!: TargetRange;
@@ -59,6 +62,8 @@ export class Game {
   private antialias: boolean;
   // CP02
   net!: RoadNet; vehicle!: Vehicle; viatura!: ViaturaView; traffic!: Traffic; trafficView!: TrafficView; signals!: SignalView; peds!: Peds; pedView!: PedView;
+  // CP05: blindado UOE (operação especial) — `vehicle` é sempre o veículo em uso
+  viaturaCar!: Vehicle; blindado!: Vehicle; blindadoView!: BlindadoView; seat: 'driver' | 'gunner' = 'driver'; private camY = NaN;
   mode: 'foot' | 'car' = 'foot'; camMode: 'cockpit' | 'chase' = 'cockpit'; siren = false; simTime = 0; stage = 0; conduct = 0;
   gpsRoute: [number, number][] | null = null; private routeT = 0; private routeFrom = { x: 1e9, z: 1e9 }; private beam!: THREE.Group;
   private chase = new THREE.Vector3(); private chaseInit = false; private freeLook = { yaw: 0, pitch: 0 }; private shake = 0;
@@ -68,7 +73,7 @@ export class Game {
     this.antialias = this.preset.antialias;
     this.menu = new Menu(settings, {
       play: () => this.startPlay(), benchmark: () => this.startBenchmark(), resume: () => this.resume(), quit: () => this.toMenu(),
-      restart: () => { this.resetRange(); this.resume(); }, restartOcc: () => this.restartOccurrence(), settingsChanged: (s) => this.onSettings(s), uiSound: () => { this.sfx.ensure(); this.sfx.ui(); },
+      restart: () => { this.resetRange(); this.resume(); }, restartOcc: () => this.restartOccurrence(), special: () => this.startSpecial(), settingsChanged: (s) => this.onSettings(s), uiSound: () => { this.sfx.ensure(); this.sfx.ui(); },
     });
     this.hud = new Hud();
   }
@@ -96,8 +101,13 @@ export class Game {
     progress(0.45, 'Erguendo quarteirões'); await yieldFrame();
     this.district = new District(this.layout, this.tex, this.preset);
     this.scene.add(this.district.group);
-    progress(0.6, 'Morro do Cruzeiro e céu'); await yieldFrame();
-    this.backdrop = makeBackdrop(PRESETS.ultra.backdropHouses, this.layout.bounds); this.scene.add(this.backdrop.group);
+    progress(0.55, 'Subindo o Morro do Cruzeiro'); await yieldFrame();
+    this.morroL = generateMorro(2026, (this.district.northGap[0] + this.district.northGap[1]) / 2);
+    const dm = this.district.mats;
+    this.morro = new MorroWorld(this.morroL, { facade: dm.facade, brick: dm.brick, roof: dm.roof, asphalt: dm.asphalt, detail: dm.detail, prop: dm.prop, car: dm.car }, this.district.collision);
+    this.scene.add(this.morro.group);
+    progress(0.62, 'Céu e serra'); await yieldFrame();
+    this.backdrop = makeBackdrop(PRESETS.ultra.backdropHouses, this.layout.bounds, this.morroL); this.scene.add(this.backdrop.group);
     this.sky = makeSky(); this.scene.add(this.sky);
     this.scene.environment = makeEnvironment(this.renderer);
     this.scene.fog = new THREE.Fog(FOG_COLOR, 100, 200);
@@ -110,11 +120,13 @@ export class Game {
     this.fx = new Effects(this.tex.hole); this.scene.add(this.fx.group);
     this.range = new TargetRange(this.layout.targets, this.district.collision); this.scene.add(this.range.group);
     const sp = this.layout.spawn; this.player = new PlayerController(this.district.collision, sp.x, sp.z, sp.rot);
-    this.hud.bakeMap(this.layout);
+    this.hud.bakeMap(this.layout, this.morroL);
     progress(0.78, 'Viatura, trânsito e moradores'); await yieldFrame();
     this.net = buildRoadNet(this.layout); const blob = blobTexture();
-    const cs = this.layout.carSpawn; this.vehicle = new Vehicle(cs.x, cs.z, cs.rot);
+    const cs = this.layout.carSpawn; this.vehicle = this.viaturaCar = new Vehicle(cs.x, cs.z, cs.rot);
     this.viatura = new ViaturaView(this.tex.flash, blob); this.scene.add(this.viatura.group);
+    const bs = this.blindadoSpot(); this.blindado = new Vehicle(bs.x, bs.z, bs.yaw, BLINDADO); this.blindado.tag = 'blindado';
+    this.blindadoView = new BlindadoView(blob); this.scene.add(this.blindadoView.group);
     this.traffic = new Traffic(this.net, PRESETS.ultra.traffic); this.trafficView = new TrafficView(this.district.carMaterial, blob, PRESETS.ultra.traffic); this.scene.add(this.trafficView.group);
     this.signals = new SignalView(this.net, this.district.collision); this.scene.add(this.signals.group);
     this.peds = new Peds(buildPedGraph(this.layout), this.district.collision, this.net, PRESETS.ultra.peds); this.pedView = new PedView(PRESETS.ultra.peds); this.scene.add(this.pedView.mesh);
@@ -139,6 +151,22 @@ export class Game {
     this.renderer.setAnimationLoop(() => this.frame());
   }
 
+  /** Vaga do blindado: rua norte do bairro, de frente para a estrada do morro. */
+  blindadoSpot(): { x: number; z: number; yaw: number } { return { x: this.morroL.rx, z: this.morroL.start.z + 16, yaw: 0 }; }
+  /** Troca o veículo em uso (a pé). O outro fica estacionado onde está. */
+  useVehicle(k: 'viatura' | 'blindado'): void { const v = k === 'blindado' ? this.blindado : this.viaturaCar; if (this.vehicle === v) return; if (this.mode === 'car') this.exitCar(true); this.vehicle = v; this.seat = 'driver'; }
+  get otherVehicle(): Vehicle { return this.vehicle === this.blindado ? this.viaturaCar : this.blindado; }
+  get vehicleName(): string { return this.vehicle === this.blindado ? 'blindado' : 'viatura'; }
+  /** Testes automatizados: avança a simulação sem renderizar (passos fixos), para cenas longas no SwiftShader. */
+  stepSim(seconds: number, dt = 1 / 30, until?: () => boolean): number {
+    let t = 0; while (t < seconds && this.state === 'playing') { this.now += dt * 1000; this.updatePlay(dt); this.morro.update(dt, this.camera); this.input.endFrame(); t += dt; if (until && until()) break; }
+    return t;
+  }
+  /** Depuração/smoke: câmera livre (sem jogo) olhando de (x,y,z) para (tx,ty,tz). */
+  freeCam(x: number, y: number, z: number, tx: number, ty: number, tz: number): void {
+    this.state = 'freecam'; this.menu.show('none'); this.hud.show(false);
+    this.camera.position.set(x, y, z); this.camera.lookAt(tx, ty, tz); this.camera.updateMatrixWorld(); this.renderer.shadowMap.needsUpdate = true;
+  }
   private lock(): void {
     this.lockWanted = true;
     const el = this.renderer.domElement as HTMLCanvasElement & { requestPointerLock(o?: unknown): Promise<void> | void };
@@ -154,6 +182,12 @@ export class Game {
   openScreen(fn: () => void): void { this.state = 'paused'; this.skipMenuInput = true; if (document.pointerLockElement) { this.lockWanted = false; document.exitPointerLock(); } fn(); }
   resumeGame(): void { this.resume(); }
   setWeapons(ids: string[]): void { this.weapons = ids.map((id) => new WeaponState(weaponById(id))); this.wi = 0; this.vm.setGun(this.tac ? this.tac.vmIndex(this.weapons[0].def) : 0); }
+  /** CP05: despacha a operação especial (menu principal ou pausa). */
+  startSpecial(): void {
+    if (this.state === 'menu') { this.sfx.ensure(); this.sfx.setVolume(this.settings.volume); if (!this.rangeStart) this.resetRange(); }
+    if (this.mode === 'car') this.exitCar(true);
+    this.tac.startEncounter('morro'); this.state = 'playing'; this.menu.show('none'); this.hud.show(true); this.lock(); this.skipMenuInput = true;
+  }
   restartOccurrence(): void { this.resetRange(); this.tac.reset(); this.stage = 0; this.resume(); this.hud.toast(`OCORRÊNCIA REINICIADA<br><small>${this.tac.occ.name}</small>`, 2.5); }
   respawnAtBase(): void { this.resetRange(); this.tac.vitals.revive(100); const p = this.player.pos; this.tac.squad.resetTrail(p.x, p.z); for (const b of this.tac.squad.bots) { b.vitals.revive(100); b.state = 'idle'; b.active = true; b.x = p.x + (b.slot - 1) * 1.2; b.z = p.z + 2.5; b.y = p.y; } }
   private resume(): void { this.state = 'playing'; this.menu.show('none'); this.hud.show(true); this.lock(); this.skipMenuInput = true; }
@@ -164,7 +198,8 @@ export class Game {
     this.range.reset(); this.fx.clear(); this.hitIds.clear(); this.shotsFired = 0; this.shotsHit = 0; this.rangeDone = false; this.rangeStart = this.now || 1;
     this.weapons.forEach((w) => { w.mag = w.def.magSize; w.reserve = w.def.reserve; w.phase = 'ready'; });
     if (this.mode === 'car') this.exitCar(true);
-    const cs = this.layout.carSpawn; this.vehicle.recover({ x: cs.x, z: cs.z, yaw: cs.rot }); this.vehicle.damage = 0;
+    const cs = this.layout.carSpawn; this.viaturaCar.recover({ x: cs.x, z: cs.z, yaw: cs.rot, y: 0 }); this.viaturaCar.damage = 0;
+    const bs = this.blindadoSpot(); this.blindado.recover({ x: bs.x, z: bs.z, yaw: bs.yaw, y: 0 }); this.blindado.damage = 0; this.seat = 'driver'; this.camY = NaN;
     const sp = this.layout.spawn; Object.assign(this.player.pos, { x: sp.x, y: 0, z: sp.z }); this.player.yaw = sp.rot; this.player.pitch = 0;
     this.player.vel = { x: 0, y: 0, z: 0 };
   }
@@ -186,7 +221,7 @@ export class Game {
     const shadows = p.shadows > 0;
     if (r.shadowMap.enabled !== shadows || first) {
       r.shadowMap.enabled = shadows; this.sun.castShadow = shadows;
-      this.district.materials.forEach((m) => (m.needsUpdate = true)); this.range.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material; if (m) m.needsUpdate = true; });
+      this.district.materials.forEach((m) => (m.needsUpdate = true)); this.morro.materials.forEach((m) => (m.needsUpdate = true)); this.range.group.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material; if (m) m.needsUpdate = true; });
     }
     if (shadows) {
       const sh = this.sun.shadow; if (sh.mapSize.x !== p.shadows) { sh.mapSize.set(p.shadows, p.shadows); sh.map?.dispose(); sh.map = null as unknown as THREE.WebGLRenderTarget; }
@@ -219,7 +254,8 @@ export class Game {
     if (this.state === 'playing') this.updatePlay(dt);
     else if (this.state === 'bench') this.updateBench(dt);
     else if (this.state === 'menu') this.updateFlyover(dt);
-    if (this.state === 'menu' || this.state === 'bench') { const c = this.camera; const d = c.getWorldDirection(this._v1); this.updateWorld(dt, c.position.x, c.position.z, d.x, d.z); }
+    this.morro.update(dt, this.camera);
+    if (this.state === 'menu' || this.state === 'bench' || this.state === 'freecam') { const c = this.camera; const d = c.getWorldDirection(this._v1); this.updateWorld(dt, c.position.x, c.position.z, d.x, d.z); }
     if (this.menu.open) { if (this.skipMenuInput) this.skipMenuInput = false; else this.menu.update(this.input); }
     this.render();
     if (this.state !== 'loading') { this.stats.push(rawMs); this.dynStats.push(rawMs); }
@@ -237,7 +273,7 @@ export class Game {
     if (this.mode === 'car') { this.updateDrive(dt); this.updatePatrol(dt); return; }
     // obstáculos dinâmicos (viatura parada + carros próximos) para a cápsula do jogador
     this.district.collision.dynamic = this.dynamicNear(pl.pos.x, pl.pos.z, 25, true);
-    const nearCar = Math.hypot(pl.pos.x - this.vehicle.x, pl.pos.z - this.vehicle.z) < 3.4;
+    const nearCar = Math.hypot(pl.pos.x - this.vehicle.x, pl.pos.z - this.vehicle.z) < (this.vehicle === this.blindado ? 4.3 : 3.4) && Math.abs(pl.pos.y - this.vehicle.y) < 2;
     const tf = this.tac.updateFoot(dt); if (this.state !== 'playing') return;
     const reporting = this.tac.occ.phase === 'report';
     if (nearCar && !tf.consumed && !tf.prompt && inp.pressed('interact')) { this.enterCar(); if (reporting) this.tac.submitReport(); return; }
@@ -276,7 +312,7 @@ export class Game {
     this.updateCamera(dt);
     this.range.update(dt, this.now); this.fx.update(dt);
     this.updateWorld(dt, pl.pos.x, pl.pos.z, -Math.sin(pl.yaw), -Math.cos(pl.yaw));
-    this.updatePatrol(dt, tf.prompt || (nearCar ? `<b>${this.input.lastDevice === 'pad' ? 'X' : 'E'}</b> — ${reporting ? 'Entrar na viatura e enviar o relatório' : 'Entrar na viatura'}` : ''));
+    this.updatePatrol(dt, tf.prompt || (nearCar ? `<b>${this.input.lastDevice === 'pad' ? 'X' : 'E'}</b> — ${reporting ? `Entrar no${this.vehicle === this.blindado ? ' blindado' : 'a viatura'} e enviar o relatório` : this.vehicle === this.blindado ? 'Embarcar no blindado (equipe embarca junto)' : 'Entrar na viatura'}` : ''));
     const speedN = Math.min(1, pl.horizontalSpeed / 7);
     this.vm.update(dt, { aim: this.aim, reload: w.reloadProgress(this.now), bob: pl.bobPhase, move: pl.grounded ? speedN : 0, sprint: pl.sprinting ? 1 : 0, crouch: pl.crouching ? 1 : 0,
       lookX: (inp.mouseDX * 0.002 + lx * 0.05), lookY: (inp.mouseDY * 0.002 + ly * 0.05), land: pl.landKick, headBob: s.headBob });
@@ -312,7 +348,7 @@ export class Game {
     this.peds.alarm(pl.pos.x, pl.pos.z, 35); this.tac.onPlayerShotNoise();
     let maxT = hit ? hit.t : w.def.range;
     // CP03: a viatura bloqueia balas (antes atravessavam) e atores táticos podem ser atingidos
-    const vt = rayCircles(this._o, this._dir, maxT, this.vehicle.circles(), this.vehicle.y + 0.15); if (vt !== null) maxT = vt;
+    const vt = this.mode === 'car' ? null : rayCircles(this._o, this._dir, maxT, this.vehicle.circles(), this.vehicle.y + 0.15); if (vt !== null) maxT = vt;
     const ah = this.tac.rayActors(this._o, this._dir, maxT); if (ah) maxT = ah.t;
     const ph = this.peds.raycast(this._o, this._dir, maxT);
     const th = this.rayTraffic(this._o, this._dir, ph ? ph.t : maxT);
@@ -345,12 +381,12 @@ export class Game {
     const pl = this.player, s = this.settings; const cam = this.camera;
     const bobAmt = (s.headBob ? 1 : 0.25) * (pl.grounded ? Math.min(1, pl.horizontalSpeed / 7) : 0) * (1 - this.aim * 0.8);
     const bobY = Math.sin(pl.bobPhase * 2) * 0.035 * bobAmt, bobX = Math.cos(pl.bobPhase) * 0.025 * bobAmt;
-    cam.position.set(pl.pos.x, pl.pos.y + pl.eye + bobY - pl.landKick, pl.pos.z);
+    const ty = pl.pos.y; if (!Number.isFinite(this.camY) || Math.abs(ty - this.camY) > 1.2 || !pl.grounded) this.camY = ty; else this.camY += (ty - this.camY) * Math.min(1, dt * 16); // degraus: sobe suave
+    cam.position.set(pl.pos.x, this.camY + pl.eye + bobY - pl.landKick, pl.pos.z);
     cam.rotation.set(0, 0, 0, 'YXZ'); cam.rotation.y = pl.yaw; cam.rotation.x = pl.pitch; cam.rotation.z = bobX * 0.15 * (s.headBob ? 1 : 0);
     cam.translateX(bobX);
     const fov = this.hFovToV(s.fov) * (1 - this.aim * (1 - this.weapon.def.adsFov)) * (pl.sprinting ? 1.04 : 1);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
-    void dt;
   }
 
   private updateFlyover(dt: number): void {
@@ -391,9 +427,10 @@ export class Game {
     const p = this.preset; const texel = (2 * p.shadowRange) / p.shadows;
     const snap = texel * (this.mode === 'car' ? 24 : 8); // dirigindo: grade maior = menos re-render do mapa de sombras
     const fx = Math.round(focus.x / snap) * snap, fz = Math.round(focus.z / snap) * snap;
-    this.sun.target.position.set(fx, 0, fz); this.sun.position.set(fx, 0, fz).addScaledVector(SUN_DIR, 200);
+    const fy = this.state === 'playing' || this.state === 'paused' ? Math.round(Math.max(0, this.player.pos.y) / 3) * 3 : 0; // morro: centra a sombra na altura do jogador
+    this.sun.target.position.set(fx, fy, fz); this.sun.position.set(fx, fy, fz).addScaledVector(SUN_DIR, 200);
     this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld();
-    const key = `${fx},${fz}`;
+    const key = `${fx},${fy},${fz}`;
     this.shadowTimer -= 1;
     // cache do mapa de sombras: só re-renderiza quando o foco anda ou alvos estão animando
     const animating = this.range.targets.some((t) => Math.abs(t.plate.rotation.x - (t.down ? -Math.PI / 2 : 0)) > 0.01);
@@ -406,20 +443,24 @@ export class Game {
     this.sky.position.copy(cam.position);
     this.projView.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); this.frustum.setFromProjectionMatrix(this.projView);
     this.district.updateCulling(cam, this.frustum);
+    this.morro.updateLOD(cam, this.preset.detailDistance, this.preset.viewDistance);
     if (this.state !== 'loading') {
       const ad = this.preset.actorDistance;
       this.visibleActors.cars = this.trafficView.update(this.traffic.agents, cam, this.frustum, ad);
       this.visibleActors.peds = this.pedView.update(this.peds.peds, cam, this.frustum, ad * 0.75);
       this.visibleActors.tac = this.tac.render(cam, this.frustum, ad);
       this.signals.update(this.simTime);
-      this.viatura.update(this.vehicle, this.siren, this.simTime, this.mode === 'car' && this.camMode === 'cockpit' && this.state !== 'menu', this.mode === 'car' && this.drive.brake > 0.1 && this.vehicle.forwardSpeed > 0.3);
+      const drivingV = this.mode === 'car' && this.state !== 'menu'; const braking = this.mode === 'car' && this.drive.brake > 0.1 && this.vehicle.forwardSpeed > 0.3;
+      const vi = this.vehicle === this.viaturaCar;
+      this.viatura.update(this.viaturaCar, this.siren && vi, this.simTime, drivingV && vi && this.camMode === 'cockpit', braking && vi);
+      this.blindadoView.update(this.blindado, this.siren && !vi, this.simTime, drivingV && !vi && this.camMode === 'cockpit' && this.seat === 'driver', braking && !vi, !vi && this.mode === 'car' && this.seat === 'gunner');
     }
     const focus = this._p.copy(cam.position); if (this.state === 'playing' || this.state === 'paused') { const d = new THREE.Vector3(); cam.getWorldDirection(d); focus.addScaledVector(d.setY(0).normalize(), this.preset.shadowRange * 0.45); }
     this.updateShadows(focus);
     r.info.reset(); r.clear();
     r.render(this.scene, cam);
     this.frameInfo.calls = r.info.render.calls; this.frameInfo.triangles = r.info.render.triangles;
-    if ((this.state === 'playing' || this.state === 'paused') && this.mode === 'foot') { r.clearDepth(); r.render(this.vm.scene, this.vm.camera); }
+    if ((this.state === 'playing' || this.state === 'paused') && (this.mode === 'foot' || this.seat === 'gunner')) { r.clearDepth(); r.render(this.vm.scene, this.vm.camera); }
   }
 
   private updateDynamicRes(dt: number): void {
@@ -440,6 +481,7 @@ export class Game {
     if (!inCar && this.state === 'playing') obstacles.push({ x: this.player.pos.x, z: this.player.pos.z, r: 0.4 });
     if (this.tac) this.tac.obstacles(obstacles);
     for (const c of v.circles()) obstacles.push({ x: c.x, z: c.z, r: c.r });
+    for (const c of this.otherVehicle.circles()) obstacles.push({ x: c.x, z: c.z, r: c.r });
     const siren = inCar && this.siren ? { x: v.x, z: v.z, fx: v.fwdX, fz: v.fwdZ } : null;
     this.traffic.update(dt, { time: this.simTime, obstacles, siren, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear, recycle: p.actorDistance * 1.1 });
     const cars = this.traffic.active.map((a) => ({ x: a.x, z: a.z, vx: -Math.sin(a.yaw) * a.speed, vz: -Math.cos(a.yaw) * a.speed }));
@@ -460,6 +502,7 @@ export class Game {
   private dynamicNear(x: number, z: number, r: number, withViatura: boolean, extra = true): Circle[] {
     const out: Circle[] = [];
     if (withViatura) for (const c of this.vehicle.circles()) out.push(c);
+    const ov = this.otherVehicle; if (Math.abs(ov.x - x) < r && Math.abs(ov.z - z) < r) for (const c of ov.circles()) out.push(c);
     if (extra && this.tac) this.tac.extraCircles(out);
     for (const a of this.traffic.active) {
       if (Math.abs(a.x - x) > r || Math.abs(a.z - z) > r) continue;
@@ -483,45 +526,61 @@ export class Game {
   enterCar(): void {
     this.mode = 'car'; this.camMode = this.camMode || 'cockpit'; this.aim = 0; this.aimToggled = false; this.weapon.cancelReload(); this.chaseInit = false; this.freeLook = { yaw: 0, pitch: 0 };
     this.district.collision.dynamic = []; this.sfx.door(); this.sfx.engineStart(); if (this.siren) this.sfx.siren(true);
-    if (this.stage === 0) { this.stage = 1; this.sfx.ding(); this.hud.toast(this.tac.active ? 'VIATURA UOE-01<br><small>Equipe embarcada · siga o GPS até a ocorrência</small>' : 'VIATURA UOE-01<br><small>Siga o GPS até os pontos de patrulha</small>', 3); }
+    this.seat = 'driver';
+    if (this.vehicle === this.blindado) { this.sfx.ding(); this.hud.toast(`BLINDADO UOE<br><small>Equipe embarcada · <b>${this.input.lastDevice === 'pad' ? 'D-pad ↑' : 'T'}</b> posto de atirador (motorista da equipe dirige)</small>`, 3.2); this.stage = Math.max(1, this.stage); }
+    else if (this.stage === 0) { this.stage = 1; this.sfx.ding(); this.hud.toast(this.tac.active ? 'VIATURA UOE-01<br><small>Equipe embarcada · siga o GPS até a ocorrência</small>' : 'VIATURA UOE-01<br><small>Siga o GPS até os pontos de patrulha</small>', 3); }
     this.routeT = 0; this.routeFrom.x = 1e9;
     this.events.emit('enterCar', {});
   }
   /** Sai pela porta do motorista (esquerda); se bloqueada, tenta direita/trás/frente. */
   exitCar(force = false): boolean {
-    const v = this.vehicle; if (!force && v.speed > 3) { this.hud.toast('Reduza para sair da viatura', 1.5); return false; }
-    const col = this.district.collision; const cand: [number, number][] = [[-1.7, 0.2], [1.7, 0.2], [0, 3.4], [0, -3.4]];
+    const v = this.vehicle; if (!force && v.speed > 3) { this.hud.toast(`Reduza para sair d${this.vehicle === this.blindado ? 'o blindado' : 'a viatura'}`, 1.5); return false; }
+    const col = this.district.collision; const S = v.spec; const sx = S.circleR + 0.75, fz0 = S.circleOff + S.circleR + 0.7;
+    const cand: [number, number][] = [[-sx, 0.2], [sx, 0.2], [0, fz0], [0, -fz0], [-sx, fz0 * 0.7], [sx, fz0 * 0.7]];
     let placed = false;
     for (const [rx, fz] of cand) {
       const x = v.x + v.rightX * rx + v.fwdX * fz, z = v.z + v.rightZ * rx + v.fwdZ * fz;
-      if (col.query(x - 0.4, z - 0.4, x + 0.4, z + 0.4).some((b) => b.maxY > 0.5 && b.minX < x + 0.4 && b.maxX > x - 0.4 && b.minZ < z + 0.4 && b.maxZ > z - 0.4)) continue;
-      Object.assign(this.player.pos, { x, y: col.groundAt(x, z, 0.35, 1), z }); placed = true; break;
+      const gy = col.groundAt(x, z, 0.35, v.y + 1); if (Math.abs(gy - v.y) > 1.2) continue;
+      if (col.query(x - 0.4, z - 0.4, x + 0.4, z + 0.4).some((b) => b.maxY > gy + 0.45 && b.minY < gy + 1.7 && b.minX < x + 0.4 && b.maxX > x - 0.4 && b.minZ < z + 0.4 && b.maxZ > z - 0.4)) continue;
+      Object.assign(this.player.pos, { x, y: gy, z }); placed = true; break;
     }
-    if (!placed && !force) { this.hud.toast('Saída bloqueada — use R para recuperar a viatura', 2); return false; }
+    if (!placed && !force) { this.hud.toast('Saída bloqueada — use R para recuperar o veículo', 2); return false; }
+    if (!placed) Object.assign(this.player.pos, { x: v.x, y: v.y + 0.2, z: v.z });
     this.player.vel = { x: 0, y: 0, z: 0 }; this.player.yaw = v.yaw; this.player.pitch = 0;
-    this.mode = 'foot'; this.drive = { throttle: 0, brake: 0, steer: 0, handbrake: false }; this.sfx.engineStop(); this.sfx.door();
+    this.mode = 'foot'; this.seat = 'driver'; this.camY = NaN; this.drive = { throttle: 0, brake: 0, steer: 0, handbrake: false }; this.sfx.engineStop(); this.sfx.door();
     v.vx = v.vz = 0; this.events.emit('exitCar', {}); return true;
   }
   recoverCar(): void {
+    if (this.tac.sp.recoverInZone()) { this.chaseInit = false; this.stuckHint = false; this.hud.toast('Blindado recuperado na estrada do morro', 1.5); this.events.emit('recover', {}); return; }
     const v = this.vehicle; const rp = nearestRoadPoint(this.net, v.x, v.z); const road = (rp.axis === 'v' ? this.net.v : this.net.h)[rp.idx];
     const B = this.net.bounds - 10; let s = Math.max(-B, Math.min(B, rp.s));
     for (let k = 0; k < 12 && this.traffic.active.some((a) => Math.hypot(a.x - (rp.axis === 'v' ? road.c : s), a.z - (rp.axis === 'v' ? s : road.c)) < 7); k++) s += road.dir * 6;
-    v.recover({ x: rp.axis === 'v' ? road.c : s, z: rp.axis === 'v' ? s : road.c, yaw: roadYaw(rp.axis, road.dir) });
+    v.recover({ x: rp.axis === 'v' ? road.c : s, z: rp.axis === 'v' ? s : road.c, yaw: roadYaw(rp.axis, road.dir), y: 0 });
     this.chaseInit = false; this.stuckHint = false; this.hud.toast('Viatura recuperada', 1.5); this.events.emit('recover', {});
   }
   private updateDrive(dt: number): void {
     const inp = this.input, v = this.vehicle, s = this.settings;
-    const kx = (inp.held('right') ? 1 : 0) - (inp.held('left') ? 1 : 0);
-    this.drive = {
-      throttle: Math.max(inp.held('forward') ? 1 : 0, inp.padValue(7)), brake: Math.max(inp.held('back') ? 1 : 0, inp.padValue(6)),
-      steer: kx || inp.padMove[0], handbrake: inp.held('handbrake'),
-    };
+    if (inp.pressed('seat') && v === this.blindado) {
+      this.seat = this.seat === 'driver' ? 'gunner' : 'driver'; this.aim = 0; this.aimToggled = false; this.sfx.door(); this.player.pitch = 0; this.player.yaw = v.yaw;
+      this.hud.toast(this.seat === 'gunner' ? 'POSTO DE ATIRADOR<br><small>O motorista da equipe dirige pela estrada · atire nos agressores (cuidado com moradores)</small>' : 'VOLANTE<br><small>Você dirige o blindado</small>', 2.4);
+    }
+    const gunner = this.seat === 'gunner' && v === this.blindado;
+    if (gunner) this.drive = this.tac.sp.autopilot(dt);
+    else {
+      const kx = (inp.held('right') ? 1 : 0) - (inp.held('left') ? 1 : 0);
+      this.drive = {
+        throttle: Math.max(inp.held('forward') ? 1 : 0, inp.padValue(7)), brake: Math.max(inp.held('back') ? 1 : 0, inp.padValue(6)),
+        steer: kx || inp.padMove[0], handbrake: inp.held('handbrake'),
+      };
+    }
     if (inp.pressed('interact')) { if (this.exitCar()) return; }
-    if (inp.pressed('siren')) { this.siren = !this.siren; this.sfx.siren(this.siren); this.events.emit('siren', { on: this.siren }); }
+    if (gunner) { this.updateGunner(dt); }
+    else if (inp.pressed('siren')) { this.siren = !this.siren; this.sfx.siren(this.siren); this.events.emit('siren', { on: this.siren }); }
     if (inp.pressed('horn')) this.sfx.horn();
     if (inp.pressed('camera')) { this.camMode = this.camMode === 'cockpit' ? 'chase' : 'cockpit'; this.chaseInit = false; }
-    if (inp.pressed('recover') || Math.abs(v.x) > this.net.bounds - 1 || Math.abs(v.z) > this.net.bounds - 1) this.recoverCar();
-    if (v.stuckTime > 2.5 && !this.stuckHint) { this.stuckHint = true; this.hud.toast(`Viatura presa? <b>${inp.lastDevice === 'pad' ? 'D-pad ↓' : 'R'}</b> recupera`, 3); }
+    const outside = (Math.abs(v.x) > this.net.bounds - 1 || Math.abs(v.z) > this.net.bounds - 1) && !this.morro.inZone(v.x, v.z, 3);
+    if ((!gunner && inp.pressed('recover')) || outside || v.y < -3) this.recoverCar();
+    if (v.stuckTime > 2.5 && !this.stuckHint && !gunner) { this.stuckHint = true; this.hud.toast(`Viatura presa? <b>${inp.lastDevice === 'pad' ? 'D-pad ↓' : 'R'}</b> recupera`, 3); }
     const obstacles: Circle[] = this.dynamicNear(v.x, v.z, 30, false);
     v.update(dt, this.drive, this.district.collision, obstacles);
     const imp = v.lastImpact;
@@ -531,34 +590,56 @@ export class Game {
       if (imp.tag === 'transito') { let best = null as null | import('../ai/traffic').Agent, bd = 1e9; for (const a of this.traffic.active) { const d = Math.hypot(a.x - v.x, a.z - v.z); if (d < bd) { bd = d; best = a; } } if (best && bd < 6) this.traffic.bump(best); }
     }
     this.shake = Math.max(0, this.shake - dt * 2.5);
-    // olhar livre (mouse/analógico direito), volta ao centro sozinho
-    const sens = s.sensitivity; const [lx, ly] = inp.padLook; const inv = s.invertY ? -1 : 1;
+    // olhar livre (mouse/analógico direito), volta ao centro sozinho (no posto de atirador o olhar é do jogador)
+    const sens = gunner ? 0 : s.sensitivity; const [lx, ly] = inp.padLook; const inv = s.invertY ? -1 : 1;
     this.freeLook.yaw -= inp.mouseDX * 0.0022 * sens + lx * 2.2 * dt; this.freeLook.pitch -= (inp.mouseDY * 0.0022 * sens + ly * 1.6 * dt) * inv;
     this.freeLook.yaw = THREE.MathUtils.clamp(this.freeLook.yaw, -1.9, 1.9); this.freeLook.pitch = THREE.MathUtils.clamp(this.freeLook.pitch, -0.6, 0.45);
     if (!inp.mouseDX && !lx) this.freeLook.yaw *= Math.max(0, 1 - dt * (v.speed > 3 ? 1.6 : 0.3));
     if (!inp.mouseDY && !ly) this.freeLook.pitch *= Math.max(0, 1 - dt * (v.speed > 3 ? 1.6 : 0.3));
     // o jogador acompanha a viatura (minimapa, GPS, pedestres)
-    const pl = this.player; pl.pos.x = v.x; pl.pos.z = v.z; pl.pos.y = v.y; pl.yaw = v.yaw + this.freeLook.yaw;
+    const pl = this.player; pl.pos.x = v.x; pl.pos.z = v.z; pl.pos.y = v.y; if (!gunner) pl.yaw = v.yaw + this.freeLook.yaw;
     this.updateCarCamera(dt);
     // som: marcha/rotação simuladas por faixas de velocidade
     const kmh = v.kmh; const bands = [0, 22, 45, 70, 100, 200]; let g = 1; while (g < bands.length - 1 && kmh > bands[g]) g++;
-    const rpm = v.forwardSpeed < -0.3 ? Math.min(1, -v.forwardSpeed / CAR.reverseMax) : THREE.MathUtils.clamp((kmh - bands[g - 1]) / (bands[g] - bands[g - 1]), 0, 1) * 0.75 + this.drive.throttle * 0.2;
+    const rpm = v.forwardSpeed < -0.3 ? Math.min(1, -v.forwardSpeed / v.spec.reverseMax) : THREE.MathUtils.clamp((kmh - bands[g - 1]) / (bands[g] - bands[g - 1]), 0, 1) * 0.75 + this.drive.throttle * 0.2;
     this.sfx.engineUpdate(rpm, this.drive.throttle, v.skid);
     this.range.update(dt, this.now); this.fx.update(dt);
     this.updateWorld(dt, v.x, v.z, v.fwdX, v.fwdZ);
     const gear = v.forwardSpeed < -0.3 ? 'R' : v.speed < 0.3 ? 'N' : `D${g}`;
-    this.hud.update(dt, { objective: this.objectiveText(), mag: this.weapon.mag, reserve: this.weapon.reserve, weapon: this.weapon.def.name, status: '', spreadPx: 0, aim: 0, x: v.x, z: v.z, yaw: v.yaw, perf: s.showPerf ? this.perfText() : null, locked: !!document.pointerLockElement || inp.lastDevice === 'pad', playing: true });
+    const w = this.weapon; const spreadPx = gunner ? (w.spread(this.aim, 0.3) / THREE.MathUtils.degToRad(this.camera.fov)) * innerHeight : 0;
+    this.hud.update(dt, { objective: this.objectiveText(), mag: w.mag, reserve: w.reserve, weapon: w.def.name, status: gunner && w.phase === 'reloading' ? 'RECARREGANDO' : '', spreadPx, aim: gunner ? this.aim : 0, x: v.x, z: v.z, yaw: gunner ? pl.yaw : v.yaw, perf: s.showPerf ? this.perfText() : null, locked: !!document.pointerLockElement || inp.lastDevice === 'pad', playing: true });
     this.hudDrive = { kmh, gear, siren: this.siren, damage: v.damage };
+  }
+  /** Posto de atirador do blindado: olhar livre 360°, mira, recarga e tiro (a arma do jogador). */
+  private updateGunner(dt: number): void {
+    const inp = this.input, s = this.settings, pl = this.player; const w = this.weapon;
+    const sens = s.sensitivity * (1 - this.aim * 0.35), inv = s.invertY ? -1 : 1; const [lx, ly] = inp.padLook; const curve = (x: number) => Math.sign(x) * x * x;
+    pl.look(inp.mouseDX * 0.0022 * sens, inp.mouseDY * 0.0022 * sens * inv); pl.look(curve(lx) * 2.8 * sens * dt, curve(ly) * 2.0 * sens * dt * inv);
+    pl.pitch = THREE.MathUtils.clamp(pl.pitch, -0.55, 0.9);
+    const aimHeld = inp.held('aim'); if (s.aimToggle) { if (inp.pressed('aim')) this.aimToggled = !this.aimToggled; } else this.aimToggled = aimHeld;
+    this.aim += ((this.aimToggled && w.phase !== 'reloading' ? 1 : 0) - this.aim) * Math.min(1, dt * 14);
+    if (w.update(this.now, dt)) this.events.emit('reload', { weapon: w.def.id });
+    if (inp.keyPressed('Digit1')) this.switchWeapon(0); else if (inp.keyPressed('Digit2')) this.switchWeapon(1); else if (inp.keyPressed('Digit3')) this.switchWeapon(2);
+    if (inp.pressed('reload') && w.startReload(this.now)) this.sfx.reload(w.mag === 0);
+    if (!this.vm.switching) { const r = w.trigger(this.now, inp.held('fire')); if (r === 'fired') this.fire(); else if (r === 'empty') { this.sfx.dry(); if (w.startReload(this.now)) this.sfx.reload(true); } } else w.trigger(this.now, false);
+    const rec = w.def.recoilRecover * dt; const dp = Math.min(Math.max(0, this.recoil.pitch), rec); this.recoil.pitch -= dp; pl.pitch -= dp * 0.6;
+    this.vm.update(dt, { aim: this.aim, reload: w.reloadProgress(this.now), bob: 0, move: Math.min(1, this.vehicle.speed / 10) * 0.3, sprint: 0, crouch: 0, lookX: inp.mouseDX * 0.002 + lx * 0.05, lookY: inp.mouseDY * 0.002 + ly * 0.05, land: 0, headBob: s.headBob });
   }
   private hudDrive: { kmh: number; gear: string; siren: boolean; damage: number } | null = null;
   private updateCarCamera(dt: number): void {
-    const v = this.vehicle, cam = this.camera; const sh = this.shake * 0.04;
+    const v = this.vehicle, cam = this.camera; const sh = this.shake * 0.04; const bl = v === this.blindado;
+    if (bl && this.seat === 'gunner') { // escotilha: cabeça acima do teto, olhar do jogador
+      const pl = this.player; cam.position.set(v.x - v.fwdX * 0.6, v.y + 3.15 + (Math.random() - 0.5) * sh, v.z - v.fwdZ * 0.6);
+      cam.rotation.set(0, 0, 0, 'YXZ'); cam.rotation.y = pl.yaw; cam.rotation.x = pl.pitch;
+      const fov = this.hFovToV(this.settings.fov) * (1 - this.aim * (1 - this.weapon.def.adsFov)); if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
+      return;
+    }
     if (this.camMode === 'cockpit') {
-      const lx = -0.38, ly = 1.26, lz = 0.42; // banco do motorista (esquerda)
+      const lx = bl ? -0.55 : -0.38, ly = bl ? 2.1 : 1.26, lz = bl ? -0.15 : 0.42; // banco do motorista (esquerda)
       cam.position.set(v.x + v.rightX * lx + v.fwdX * -lz, v.y + ly + (Math.random() - 0.5) * sh, v.z + v.rightZ * lx + v.fwdZ * -lz);
       cam.rotation.set(0, 0, 0, 'YXZ'); cam.rotation.y = v.yaw + this.freeLook.yaw; cam.rotation.x = this.freeLook.pitch - 0.06 + v.pitch * 0.6; cam.rotation.z = -v.roll * 0.6;
     } else {
-      const back = 6.4 + v.speed * 0.06, up = 2.4; const yaw = v.yaw + this.freeLook.yaw;
+      const back = (bl ? 8.6 : 6.4) + v.speed * 0.06, up = bl ? 3.6 : 2.4; const yaw = v.yaw + this.freeLook.yaw;
       const tx = v.x + Math.sin(yaw) * back, tz = v.z + Math.cos(yaw) * back, ty = v.y + up;
       if (!this.chaseInit) { this.chase.set(tx, ty, tz); this.chaseInit = true; }
       const k = Math.min(1, dt * 6); this.chase.x += (tx - this.chase.x) * k; this.chase.y += (ty - this.chase.y) * k; this.chase.z += (tz - this.chase.z) * k;
@@ -575,7 +656,7 @@ export class Game {
   /** Cadeia de objetivos do CP02 + GPS (rota no minimapa, seta/distância no HUD, feixe no mundo). */
   private updatePatrol(dt: number, prompt = ''): void {
     const L = this.layout; const pl = this.player; const px = pl.pos.x, pz = pl.pos.z;
-    let target: { name: string; x: number; z: number } | null = null;
+    let target: { name: string; x: number; z: number; y?: number } | null = null;
     const tt = this.tac.gpsTarget(); const occOn = !!tt;
     if (this.stage === 0) target = { name: 'Viatura UOE-01', x: this.vehicle.x, z: this.vehicle.z };
     else if (tt) target = tt;
@@ -588,7 +669,8 @@ export class Game {
     // rota: recalcula a cada 1 s ou quando o jogador anda 8 m
     this.routeT -= dt;
     if (target && this.stage > 0 && (this.routeT <= 0 || Math.hypot(px - this.routeFrom.x, pz - this.routeFrom.z) > 8)) {
-      this.gpsRoute = route(this.net, px, pz, target.x, target.z, this.mode === 'car').points; this.routeT = 1; this.routeFrom = { x: px, z: pz };
+      const viaMorro = !!this.tac.morroOp || this.morro.inZone(target.x, target.z, 1) || this.morro.inZone(px, pz, 1);
+      this.gpsRoute = viaMorro ? this.tac.sp.gpsRoute(px, pz, target.x, target.z, this.mode === 'car') : route(this.net, px, pz, target.x, target.z, this.mode === 'car').points; this.routeT = 1; this.routeFrom = { x: px, z: pz };
     } else if (!target || this.stage === 0) this.gpsRoute = null;
     let gps: { name: string; dist: number; rel: number } | null = null;
     if (target) {
@@ -598,7 +680,7 @@ export class Game {
       let rel = Math.atan2(-(nx - px), -(nz - pz)) - camYaw; while (rel > Math.PI) rel -= Math.PI * 2; while (rel < -Math.PI) rel += Math.PI * 2;
       gps = { name: target.name, dist, rel };
     }
-    this.beam.visible = !!target && this.stage > 0; if (target && this.stage > 0) { this.beam.position.set(target.x, 0.05, target.z); const m = (this.beam.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial; m.opacity = 0.22 + Math.sin(this.simTime * 3) * 0.08; }
+    this.beam.visible = !!target && this.stage > 0; if (target && this.stage > 0) { this.beam.position.set(target.x, (target.y ?? 0) + 0.05, target.z); const m = (this.beam.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial; m.opacity = 0.22 + Math.sin(this.simTime * 3) * 0.08; }
     const markers = [{ x: this.vehicle.x, z: this.vehicle.z, color: '#ffffff', r: this.mode === 'car' ? 0 : 4 }];
     if (target && this.stage > 0) markers.push({ x: target.x, z: target.z, color: '#f0b040', r: 5 });
     const drive = this.mode === 'car' ? this.hudDrive : null;

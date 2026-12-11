@@ -81,7 +81,7 @@ export class Squad {
   rejoin(b: Bot, ctx: SquadCtx): boolean {
     const p = ctx.player; let fallback: { x: number; z: number } | null = null;
     for (let d = 5; d <= 14; d += 1.5) {
-      const q = this.trailPoint(p.x, p.z, d + b.slot * 0.7); if (!freeSpot(ctx.world, q.x, q.z, 0.35)) continue;
+      const q = this.trailPoint(p.x, p.z, d + b.slot * 0.7); if (!freeSpot(ctx.world, q.x, q.z, 0.35, p.y > 1 ? ctx.world.groundAt(q.x, q.z, 0.3, p.y + 0.6) : undefined)) continue;
       if (!fallback) fallback = q;
       if (!ctx.inView || !ctx.inView(q.x, q.z)) { fallback = q; break; }
     }
@@ -188,7 +188,7 @@ export class Squad {
   }
   private combat(b: Bot, s: Suspect, d: number, ctx: SquadCtx, out: SquadEvent[]): void {
     b.state = 'combat';
-    if (b.order !== 'hold' && b.order !== 'stack' && b.order !== 'cover' && (!b.cover || b.coverT <= 0)) { b.cover = findCover(ctx.world, b.x, b.z, s.x, s.z, 5, b.y); b.coverT = 5; }
+    if (b.order !== 'hold' && b.order !== 'stack' && b.order !== 'cover' && (!b.cover || b.coverT <= 0)) { b.cover = findCover(ctx.world, b.x, b.z, s.x, s.z, 5, b.y, s.y); b.coverT = 5; }
     const c = b.cover; let atCover = false;
     if (c) atCover = this.goTo(b, c.x, c.z, ctx, out, 0.35); else b.speed = 0;
     faceTo(b, s.x, s.z); b.pose = atCover || b.order === 'stack' ? 'crouchAim' : 'aim';

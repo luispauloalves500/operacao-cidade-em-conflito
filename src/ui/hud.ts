@@ -1,4 +1,5 @@
 /** HUD discreto (GDD §06): GPS com rota (CP02), velocímetro da viatura, objetivo sup. esq., minimapa inf. esq., vida/proteção, munição, retícula dinâmica, painel de desempenho. */
+import type { MorroLayout } from '../world/morroGen';
 import type { Layout } from '../world/layout';
 
 const $ = <T extends HTMLElement>(root: HTMLElement, sel: string) => root.querySelector(sel) as T;
@@ -6,7 +7,7 @@ export class Hud {
   readonly root: HTMLDivElement; private cross: HTMLElement; private hitEl: HTMLElement; private objB: HTMLElement;
   private ammoN: HTMLElement; private ammoR: HTMLElement; private ammoW: HTMLElement; private ammoSt: HTMLElement;
   private perf: HTMLElement; private toastEl: HTMLElement; private click: HTMLElement; private scope: HTMLElement;
-  private mini: HTMLCanvasElement; private mctx: CanvasRenderingContext2D; private map: HTMLCanvasElement; private mapScale = 1; private mapB = 1;
+  private mini: HTMLCanvasElement; private mctx: CanvasRenderingContext2D; private map: HTMLCanvasElement; private mapScale = 1; private mapX0 = -1; private mapZ0 = -1;
   private objS: HTMLElement; private gps: HTMLElement; private gpsArr: HTMLElement; private gpsN: HTMLElement; private gpsD: HTMLElement;
   private drive: HTMLElement; private kmh: HTMLElement; private gear: HTMLElement; private sir: HTMLElement; private dmg: HTMLElement; private prompt: HTMLElement; private ammo: HTMLElement;
   private route: [number, number][] | null = null; private markers: { x: number; z: number; color: string; r: number }[] = [];
@@ -14,7 +15,7 @@ export class Hud {
   constructor() {
     const r = document.createElement('div'); r.id = 'hud'; r.className = 'hidden';
     r.innerHTML = `<div id="scope"></div><div id="cross"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="d"></i></div><div id="hit"></div>
-      <div id="obj"><div class="h">OBJETIVO · CP04</div><div class="b"></div><div class="s"></div></div>
+      <div id="obj"><div class="h">OBJETIVO · CP05</div><div class="b"></div><div class="s"></div></div>
       <div id="gps" class="hidden"><div class="arr">▲</div><div class="n"></div><div class="d"></div></div>
       <div id="drive" class="hidden"><div><span class="kmh">0</span> <span class="u">KM/H</span></div><div class="row"><span class="g">N</span> · <span class="sir">SIRENE OFF</span></div><div class="dmg"><i></i></div></div>
       <div id="prompt" class="hidden"></div>
@@ -35,16 +36,25 @@ export class Hud {
   private set(el: HTMLElement, text: string): void { if (this.cache.get(el) !== text) { this.cache.set(el, text); el.textContent = text; } }
   show(v: boolean): void { this.root.classList.toggle('hidden', !v); }
   /** Pré-renderiza o mapa do bairro uma vez (o minimapa só gira/recorta essa imagem). */
-  bakeMap(L: Layout): void {
-    const B = L.bounds, S = 512; this.mapB = B; this.mapScale = S / (2 * B);
-    this.map.width = this.map.height = S; const c = this.map.getContext('2d')!; const k = this.mapScale;
-    const X = (x: number) => (x + B) * k;
-    c.fillStyle = '#2b3236'; c.fillRect(0, 0, S, S);
+  bakeMap(L: Layout, morro: MorroLayout | null = null): void {
+    const B = L.bounds, S = 512; const z0 = morro ? Math.min(-B, morro.rect.z0 - 12) : -B; this.mapX0 = -B; this.mapZ0 = z0; this.mapScale = S / (2 * B);
+    this.map.width = S; this.map.height = Math.round((B - z0) * this.mapScale); const c = this.map.getContext('2d')!; const k = this.mapScale;
+    const X = (x: number) => (x + B) * k; const Z = (z: number) => (z - z0) * k;
+    c.fillStyle = '#2b3236'; c.fillRect(0, 0, S, this.map.height); c.save(); c.translate(0, Z(-B));
     c.fillStyle = '#56606a'; for (const b of L.blocks) c.fillRect(X(b.x0), X(b.z0), (b.x1 - b.x0) * k, (b.z1 - b.z0) * k);
     for (const b of L.buildings) { c.fillStyle = b.shop >= 0 ? '#a08a5a' : '#8c949a'; c.fillRect(X(b.x0), X(b.z0), (b.x1 - b.x0) * k, (b.z1 - b.z0) * k); }
     c.fillStyle = '#5d7d49'; for (const t of L.trees) { c.beginPath(); c.arc(X(t.x), X(t.z), 2.5, 0, 7); c.fill(); }
     c.fillStyle = '#e0a23a'; for (const t of L.targets) c.fillRect(X(t.x) - 1.5, X(t.z) - 1.5, 3, 3);
     const bat = L.buildings.find((b) => b.special === 'batalhao'); if (bat) { c.fillStyle = '#2f6f80'; c.fillRect(X(bat.x0), X(bat.z0), (bat.x1 - bat.x0) * k, (bat.z1 - bat.z0) * k); }
+    c.restore();
+    if (morro) { // CP05: Morro do Cruzeiro (estrada, largo, becos, casas, casa do dono)
+      const R = (r: { x0: number; z0: number; x1: number; z1: number }) => c.fillRect(X(r.x0), Z(r.z0), (r.x1 - r.x0) * k, (r.z1 - r.z0) * k);
+      c.fillStyle = '#3c4a3a'; R(morro.rect); c.fillStyle = '#6a6458'; for (const t of morro.terraces) R({ x0: morro.favela.x0, x1: morro.favela.x1, z0: t.becoZ0, z1: t.becoZ1 });
+      for (const st of morro.stairs) R({ x0: st.x0, x1: st.x1, z0: st.zTop, z1: st.zBot });
+      R(morro.largo); c.fillStyle = '#56606a'; const w = morro.roadW / 2; for (const sg of morro.road) R(sg.axis === 'z' ? { x0: sg.c - w, x1: sg.c + w, z0: Math.min(sg.a, sg.b), z1: Math.max(sg.a, sg.b) } : { x0: Math.min(sg.a, sg.b) - w, x1: Math.max(sg.a, sg.b) + w, z0: sg.c - w, z1: sg.c + w });
+      for (const h of morro.houses) { c.fillStyle = h.style === 'tijolo' ? '#9a6a4e' : '#a49a88'; R(h); }
+      c.fillStyle = '#7a2a2a'; R(morro.compound);
+    }
   }
   private tagEls: HTMLElement[] = [];
   /** CP03: vida/proteção, utilitários, painel da equipe, etiquetas no mundo, clarão e dano. */
@@ -94,7 +104,7 @@ export class Hud {
     const c = this.mctx, R = 90;
     c.clearRect(0, 0, 180, 180); c.save(); c.beginPath(); c.arc(R, R, R - 2, 0, 7); c.clip();
     c.translate(R, R); c.rotate(yaw);
-    c.drawImage(this.map, -(x + this.mapB) * this.mapScale, -(z + this.mapB) * this.mapScale);
+    c.drawImage(this.map, -(x - this.mapX0) * this.mapScale, -(z - this.mapZ0) * this.mapScale);
     const k = this.mapScale; const P = (wx: number, wz: number): [number, number] => [(wx - x) * k, (wz - z) * k];
     if (this.route && this.route.length > 1) {
       c.lineJoin = 'round'; c.lineCap = 'round';

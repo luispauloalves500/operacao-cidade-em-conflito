@@ -20,6 +20,9 @@ import { roadYaw } from '../ai/traffic';
 import { PedView, POSES } from '../ai/pedView';
 import { rayCircles } from '../world/collision';
 import { SIDEWALK_H } from '../world/layout';
+import { MorroOp } from '../missions/morroOp';
+import { SpecialOp } from './special';
+import { type Gangster, yellGangster } from '../ai/gangster';
 import type { Row } from '../ui/menu';
 
 const SQUAD_LOOK = [{ skin: 0xc68642, name: 'Sgt. Vidal' }, { skin: 0x8d5524, name: 'Cb. Nunes' }, { skin: 0xe0ac69, name: 'Sd. Prado' }];
@@ -39,6 +42,12 @@ export class Tactical {
   nav!: NavGrid; galpao: Galpao | null = null; flee: FleeCar | null = null; wheel!: OrderWheel; kind: EncKind = ENC_ORDER[0]; encIdx = 0;
   nextDispatchT = -1; private chaseSite!: Incident & { yaw: number }; private fleeMesh!: THREE.Mesh; private farT = 0; private breachT = -1; private botDownT = [0, 0, 0];
   lastWheel: WheelId | null = null; navMs = 0; private prevPhase = 'dispatch';
+  // ---- CP05 ----
+  sp!: SpecialOp;
+  get morroOp(): MorroOp | null { return this.occ instanceof MorroOp ? this.occ : null; }
+  /** Grade de navegação ativa: a do morro quando o jogador está nele. */
+  navFor(x: number, z: number): NavGrid { return this.g.morro.inZone(x, z, -2) ? this.g.morro.nav : this.nav; }
+  get bounds(): number { return this.morroOp || this.g.morro.inZone(this.g.player.pos.x, this.g.player.pos.z, 8) ? 400 : this.g.net.bounds - 3; }
   constructor(private g: Game) { this.loadout = loadLoadout(); }
 
   init(): void {
@@ -67,14 +76,14 @@ export class Tactical {
     this.setDoor(false);
     // carro do fugitivo (1 draw call, só visível na perseguição)
     this.fleeMesh = new THREE.Mesh(carGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x8c1d1d, roughness: 0.4, metalness: 0.3 })); this.fleeMesh.castShadow = true; this.fleeMesh.visible = false; g.scene.add(this.fleeMesh);
-    this.wheel = new OrderWheel(document.body);
+    this.wheel = new OrderWheel(document.body); this.sp = new SpecialOp(g, this);
     this.occ = this.makeOcc(this.kind);
     // render: 1 InstancedMesh para todos os atores (≤ 12), armas e provas instanciadas
-    this.actorView = new PedView(12); g.scene.add(this.actorView.mesh);
+    this.actorView = new PedView(40); g.scene.add(this.actorView.mesh);
     const gunGeo = new THREE.BoxGeometry(0.05, 0.08, 0.36); gunGeo.translate(0, 0, -0.08);
     const metal = new THREE.MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.45, metalness: 0.6 });
-    this.gunView = new THREE.InstancedMesh(gunGeo, metal, 16); this.gunView.frustumCulled = false; this.gunView.count = 0; g.scene.add(this.gunView);
-    const evGeo = new THREE.BoxGeometry(0.06, 0.12, 0.3); this.evView = new THREE.InstancedMesh(evGeo, new THREE.MeshStandardMaterial({ color: 0x2a2a2c, roughness: 0.4, metalness: 0.6, emissive: 0x3a2400 }), 8); this.evView.frustumCulled = false; this.evView.count = 0; g.scene.add(this.evView);
+    this.gunView = new THREE.InstancedMesh(gunGeo, metal, 40); this.gunView.frustumCulled = false; this.gunView.count = 0; g.scene.add(this.gunView);
+    const evGeo = new THREE.BoxGeometry(0.06, 0.12, 0.3); this.evView = new THREE.InstancedMesh(evGeo, new THREE.MeshStandardMaterial({ color: 0x2a2a2c, roughness: 0.4, metalness: 0.6, emissive: 0x3a2400 }), 24); this.evView.frustumCulled = false; this.evView.count = 0; g.scene.add(this.evView);
     const gm = new THREE.MeshStandardMaterial({ color: 0x3d4a3a, roughness: 0.6, metalness: 0.3 });
     for (let i = 0; i < 2; i++) { const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.12, 8), gm); mesh.visible = false; g.scene.add(mesh); this.grenades.push({ mesh, pos: new THREE.Vector3(), vel: new THREE.Vector3(), t: 0, live: false }); }
     this.applyLoadout(false);
@@ -121,11 +130,11 @@ export class Tactical {
   // ---------- simulação ----------
   private targets(): Target[] {
     const g = this.g, p = g.player.pos; const inCar = g.mode === 'car';
-    const t: Target[] = [{ id: 0, x: p.x, y: inCar ? g.vehicle.y : p.y, z: p.z, alive: this.vitals.alive, crouch: !inCar && g.player.crouching, moving: g.player.horizontalSpeed > 1.5, isPlayer: true }];
+    const t: Target[] = [{ id: 0, x: p.x, y: inCar ? g.vehicle.y + (g.seat === 'gunner' ? 1.9 : 0) : p.y, z: p.z, alive: this.vitals.alive, crouch: inCar ? g.seat === 'gunner' : g.player.crouching, moving: g.player.horizontalSpeed > 1.5, isPlayer: true }];
     for (const b of this.squad.bots) if (b.active && b.state !== 'down') t.push({ id: 1 + b.slot, x: b.x, y: b.y, z: b.z, alive: true, crouch: b.pose === 'crouchAim', moving: b.speed > 1, isPlayer: false });
     return t;
   }
-  sctx(): SuspectCtx { return { world: this.g.district.collision, rng: this.rng, targets: this.targets(), bounds: this.g.net.bounds - 3, noise: this.noise }; }
+  sctx(): SuspectCtx { return { world: this.g.district.collision, rng: this.rng, targets: this.targets(), bounds: this.bounds, noise: this.noise }; }
   private inView = (x: number, z: number): boolean => { const c = this.g.camera.position; if (Math.hypot(x - c.x, z - c.z) > 45) return false; return this.frustum.containsPoint(this.v.set(x, 1, z)); };
 
   update(dt: number): void {
@@ -139,18 +148,19 @@ export class Tactical {
     // próximo chamado do rádio
     if (this.nextDispatchT > 0) { this.nextDispatchT -= dt; if (this.nextDispatchT <= 0) this.dispatchNext(); }
     this.updateChase(dt);
-    if (this.breachT > 0) { this.breachT -= dt; if (this.breachT <= 0) this.openDoor('A equipe arrombou a porta'); }
+    if (this.breachT > 0) { this.breachT -= dt; if (this.breachT <= 0) { if (this.morroOp) this.sp.breachGate('A equipe arrombou o portão'); else this.openDoor('A equipe arrombou a porta'); } }
     const near = Math.hypot(pl.pos.x - cc.x, pl.pos.z - cc.z) < 130;
     const sctx = this.sctx(); this.sevents.length = 0;
-    if (near && (occ.phase === 'onsite' || occ.phase === 'report')) for (const s of occ.suspects) updateSuspect(s, dt, sctx, this.sevents); // no despacho ficam no roteiro (tiros no estande não espantam)
+    if (this.morroOp) this.sp.update(dt);
+    else if (near && (occ.phase === 'onsite' || occ.phase === 'report')) for (const s of occ.suspects) updateSuspect(s, dt, sctx, this.sevents); // no despacho ficam no roteiro (tiros no estande não espantam)
     else if (near) for (const s of occ.suspects) if (s.state === 'cuffed' || s.state === 'kneel' || s.state === 'down') updateSuspect(s, dt, sctx, this.sevents);
     this.noise = null;
     for (const e of this.sevents) this.onSuspectEvent(e);
     // equipe
     const civ: { x: number; z: number }[] = []; for (const pd of g.peds.active) if (pd.state !== 'down' && Math.abs(pd.x - pl.pos.x) < 40 && Math.abs(pd.z - pl.pos.z) < 40) civ.push(pd);
     this.qevents.length = 0;
-    this.squad.update(dt, { world: g.district.collision, rng: this.rng, bounds: g.net.bounds - 3, player: { x: inCar ? g.vehicle.x : pl.pos.x, y: inCar ? g.vehicle.y : pl.pos.y, z: inCar ? g.vehicle.z : pl.pos.z, yaw: inCar ? g.vehicle.yaw : pl.yaw, alive: this.vitals.alive, inCar },
-      suspects: occ.suspects, victims: occ.victims, civilians: civ, suspectCtx: sctx, profile: this.loadout.profile, inView: this.inView, nav: this.nav }, this.qevents);
+    this.squad.update(dt, { world: g.district.collision, rng: this.rng, bounds: this.bounds, player: { x: inCar ? g.vehicle.x : pl.pos.x, y: inCar ? g.vehicle.y : pl.pos.y, z: inCar ? g.vehicle.z : pl.pos.z, yaw: inCar ? g.vehicle.yaw : pl.yaw, alive: this.vitals.alive, inCar },
+      suspects: occ.suspects, victims: occ.victims, civilians: civ, suspectCtx: sctx, profile: this.loadout.profile, inView: this.inView, nav: this.navFor(inCar ? g.vehicle.x : pl.pos.x, inCar ? g.vehicle.z : pl.pos.z) }, this.qevents);
     for (const e of this.qevents) this.onSquadEvent(e);
     this.updateGrenades(dt);
     // ocorrência
@@ -162,29 +172,33 @@ export class Tactical {
   }
   private onPhase(ph: string): void {
     const g = this.g;
-    if (ph === 'onsite') { const k = this.occ.kind; g.sfx.radio(); g.hud.toast(`NO LOCAL<br><small>${k === 'perseguicao' ? 'Veículo à vista · aproxime-se' : k === 'abordagem' ? 'Aborde: comando verbal (F), revista (E)' : k === 'resistencia' ? 'Empilhe na porta (Tab → Empilhar) e entre' : 'Identifique ameaças pelo comportamento'}</small>`, 3.5); }
-    else if (ph === 'report') { g.sfx.ding(); g.hud.toast('LOCAL SEGURO<br><small>Volte à viatura e envie o relatório</small>', 3.5); }
+    if (ph === 'onsite') { const k = this.occ.kind; g.sfx.radio(); g.hud.toast(`${k === 'morro' ? 'LARGO DA ENTRADA' : 'NO LOCAL'}<br><small>${k === 'morro' ? 'Desembarque e suba pelos becos com a equipe · cuidado com os moradores' : k === 'perseguicao' ? 'Veículo à vista · aproxime-se' : k === 'abordagem' ? 'Aborde: comando verbal (F), revista (E)' : k === 'resistencia' ? 'Empilhe na porta (Tab → Empilhar) e entre' : 'Identifique ameaças pelo comportamento'}</small>`, 3.5); }
+    else if (ph === 'report') { g.sfx.ding(); g.hud.toast(this.morroOp ? `${this.morroOp.outcome === 'capture' ? 'DONO DO MORRO CAPTURADO' : 'DONO DO MORRO NEUTRALIZADO'}<br><small>Área segura · relatório pelo rádio</small>` : 'LOCAL SEGURO<br><small>Volte à viatura e envie o relatório</small>', 3.5); }
     else if (ph === 'failed') { g.sfx.radio(); this.showReport(); }
   }
   private shooterPos(a: Actor): THREE.Vector3 { const f = -Math.sin(a.yaw), z = -Math.cos(a.yaw); return new THREE.Vector3(a.x + f * 0.5 + Math.cos(a.yaw) * 0.12, a.y + (a.pose === 'crouchAim' ? 1.05 : 1.38) * a.height, a.z + z * 0.5 - Math.sin(a.yaw) * 0.12); }
   /** Disparo de NPC: a viatura bloqueia (corrige balas atravessando o carro). */
-  private npcShot(from: THREE.Vector3, to: THREE.Vector3, hit: boolean, kind: string): boolean {
+  private npcShot(from: THREE.Vector3, to: THREE.Vector3, hit: boolean, kind: string, dmg = 0): boolean {
     const g = this.g; const d = this.v.copy(to).sub(from); const len = d.length(); d.normalize();
     const vc = rayCircles(from, d, len, g.vehicle.circles(), g.vehicle.y + 0.15);
     let end = to.clone(); let ok = hit;
-    if (vc !== null && vc < len - 0.3) { end = from.clone().addScaledVector(d, vc); ok = false; g.fx.impact(end, d.clone().negate(), true); }
+    if (vc !== null && vc < len - 0.3) { end = from.clone().addScaledVector(d, vc); ok = false; g.fx.impact(end, d.clone().negate(), true); if (dmg && hit && g.mode === 'car') { g.vehicle.hitBullet(dmg); this.sp.stats.vehicleHits++; if (Math.random() < 0.3) g.sfx.thud(); } }
     else if (!hit) end.add(new THREE.Vector3((Math.random() - 0.5) * 1.6, (Math.random() - 0.3) * 1.2, (Math.random() - 0.5) * 1.6));
     g.fx.tracer(from, end); g.fx.muzzle(from); g.sfx.shotAt(kind, from.distanceTo(g.camera.position));
     return ok;
   }
+  handleSuspectEvent(e: SuspectEvent): void { this.onSuspectEvent(e); }
+  makeNoise(x: number, z: number, r: number): void { this.noise = { x, z, r }; }
+  restoreVitals(hp: number, armor: number, flash: number, med: number, cuffs: number): void { this.vitals = new Vitals(100, armor, this.loadout.helmet); this.vitals.hp = hp; this.flashbangs = flash; this.medkits = med; this.cuffs = cuffs; this.white = 0; this.hurt = 0; }
+  afterRestore(): void { this.prevPhase = this.occ.phase; this.reportShown = false; this.botDownT = [0, 0, 0]; this.releaseHold(); this.wheel.cancel(); for (const gr of this.grenades) { gr.live = false; gr.mesh.visible = false; } }
   private onSuspectEvent(e: SuspectEvent): void {
     const g = this.g, occ = this.occ;
     if (e.type === 'shot') {
       const tp = new THREE.Vector3(e.target.x, e.target.y + (e.target.crouch ? 0.9 : 1.3), e.target.z);
-      const hit = this.npcShot(this.shooterPos(e.s), tp, e.hit, 'cr5');
+      const hit = this.npcShot(this.shooterPos(e.s), tp, e.hit, 'cr5', e.dmg);
       g.peds.alarm(e.s.x, e.s.z, 40);
       if (!hit) return;
-      if (e.target.isPlayer && g.mode === 'foot') { this.vitals.damage(e.dmg); this.hurt = Math.min(1, this.hurt + 0.55); g.sfx.hurt(); if (!this.vitals.alive) this.playerDown(); }
+      if (e.target.isPlayer && (g.mode === 'foot' || g.seat === 'gunner')) { this.vitals.damage(e.dmg * (g.mode === 'car' ? 0.4 : 1)); /* escotilha: escudo protege o atirador */ this.hurt = Math.min(1, this.hurt + 0.55); g.sfx.hurt(); if (!this.vitals.alive) this.playerDown(); }
       else { const b = this.squad.bots[e.target.id - 1]; if (b) { b.vitals.damage(e.dmg); if (!b.vitals.alive) { occ.conduct.botsDown++; g.hud.toast(`${b.name.toUpperCase()} FERIDO<br><small>Segure E perto dele para socorrer</small>`, 2.5); } } }
     } else if (e.type === 'drop') { const y = g.district.collision.groundAt(e.x, e.z, 0.2, e.s.y + 0.6); occ.addEvidence(e.x, y, e.z); }
     else if (e.type === 'surrender') { this.stats.surrenders++; g.hud.toast('SUSPEITO SE RENDEU<br><small>Aproxime-se e segure E para algemar</small>', 2.5); }
@@ -258,6 +272,7 @@ export class Tactical {
       else if (s.state === 'kneel' && s.frisk === 'clean' && d < 2) list.push({ kind: 'release', label: 'Liberar (nada encontrado)', hold: 0, ref: s, d: d - 0.3 });
     }
     if (this.galpao && !this.galpao.open && this.occ.kind === 'resistencia') { const dr = this.galpao.doorRect; const d = dist((dr[0] + dr[2]) / 2, (dr[1] + dr[3]) / 2); if (d < 2.4) list.push({ kind: 'door', label: 'Arrombar a porta', hold: 1.0, ref: null, d }); }
+    if (this.morroOp && this.sp.gateClosed) { const c = this.sp.gateCenter(); const d = Math.hypot(c.x - p.x, c.z - p.z); if (d < 2.8 && Math.abs(p.y - c.y) < 1.5) list.push({ kind: 'door', label: 'Arrombar o portão', hold: 1.0, ref: null, d }); }
     if (!list.length) return null; list.sort((a, b) => (a.d - (a.kind === 'secure' ? 0.6 : 0)) - (b.d - (b.kind === 'secure' ? 0.6 : 0))); return list[0];
   }
   private complete(c: Cand): void {
@@ -266,11 +281,11 @@ export class Tactical {
     else if (c.kind === 'frisk') this.doFrisk(c.ref as Suspect);
     else if (c.kind === 'release') { if (release(c.ref as Suspect)) { g.sfx.radio(); g.hud.toast('INDIVÍDUO LIBERADO<br><small>Abordagem registrada sem ocorrência</small>', 2.5); this.occ.note('Abordado liberado após revista.'); } }
     else if (c.kind === 'tackle') { if (tackle(c.ref as Suspect)) { this.stats.tackles++; g.sfx.thud(); g.hud.toast('SUSPEITO IMOBILIZADO<br><small>Revistar / algemar</small>', 2); } }
-    else if (c.kind === 'door') this.openDoor('Porta arrombada');
+    else if (c.kind === 'door') { if (this.morroOp) this.sp.breachGate(); else this.openDoor('Porta arrombada'); }
     else if (c.kind === 'cuff' && this.cuffs > 0) { const cs = c.ref as Suspect; if (this.occ.kind === 'abordagem' && cs.frisk === 'clean') { this.occ.conduct.unjustified++; g.hud.toast('PRISÃO SEM FUNDAMENTO<br><small>Nada foi encontrado na revista · conduta registrada</small>', 2.5); } if (cuff(cs)) { this.cuffs--; this.stats.cuffs++; g.sfx.cuff(); g.hud.toast('SUSPEITO ALGEMADO<br><small>Prisão registrada</small>', 2); this.occ.note(`${(c.ref as Suspect).name} detido.`); } }
     else if (c.kind === 'revive') { const b = c.ref as Bot; b.vitals.revive(45); b.state = 'idle'; b.pose = 'walk'; g.sfx.ding(); g.hud.toast(`${b.name.toUpperCase()} SOCORRIDO`, 2); }
     else if (c.kind === 'attend') { (c.ref as Victim).attended = true; g.sfx.ding(); g.hud.toast('VÍTIMA ATENDIDA<br><small>Encaminhada com segurança</small>', 2); }
-    else if (c.kind === 'secure') { (c.ref as Evidence).secured = true; g.sfx.reload(false); g.hud.toast('ARMA APREENDIDA<br><small>Prova registrada</small>', 2); }
+    else if (c.kind === 'secure') { const ev = c.ref as Evidence; ev.secured = true; g.sfx.reload(false); g.hud.toast(ev.label.startsWith('Contabilidade') ? 'CONTABILIDADE APREENDIDA<br><small>Prova principal da operação</small>' : 'ARMA APREENDIDA<br><small>Prova registrada</small>', 2); }
   }
   yell(): void {
     const g = this.g, cam = g.camera.position; this.yellCd = 0.8; this.occ.conduct.yells++; this.stats.yells++; g.sfx.yell();
@@ -279,7 +294,7 @@ export class Tactical {
       if (!s.active) continue; const d = Math.hypot(s.x - cam.x, s.z - cam.z); if (d > 26) continue;
       const vis = los(g.district.collision, cam.x, cam.y, cam.z, s.x, s.y + 1.4, s.z); if (!vis && d > 9) continue;
       const dir = this.v.set(s.x - cam.x, s.y + 1.2 - cam.y, s.z - cam.z).normalize(); const aimed = vis && dir.dot(fwd) > 0.985;
-      const r = yellAt(s, sctx, aimed, 1); if (r !== 'none') heard++; if (r === 'comply') { comply++; this.stats.surrenders++; }
+      const r = this.morroOp ? yellGangster(s as Gangster, this.sp.gctx(), aimed) : yellAt(s, sctx, aimed, 1); if (r !== 'none') heard++; if (r === 'comply') { comply++; this.stats.surrenders++; }
     }
     g.hud.toast(`<b>“POLÍCIA! MÃOS NA CABEÇA!”</b>${comply ? `<br><small>${comply} suspeito(s) obedeceu(ram)</small>` : heard ? '<br><small>Sem resposta — aumente a pressão</small>' : ''}`, 1.8);
     g.peds.alarm(cam.x, cam.z, 12);
@@ -349,18 +364,23 @@ export class Tactical {
   // ---------- relatório ----------
   showReport(): void {
     const g = this.g, occ = this.occ, sc = occ.score(); const failed = occ.phase === 'failed';
-    const mm = Math.floor(occ.time / 60), ss = Math.floor(occ.time % 60);
+    const mm = Math.floor(occ.time / 60), ss = Math.floor(occ.time % 60); const mo = this.morroOp;
+    const tbl = mo ? `<tr><td>Objetivos (captura 22 · neutralização 14 + bandidos)</td><td>${sc.objectives}/30</td></tr>` : `<tr><td>Objetivos</td><td>${sc.objectives}/30</td></tr>`;
     const body = `<div class="report"><span class="grade">${sc.grade}</span>
       <b>${occ.name}</b><br>${failed ? `<span style="color:#ff7a5a">Falhou: ${occ.failReason}</span>` : 'Concluída'} · tempo ${mm}:${String(ss).padStart(2, '0')}
-      <table><tr><td>Objetivos</td><td>${sc.objectives}/30</td></tr><tr><td>Proteção de civis</td><td>${sc.civilians}/30</td></tr><tr><td>Provas</td><td>${sc.evidence}/20</td></tr>
+      <table>${tbl}<tr><td>${mo ? 'Proteção de moradores' : 'Proteção de civis'}</td><td>${sc.civilians}/30</td></tr><tr><td>Provas</td><td>${sc.evidence}/20</td></tr>
       <tr><td>Equipe</td><td>${sc.team}/10</td></tr><tr><td>Conduta</td><td>${sc.conduct}/10</td></tr><tr><td>Bônus</td><td>+${sc.bonus}</td></tr><tr><td><b>Total</b></td><td><b>${sc.total}</b></td></tr></table>
       <small>${sc.lines.join('<br>')}</small></div>`;
-    const rows: Row[] = [
+    const rows: Row[] = mo ? [
+      ...(failed && this.sp.hasCheckpoint ? [{ id: 'checkpoint', label: `Voltar ao checkpoint (${mo.L.checkpoints[mo.cp]?.name ?? ''})`, confirm: () => { this.sp.restoreCheckpoint(); g.resumeGame(); } }] : []),
+      { id: 'again', label: 'Repetir operação (do início)', confirm: () => g.restartOccurrence() },
+      { id: 'cont', label: 'Voltar ao batalhão (patrulha)', confirm: () => { this.sp.end(); g.respawnAtBase(); this.backToPatrol(); g.resumeGame(); } },
+    ] : [
       { id: 'again', label: 'Repetir ocorrência', confirm: () => g.restartOccurrence() },
       { id: 'cont', label: failed ? 'Voltar ao batalhão (patrulha)' : 'Voltar à patrulha (próximo chamado)', confirm: () => { if (failed) g.respawnAtBase(); this.backToPatrol(); g.resumeGame(); } },
     ];
     this.reportShown = true;
-    g.openScreen(() => g.menu.showCustom('report', `<h2>${failed ? 'Ocorrência falhou' : 'Relatório da ocorrência'}</h2>`, body, rows, null));
+    g.openScreen(() => g.menu.showCustom('report', `<h2>${failed ? (mo ? 'Operação falhou' : 'Ocorrência falhou') : (mo ? 'Relatório da operação especial' : 'Relatório da ocorrência')}</h2>`, body, rows, null));
   }
   get reportOpen(): boolean { return this.reportShown; }
   submitReport(): boolean { if (!this.occ.submitReport()) return false; this.g.sfx.radio(); this.showReport(); return true; }
@@ -370,13 +390,15 @@ export class Tactical {
     for (const gr of this.grenades) { gr.live = false; gr.mesh.visible = false; }
     const p = this.g.player.pos; this.squad.resetTrail(p.x, p.z);
     for (const b of this.squad.bots) { b.vitals = new Vitals(100, 50); b.state = 'idle'; b.order = 'follow'; b.goal = null; b.active = true; b.taskRef = null; b.x = p.x + (b.slot - 1) * 1.2; b.z = p.z + 2.5 + b.slot * 0.8; b.y = p.y; }
+    if (this.morroOp) this.sp.start();
     const ap = this.armoryPos; void ap;
   }
   /** Obstáculos para o trânsito (carros param para policiais e suspeitos). */
   obstacles(out: { x: number; z: number; r: number }[]): void { for (const a of [...this.occ.suspects, ...this.squad.bots, ...this.occ.victims]) if (a.active) out.push({ x: a.x, z: a.z, r: 0.4 }); if (this.flee && this.fleeMesh.visible) for (const c of this.flee.circles()) out.push({ x: c.x, z: c.z, r: c.r }); }
   /** Círculos do carro do fugitivo (colisão da viatura e do jogador a pé). */
   extraCircles(out: import('../world/collision').Circle[]): void { if (this.flee && this.fleeMesh.visible) for (const c of this.flee.circles()) out.push(c); }
-  gpsTarget(): { name: string; x: number; z: number } | null {
+  gpsTarget(): { name: string; x: number; z: number; y?: number } | null {
+    if (this.morroOp) return this.sp.gpsTarget();
     const o = this.occ; if (o.phase === 'dispatch' || o.phase === 'onsite') { const c = this.center(); return { name: o.kind === 'perseguicao' ? (o.carStopped ? 'Motorista' : 'Veículo suspeito') : o.kind === 'resistencia' ? 'Galpão (resistência)' : o.site.name, x: c.x, z: c.z }; }
     if (o.phase === 'report') return { name: 'Viatura UOE-01', x: this.g.vehicle.x, z: this.g.vehicle.z };
     return null;
@@ -387,7 +409,7 @@ export class Tactical {
   // ---------- CP04: encontros, roda de ordens, perseguição, galpão ----------
   /** Local de cada modelo de ocorrência. */
   siteFor(k: EncKind): Incident { const L = this.g.layout; return k === 'assalto' ? L.incident : k === 'abordagem' ? L.stop : k === 'resistencia' ? L.galpao : this.chaseSite; }
-  private makeOcc(k: EncKind): Occurrence { return new Occurrence(this.siteFor(k), 77 + ENC_ORDER.indexOf(k) * 101, SIDEWALK_H, k); }
+  private makeOcc(k: EncKind): Occurrence { if (k === 'morro') return new MorroOp(this.g.morroL, 505); return new Occurrence(this.siteFor(k), 77 + ENC_ORDER.indexOf(k) * 101, SIDEWALK_H, k); }
   /** Segmento de rua (eixo Z) a ~110 m do batalhão para o carro suspeito começar. */
   private pickChaseSite(): Incident & { yaw: number } {
     const n = this.g.net, sp = this.g.layout.spawn; let best = { name: 'VEÍCULO SUSPEITO', x: n.v[0].c, z: 0, nx: 0, nz: 1, yaw: 0 }, bs = Infinity;
@@ -399,7 +421,8 @@ export class Tactical {
   }
   /** Centro dinâmico da ocorrência (perseguição: o carro ou o motorista). */
   center(): { x: number; z: number } {
-    const o = this.occ; if (o.kind === 'perseguicao' && this.flee) { const d = o.suspects[0]; return d && d.active ? { x: d.x, z: d.z } : { x: this.flee.v.x, z: this.flee.v.z }; }
+    const o = this.occ; if (this.morroOp) { const t = this.sp.gpsTarget(); const p = this.g.player.pos; return t ?? { x: p.x, z: p.z }; }
+    if (o.kind === 'perseguicao' && this.flee) { const d = o.suspects[0]; return d && d.active ? { x: d.x, z: d.z } : { x: this.flee.v.x, z: this.flee.v.z }; }
     return { x: o.sx, z: o.sz };
   }
   private setDoor(open: boolean): void {
@@ -421,8 +444,10 @@ export class Tactical {
   }
   /** Novo chamado pelo rádio. */
   startEncounter(k: EncKind): void {
-    this.kind = k; this.encIdx = ENC_ORDER.indexOf(k); this.nextDispatchT = -1; this.reportShown = false; this.releaseHold();
+    const wasMorro = !!this.morroOp; if (wasMorro) this.sp.end();
+    this.kind = k; if (k !== 'morro') this.encIdx = ENC_ORDER.indexOf(k); this.nextDispatchT = -1; this.reportShown = false; this.releaseHold();
     this.occ = this.makeOcc(k); this.setupKind(); this.prevPhase = this.occ.phase;
+    if (k === 'morro') { this.squad.bots.forEach((b) => { b.vitals = new Vitals(100, 50); b.flashes = 1; }); this.vitals = new Vitals(100, armorValue(this.loadout), this.loadout.helmet); this.flashbangs = this.loadout.flashbangs; this.medkits = this.loadout.medkits; this.cuffs = HANDCUFFS; this.sp.start(); return; }
     this.g.sfx.radio(); this.g.hud.toast(`CENTRAL → UOE-01<br><small>${ENC_LABEL[k]}: ${this.occ.name} · siga o GPS</small>`, 4);
   }
   dispatchNext(): void { this.startEncounter(ENC_ORDER[(this.encIdx + 1) % ENC_ORDER.length]); }
@@ -454,9 +479,12 @@ export class Tactical {
           const s = this.occ.site; const dx = (gp.doorRect[0] + gp.doorRect[2]) / 2, dz = (gp.doorRect[1] + gp.doorRect[3]) / 2;
           if (Math.hypot(pt.x - dx, pt.z - dz) < 9 || Math.hypot(pl.pos.x - dx, pl.pos.z - dz) < 9) { pt = { x: dx + s.nx * 0.6, z: dz + s.nz * 0.6 }; yaw = Math.atan2(s.nx, s.nz); atDoor = true; }
         }
+        if (this.morroOp && this.sp.gateClosed) {
+          const c = this.sp.gateCenter(); if (Math.hypot(pt.x - c.x, pt.z - c.z) < 10 || Math.hypot(pl.pos.x - c.x, pl.pos.z - c.z) < 10) { pt = { x: c.x, z: c.z + 0.9 }; yaw = 0; atDoor = true; }
+        }
         const r = this.squad.order('stack', pt, yaw);
-        if (r === 'breach' && atDoor && gp && !gp.open) this.breachT = 0.9;
-        this.orderToast(r === 'breach' ? (atDoor ? 'ARROMBAR E ENTRAR' : 'ENTRAR / LIMPAR') : atDoor ? 'EMPILHAR NA PORTA' : 'EMPILHAR NO PONTO');
+        if (r === 'breach' && atDoor && ((gp && !gp.open && this.occ.kind === 'resistencia') || (this.morroOp && this.sp.gateClosed))) this.breachT = 0.9;
+        this.orderToast(r === 'breach' ? (atDoor ? 'ARROMBAR E ENTRAR' : 'ENTRAR / LIMPAR') : atDoor ? (this.morroOp ? 'EMPILHAR NO PORTÃO' : 'EMPILHAR NA PORTA') : 'EMPILHAR NO PONTO');
         break;
       }
       case 'arrest': {
@@ -515,7 +543,7 @@ export class Tactical {
     const n = this.actorView.update(all, cam, frustum, maxDist);
     let k = 0; const gm = this.gunView;
     for (const a of all) {
-      if (!a.active || a.pose === 'down' || k >= 16) continue;
+      if (!a.active || a.pose === 'down' || k >= 40) continue;
       const armed = a.kind === 'officer' || (a.kind === 'suspect' && (a as Suspect).hasWeapon); if (!armed) continue;
       if (Math.hypot(a.x - cam.position.x, a.z - cam.position.z) > maxDist) continue;
       const pose = POSES[a.pose]; const h = a.height; const aiming = pose[0] > 1 && pose[0] < 2;
@@ -525,7 +553,7 @@ export class Tactical {
       this.e.set(aiming ? 0 : -0.9, a.yaw, 0); this.q.setFromEuler(this.e); this.m.compose(this.v, this.q, this.s1); gm.setMatrixAt(k++, this.m);
     }
     gm.count = k; gm.instanceMatrix.needsUpdate = true;
-    let j = 0; for (const e of this.occ.evidence) { if (e.secured || j >= 8) continue; this.v.set(e.x, e.y + 0.035, e.z); this.e.set(0, e.id * 1.7, Math.PI / 2); this.q.setFromEuler(this.e); this.m.compose(this.v, this.q, this.s1); this.evView.setMatrixAt(j++, this.m); }
+    let j = 0; for (const e of this.occ.evidence) { if (e.secured || j >= 24) continue; this.v.set(e.x, e.y + 0.035, e.z); this.e.set(0, e.id * 1.7, Math.PI / 2); this.q.setFromEuler(this.e); this.m.compose(this.v, this.q, this.s1); this.evView.setMatrixAt(j++, this.m); }
     this.evView.count = j; this.evView.instanceMatrix.needsUpdate = true;
     return n;
   }
@@ -544,11 +572,12 @@ export class Tactical {
         else if ((s.state === 'kneel' || s.state === 'surrender') && this.occ.kind === 'abordagem') { t = s.frisk === 'none' ? 'ABORDADO · REVISTAR' : s.frisk === 'clean' ? 'NADA CONSTA · LIBERAR' : 'ARMA ENCONTRADA · ALGEMAR'; }
         else if (s.state === 'kneel' || s.state === 'surrender') { t = 'RENDIDO · ALGEMAR'; } else if (s.state === 'stunned') { t = 'ATORDOADO'; }
         else if (s.hasWeapon) { t = s.state === 'fight' ? 'AMEAÇA · ATIRANDO' : 'SUSPEITO ARMADO'; c = 'threat'; } else if (s.state !== 'idle') { t = s.state === 'flee' ? 'SUSPEITO EM FUGA' : 'SUSPEITO'; }
+        if (t && (s as Gangster).boss) t = `DONO DO MORRO · ${t}`;
         if (t) put(s.x, s.y + 2.05 * s.height - POSES[s.pose][4], s.z, t, c);
       }
-      for (const v of this.occ.victims) { const d = Math.hypot(v.x - cp.x, v.z - cp.z); if (v.active && d < 25) put(v.x, v.y + 1.6, v.z, v.attended ? 'VÍTIMA ATENDIDA' : 'VÍTIMA · ATENDER', 'vic'); }
+      for (const v of this.occ.victims) { const d = Math.hypot(v.x - cp.x, v.z - cp.z); if (v.active && d < 25) put(v.x, v.y + 1.6, v.z, (v as { civ?: boolean }).civ ? (v.vitals.alive ? 'MORADOR' : 'MORADOR FERIDO') : v.attended ? 'VÍTIMA ATENDIDA' : 'VÍTIMA · ATENDER', 'vic'); }
       for (const b of this.squad.bots) { const d = Math.hypot(b.x - cp.x, b.z - cp.z); if (b.active && d < 50 && d > 1.5) put(b.x, b.y + (b.state === 'down' ? 0.9 : 2.05 - POSES[b.pose][4]), b.z, b.state === 'down' ? `${b.name} · FERIDO` : b.name, b.state === 'down' ? 'threat' : 'team'); }
-      for (const e of this.occ.evidence) if (!e.secured && Math.hypot(e.x - cp.x, e.z - cp.z) < 12) put(e.x, e.y + 0.5, e.z, 'ARMA · APREENDER', 'ev');
+      for (const e of this.occ.evidence) if (!e.secured && Math.hypot(e.x - cp.x, e.z - cp.z) < 12) put(e.x, e.y + 0.5, e.z, e.label.startsWith('Contabilidade') ? 'CONTABILIDADE · APREENDER' : 'ARMA · APREENDER', 'ev');
     }
     // evita etiquetas sobrepostas: empurra para cima as que colidem
     tags.sort((a, b) => b.y - a.y);
@@ -572,7 +601,7 @@ export class Tactical {
       flee: this.flee ? { state: this.flee.state, hp: +this.flee.hp.toFixed(1), x: +this.flee.v.x.toFixed(2), z: +this.flee.v.z.toFixed(2), speed: +this.flee.v.speed.toFixed(2), dist: +this.flee.distance.toFixed(1), pits: this.flee.pits } : null,
       frisk: this.occ.suspects.map((s) => s.frisk), wheel: { open: this.wheel.open, sel: this.wheel.sel, last: this.lastWheel }, nav: { ms: +this.navMs.toFixed(1), searches: this.nav.searches, expansions: this.nav.expansions },
       bpath: this.squad.bots.map((b) => (b.path ? b.path.length : -1)), bflash: this.squad.bots.map((b) => b.flashes),
-      conduct: { ...this.occ.conduct }, stats: { ...this.stats }, loadout: { ...this.loadout }, armory: { ...this.armoryPos }, site: { x: this.occ.sx, z: this.occ.sz, nx: this.occ.site.nx, nz: this.occ.site.nz }, score: this.occ.score() };
+      conduct: { ...this.occ.conduct }, stats: { ...this.stats }, morro: this.sp.debug(), loadout: { ...this.loadout }, armory: { ...this.armoryPos }, site: { x: this.occ.sx, z: this.occ.sz, nx: this.occ.site.nx, nz: this.occ.site.nz }, score: this.occ.score() };
   }
 }
 export { SUSPECT_DMG };

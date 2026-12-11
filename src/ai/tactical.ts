@@ -35,18 +35,21 @@ export function lineBlockedByFriends(ax: number, az: number, bx: number, bz: num
   return false;
 }
 /** Ponto livre para uma cápsula (sem caixa sólida). */
-export function freeSpot(w: CollisionWorld, x: number, z: number, r = 0.4): boolean {
-  return !w.query(x - r, z - r, x + r, z + r).some((b) => b.maxY > 0.5 && b.minX < x + r && b.maxX > x - r && b.minZ < z + r && b.maxZ > z - r);
+export function freeSpot(w: CollisionWorld, x: number, z: number, r = 0.4, y?: number): boolean {
+  // y (CP05): altura do chão do ator — no morro o terreno é feito de caixas, então só conta o que está acima do pé
+  const lo = y === undefined ? 0.5 : y + 0.45, hi = y === undefined ? Infinity : y + 1.7;
+  return !w.query(x - r, z - r, x + r, z + r).some((b) => b.maxY > lo && b.minY < hi && b.minX < x + r && b.maxX > x - r && b.minZ < z + r && b.maxZ > z - r);
 }
 /** Cobertura: ponto próximo onde o corpo agachado (1,0 m) fica protegido da ameaça, mas a cabeça em pé (1,55 m) enxerga (para atirar). */
-export function findCover(w: CollisionWorld, fx: number, fz: number, tx: number, tz: number, maxR = 7, ground = 0.15): { x: number; z: number } | null {
-  let best: { x: number; z: number; s: number } | null = null;
+export function findCover(w: CollisionWorld, fx: number, fz: number, tx: number, tz: number, maxR = 7, ground = 0.15, ty = 0): { x: number; z: number } | null {
+  let best: { x: number; z: number; s: number } | null = null; const hill = ground > 1 || ty > 1;
   for (const r of [1.2, 2.2, 3.4, 5, maxR]) for (let k = 0; k < 16; k++) {
     const a = (k / 16) * Math.PI * 2; const x = fx + Math.cos(a) * r, z = fz + Math.sin(a) * r;
-    if (!freeSpot(w, x, z)) continue;
+    if (!freeSpot(w, x, z, 0.4, hill ? ground : undefined)) continue;
     const gy = w.groundAt(x, z, 0.35, ground + 0.5);
-    if (los(w, x, gy + 0.9, z, tx, 1.2, tz)) continue; // agachado ainda exposto
-    if (!los(w, x, gy + EYE + 0.15, z, tx, 1.3, tz) && !los(w, x + 0.6, gy + 1.2, z, tx, 1.3, tz) && !los(w, x - 0.6, gy + 1.2, z, tx, 1.3, tz)) continue; // sem ângulo para espiar
+    if (hill && Math.abs(gy - ground) > 0.6) continue; // outro patamar (beira de laje/arrimo)
+    if (los(w, x, gy + 0.9, z, tx, ty + 1.2, tz)) continue; // agachado ainda exposto
+    if (!los(w, x, gy + EYE + 0.15, z, tx, ty + 1.3, tz) && !los(w, x + 0.6, gy + 1.2, z, tx, ty + 1.3, tz) && !los(w, x - 0.6, gy + 1.2, z, tx, ty + 1.3, tz)) continue; // sem ângulo para espiar
     const s = r + Math.hypot(x - tx, z - tz) * 0.05; if (!best || s < best.s) best = { x, z, s };
   }
   return best ? { x: best.x, z: best.z } : null;

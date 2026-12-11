@@ -107,7 +107,7 @@ export function updateSuspect(s: Suspect, dt: number, ctx: SuspectCtx, out: Susp
       const vis = nearestTarget(s, ctx, true); const any = vis ?? nearestTarget(s, ctx, false);
       if (!any) { s.state = 'alert'; break; }
       if (s.vitals.hp < s.vitals.maxHp * 0.45 && s.timer <= 0) { s.timer = 3; if (roll(ctx.rng, 0.45)) { surrender(s); drop(); out.push({ type: 'surrender', s }); break; } }
-      if ((!s.cover || s.coverT <= 0)) { s.cover = findCover(ctx.world, s.x, s.z, any.t.x, any.t.z, 7, s.y); s.coverT = 4 + ctx.rng.next() * 2; }
+      if ((!s.cover || s.coverT <= 0)) { s.cover = findCover(ctx.world, s.x, s.z, any.t.x, any.t.z, 7, s.y, any.t.y); s.coverT = 4 + ctx.rng.next() * 2; }
       const c = s.cover; const dc = c ? Math.hypot(c.x - s.x, c.z - s.z) : 0;
       if (c && dc > 0.35) {
         const sp = 3.6; moveActor(ctx.world, s, ((c.x - s.x) / dc) * sp, ((c.z - s.z) / dc) * sp, dt, ctx.bounds); s.pose = 'aim';

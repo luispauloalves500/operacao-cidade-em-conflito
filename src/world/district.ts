@@ -22,8 +22,12 @@ export class District {
   readonly props: PropSet[] = [];
   readonly collision = new CollisionWorld(8);
   readonly materials: THREE.Material[] = []; carMaterial!: THREE.Material;
+  /** Materiais compartilhados (o morro do CP05 reaproveita as mesmas texturas). */
+  mats!: Record<'facade' | 'brick' | 'shop' | 'roof' | 'sidewalk' | 'asphalt' | 'detail' | 'sign' | 'marks' | 'prop' | 'car', THREE.Material>;
   readonly geometries: THREE.BufferGeometry[] = [];
   triangles = 0;
+  /** Faixa x [a,b] aberta no limite norte (estrada do morro). */
+  northGap: [number, number] = [0, 0];
   private wires!: THREE.LineSegments;
 
   constructor(readonly layout: Layout, private tex: CityTextures, preset: GraphicsPreset) {
@@ -42,7 +46,7 @@ export class District {
       prop: std({ vertexColors: true, roughness: 0.7 }),
       car: std({ vertexColors: true, roughness: 0.32, metalness: 0.35, envMapIntensity: 1.2 }),
     };
-    this.carMaterial = M.car;
+    this.carMaterial = M.car; this.mats = M;
     const rng = new Rng(layout.seed ^ 0x5eed);
     const B = layout.bounds; const nC = Math.ceil((2 * B) / CHUNK);
     type CB = Record<'facade' | 'brick' | 'shop' | 'roof' | 'sidewalk' | 'sign' | 'detail', GeoBuilder>;
@@ -79,7 +83,9 @@ export class District {
     }
     // limites invisíveis do mapa de teste
     const E = B - 0.5;
-    col.addRect(-B - 5, -B - 5, B + 5, -E, 0, 30, 'limite'); col.addRect(-B - 5, E, B + 5, B + 5, 0, 30, 'limite');
+    // CP05: abertura no limite norte para a estrada de acesso ao Morro do Cruzeiro (continuação da 3ª avenida)
+    const rr = layout.roads[2]; const rx = (rr.x0 + rr.x1) / 2; this.northGap = [rx - 4.8, rx + 4.8];
+    col.addRect(-B - 5, -B - 5, rx - 4.8, -E, 0, 30, 'limite'); col.addRect(rx + 4.8, -B - 5, B + 5, -E, 0, 30, 'limite'); col.addRect(-B - 5, E, B + 5, B + 5, 0, 30, 'limite');
     col.addRect(-B - 5, -B - 5, -E, B + 5, 0, 30, 'limite'); col.addRect(E, -B - 5, B + 5, B + 5, 0, 30, 'limite');
 
     // malhas por setor
