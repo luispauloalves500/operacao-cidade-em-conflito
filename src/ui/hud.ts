@@ -15,7 +15,7 @@ export class Hud {
   constructor() {
     const r = document.createElement('div'); r.id = 'hud'; r.className = 'hidden';
     r.innerHTML = `<div id="scope"></div><div id="cross"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="d"></i></div><div id="hit"></div>
-      <div id="obj"><div class="h">OBJETIVO · CP06</div><div class="b"></div><div class="s"></div><div id="career"></div></div>
+      <div id="obj"><div class="h">OBJETIVO · CP07</div><div class="b"></div><div class="s"></div><div id="career"></div></div>
       <div id="gps" class="hidden"><div class="arr">▲</div><div class="n"></div><div class="d"></div></div>
       <div id="drive" class="hidden"><div><span class="kmh">0</span> <span class="u">KM/H</span></div><div class="row"><span class="g">N</span> · <span class="sir">SIRENE OFF</span></div><div class="dmg"><i></i></div></div>
       <div id="prompt" class="hidden"></div>
@@ -38,13 +38,14 @@ export class Hud {
   setCareer(t: string): void { if (t === this.careerTxt) return; this.careerTxt = t; (this.careerEl ??= document.getElementById('career'))!.textContent = t; }
   show(v: boolean): void { this.root.classList.toggle('hidden', !v); }
   /** Pré-renderiza o mapa do bairro uma vez (o minimapa só gira/recorta essa imagem). */
-  bakeMap(L: Layout, morro: MorroLayout | null = null): void {
+  bakeMap(L: Layout, morro: MorroLayout | null = null, ext: { z1: number; sectors: { blocks: { x0: number; z0: number; x1: number; z1: number }[]; buildings: { x0: number; z0: number; x1: number; z1: number }[] }[] } | null = null): void {
     const B = L.bounds, S = 512; const z0 = morro ? Math.min(-B, morro.rect.z0 - 12) : -B; this.mapX0 = -B; this.mapZ0 = z0; this.mapScale = S / (2 * B);
-    this.map.width = S; this.map.height = Math.round((B - z0) * this.mapScale); const c = this.map.getContext('2d')!; const k = this.mapScale;
+    const zEnd = ext ? ext.z1 + 4 : B; this.map.width = S; this.map.height = Math.round((zEnd - z0) * this.mapScale); const c = this.map.getContext('2d')!; const k = this.mapScale;
     const X = (x: number) => (x + B) * k; const Z = (z: number) => (z - z0) * k;
     c.fillStyle = '#2b3236'; c.fillRect(0, 0, S, this.map.height); c.save(); c.translate(0, Z(-B));
     c.fillStyle = '#56606a'; for (const b of L.blocks) c.fillRect(X(b.x0), X(b.z0), (b.x1 - b.x0) * k, (b.z1 - b.z0) * k);
     for (const b of L.buildings) { c.fillStyle = b.shop >= 0 ? '#a08a5a' : '#8c949a'; c.fillRect(X(b.x0), X(b.z0), (b.x1 - b.x0) * k, (b.z1 - b.z0) * k); }
+    if (ext) for (const sc of ext.sectors) { c.fillStyle = '#56606a'; for (const b of sc.blocks) c.fillRect(X(b.x0), X(b.z0), (b.x1 - b.x0) * k, (b.z1 - b.z0) * k); c.fillStyle = '#868a84'; for (const b of sc.buildings) c.fillRect(X(b.x0), X(b.z0), (b.x1 - b.x0) * k, (b.z1 - b.z0) * k); }
     c.fillStyle = '#5d7d49'; for (const t of L.trees) { c.beginPath(); c.arc(X(t.x), X(t.z), 2.5, 0, 7); c.fill(); }
     c.fillStyle = '#e0a23a'; for (const t of L.targets) c.fillRect(X(t.x) - 1.5, X(t.z) - 1.5, 3, 3);
     const bat = L.buildings.find((b) => b.special === 'batalhao'); if (bat) { c.fillStyle = '#2f6f80'; c.fillRect(X(bat.x0), X(bat.z0), (bat.x1 - bat.x0) * k, (bat.z1 - bat.z0) * k); }

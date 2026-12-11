@@ -22,6 +22,8 @@ interface SState {
 }
 export class SectorStreamer {
   readonly group = new THREE.Group(); readonly exp: Expansion; readonly st: SState[];
+  /** Limiares por instância (a carga acompanha o alcance de visão do perfil gráfico: lo entra antes da neblina/plano distante). */
+  cfg = { ...LOD };
   budgetMs = 3; stats = { loads: 0, unloads: 0, hiSwaps: 0, loSwaps: 0, maxSliceMs: 0, jobsDone: 0 };
   private lampGeo = P.lampGeo(); private carGeo = P.carGeo();
   constructor(L: Layout, private d: District, private col: CollisionWorld, private lamps: LampLights | null) {
@@ -31,13 +33,14 @@ export class SectorStreamer {
   /** Ponto dentro da área da expansão (para limites do carro e das IAs). */
   inZone(x: number, z: number, m = 0): boolean { const e = this.exp; return x > -e.B - m && x < e.B + m && z > e.z0 - m && z < e.z1 + m; }
   setLampLights(l: LampLights): void { this.lamps = l; }
+  setRange(viewFar: number): void { this.cfg.load = Math.max(LOD.load, Math.ceil(viewFar + 8)); this.cfg.unload = this.cfg.load + 40; }
   /** Por quadro: estados de LOD por distância da câmera + fatia de montagem assíncrona. */
   update(x: number, z: number, force = false): void {
     for (const t of this.st) {
       const dist = rectDist(x, z, t.s.rect);
       // preparo do detalhe antes de precisar (sem pop-in)
-      if (!t.hiReady && !t.job && t.state !== 'off' && dist < LOD.prep) t.job = this.hiJob(t);
-      const next = force ? nextLod(nextLod(t.state, dist, t.hiReady), dist, t.hiReady) : nextLod(t.state, dist, t.hiReady);
+      if (!t.hiReady && !t.job && t.state !== 'off' && dist < this.cfg.prep) t.job = this.hiJob(t);
+      const next = force ? nextLod(nextLod(t.state, dist, t.hiReady, this.cfg), dist, t.hiReady, this.cfg) : nextLod(t.state, dist, t.hiReady, this.cfg);
       if (next !== t.state) this.transition(t, next);
     }
     // montagem assíncrona: um job por vez, dentro do orçamento

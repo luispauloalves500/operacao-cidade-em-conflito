@@ -47,6 +47,7 @@ try {
   await page.goto(URL0 + (URL0.includes('?') ? '&' : '?') + 'preset=medio', { waitUntil: 'load' });
   check('Mundo carregado e menu principal visível', await wait(() => window.__occ?.state === 'menu' && !document.getElementById('menu').classList.contains('hidden'), null, 120000), `${Date.now() - t0} ms (real)`);
   const boot = await page.evaluate(() => ({ boot: Math.round(window.__occBootMs), ready: Math.round(window.__occReadyMs) }));
+  await page.evaluate(() => { const w = window.__occ.world; w.events = false; w.paused = true; w.setHour(15); }); // CP07: relógio parado e sem eventos aleatórios nas seções CP01–CP06
   check('Tempo até o menu medido', boot.boot > 0, `${boot.boot} ms (inclui geração procedural; SwiftShader)`);
   const fresh = assets.filter((a) => a.s === 200);
   check('JS/CSS servidos com status 200 e MIME correto', fresh.length >= 3 && fresh.every((a) => (a.u.includes('.css') ? a.t.includes('css') : a.t.includes('javascript'))) && assets.every((a) => a.s === 200 || a.s === 304), fresh.map((a) => `${a.u} ${a.s} ${a.t.split(';')[0]}`).join(' | '));
@@ -611,6 +612,7 @@ try {
   const ex = await page.evaluate(async () => { const cr = window.__occ.career; const json = cr.sm.exportJSON(cr.c); const bad = await cr.importText('{"game":"outro"}'); const unchanged = cr.c.money; const mod = JSON.parse(json); mod.money = 123456; const ok = await cr.importText(JSON.stringify(mod)); const after = cr.c.money; const back = await cr.importText(json); return { len: json.length, bad, unchanged, ok, after, restored: cr.c.money, v: JSON.parse(json).schemaVersion }; });
   check('CP06: exportar/importar JSON validado (arquivo inválido recusado; válido aplicado)', ex.v === 3 && ex.bad.includes('RECUSADA') && ex.ok.includes('IMPORTADO') && ex.after === 123456 && ex.restored === ex.unchanged, JSON.stringify(ex));
   // salvar → recarregar a página → continuar
+  await page.evaluate(() => window.__occ.world.setHour(21.25)); // CP07: hora persistida no save v3
   const before = await C(); await page.evaluate(() => window.__occ.career.save('smoke'));
   await page.reload({ waitUntil: 'load' }); await page.waitForFunction(() => window.__occ?.state === 'menu', { timeout: 180000 });
   const lbl = await page.evaluate(() => document.querySelector('[data-id="play"]').textContent);
@@ -620,6 +622,91 @@ try {
   check('CP06: continuar entra no jogo com o equipamento da carreira', await wait(() => window.__occ.state === 'playing' && window.__occ.weapons.map((w) => w.def.id).join() === 'pt9,sm7,et1', null, 20000));
   playInfo.cp06 = { before, storage: await page.evaluate(() => window.__occ.career.storage) };
   console.log('CP06', JSON.stringify(playInfo.cp06));
+  }
+  // ===== CP07: mundo dinâmico — dia/noite, índices regionais, expansão por setores (streaming), eventos de rua =====
+  {
+  const E = (fn, a) => page.evaluate(fn, a);
+  const pk = async (id) => { await E((id) => window.__occ.menu.nav.focusId(id), id); await page.keyboard.press('Enter'); await frames(5); };
+  await E(() => { const w = window.__occ.world; w.events = false; w.paused = true; });
+  const sv = await E(() => { const c = window.__occ.career.c; return { v: c.schemaVersion, hour: c.world.hour, day: c.world.day, regs: Object.keys(c.regions).length }; });
+  check('CP07: save schema 3 com hora do mundo e índices regionais (hora restaurada após recarregar)', sv.v === 3 && Math.abs(sv.hour - 21.25) < 0.05 && sv.regs === 6, JSON.stringify(sv));
+  // rua com vista longa para as fotos
+  const spot = await E(() => { const g = window.__occ; const r = g.layout.roads.filter((q) => q.axis === 'z')[1]; const x = (r.x0 + r.x1) / 2; Object.assign(g.player.pos, { x: x + 2.2, y: 0, z: 40 }); g.lookAtPoint(x - 2, 2.5, -40); return { x }; });
+  await E(() => window.__occ.world.setHour(12.5)); await frames(12);
+  const day = await E(() => { const g = window.__occ; return { sun: g.sun.intensity, lamps: g.world.lamps.group.visible, hl: g.trafficView.lights.visible, hud: document.querySelector('#career').textContent, sky: g.sky.material.uniforms.top.value.getHex() }; });
+  await page.screenshot({ path: SHOTS + '29-dia.png' });
+  await E(() => window.__occ.world.setHour(22)); await frames(12);
+  const night = await E(() => { const g = window.__occ; return { sun: g.sun.intensity, lamps: g.world.lamps.group.visible, pools: g.world.lamps.count, hl: g.trafficView.lights.visible, beams: g.viatura.beams.visible, hud: document.querySelector('#career').textContent, sky: g.sky.material.uniforms.top.value.getHex(), fog: g.scene.fog.color.getHex() }; });
+  await page.screenshot({ path: SHOTS + '30-noite.png' });
+  check('CP07: dia — sol forte, postes apagados, faróis desligados; hora no HUD', day.sun > 2 && !day.lamps && !day.hl && day.hud.startsWith('12:30'), JSON.stringify(day));
+  check('CP07: noite — céu/neblina escuros, postes acesos (luz no chão), faróis dos carros e da viatura', night.sun < 0.6 && night.lamps && night.pools > 50 && night.hl && night.beams && night.hud.startsWith('22:00') && night.sky < day.sky && night.fog < 0x404040, JSON.stringify(night));
+  const adv = await E(() => { const g = window.__occ; const w = g.world; w.paused = false; const h0 = w.hour; g.stepSim(30); const h1 = w.hour; w.paused = true; return { h0, h1 }; });
+  check('CP07: o tempo passa (1 s real = 1 min de jogo)', Math.abs(adv.h1 - adv.h0 - 0.5) < 0.05, JSON.stringify(adv));
+  // descanso em casa avança o relógio até a manhã
+  const rs = await E(() => { const g = window.__occ; g.world.setHour(23); const d0 = g.world.day; g.career.rest(); return { h: g.world.hour, d: g.world.day - d0, saved: g.career.c.world.hour }; });
+  check('CP07: descansar em casa avança até 07:00 do dia seguinte (salvo)', rs.h === 7 && rs.d === 1 && rs.saved === 7, JSON.stringify(rs));
+  // bug do CP06: reforma (tapete) só com a compra
+  const rug = await E(() => { const g = window.__occ, cr = g.career; const r = cr.res; const a = { owns: cr.owns('casa_melhor'), vis: r.reform.visible, ok: cr.homeCheck() }; cr.c.owned.push('casa_melhor'); cr.applyAll(); const b = r.reform.visible; cr.c.owned = cr.c.owned.filter((i) => i !== 'casa_melhor'); cr.applyAll(); return { ...a, withBuy: b, after: r.reform.visible }; });
+  check('CP07: tapete/reforma da residência só aparece com "casa_melhor" (bug do CP06)', !rug.owns && !rug.vis && rug.ok && rug.withBuy && !rug.after, JSON.stringify(rug));
+  // eventos de rua: pesos por hora e índices
+  const wts = await E(() => { const g = window.__occ, w = g.world; const cnt = (h) => { w.setHour(h); const o = { briga: 0, veiculo: 0, ferido: 0, perturbacao: 0 }; for (let i = 0; i < 300; i++) { const p = w.planEvent(); if (p) o[p.sub]++; } return o; }; const r = { madrugada: cnt(23.5), tarde: cnt(14) }; w.setHour(21); return r; });
+  check('CP07: eventos de rua ponderados pela hora (perturbação/briga de madrugada) e pelos índices', wts.madrugada.perturbacao > wts.tarde.perturbacao * 2 && wts.tarde.ferido > wts.madrugada.ferido && Object.values(wts.tarde).every((v) => v > 0), JSON.stringify(wts));
+  // evento real: disparado na patrulha, atendido, relatório e recompensa, índices da área mudam
+  const ev0 = await E(() => { const g = window.__occ; const w = g.world; w.events = true; if (g.mode === 'car') g.exitCar(true); g.tac.occ.phase = 'done'; g.tac.backToPatrol(8); w.eventT = 0.3; g.stepSim(1); const o = g.tac.occ; return { kind: o.kind, sub: o.sub, name: o.name, phase: o.phase, money: g.career.c.money, done: g.career.c.progress.evento.done }; });
+  check('CP07: evento aleatório de rua surge na patrulha (antes do próximo chamado)', ev0.kind === 'evento' && !!ev0.sub && ev0.phase === 'dispatch', JSON.stringify(ev0));
+  await E(() => { const g = window.__occ; g.tac.startEvent('briga'); const o = g.tac.occ; const s = o.site; Object.assign(g.player.pos, { x: s.x + s.nx * 8 + s.nz * 2, y: 0.15, z: s.z + s.nz * 8 - s.nx * 2 }); g.lookAtPoint(o.sx, 1.1, o.sz); g.tac.squad.order('hold'); });
+  await frames(25); await page.screenshot({ path: SHOTS + '31-evento-rua.png' });
+  const evOn = await E(() => { const g = window.__occ; const o = g.tac.occ; return { phase: o.phase, n: o.suspects.length, obj: o.objective().title, region: g.world.regionAt(o.sx, o.sz) }; });
+  check('CP07: briga de rua no local (2 envolvidos, objetivo no HUD)', evOn.phase === 'onsite' && evOn.n === 2, JSON.stringify(evOn));
+  const reg0 = await E((id) => ({ ...window.__occ.career.c.regions[id] }), evOn.region);
+  await E(() => { const o = window.__occ.tac.occ; for (const s of o.suspects) { s.state = 'cuffed'; s.frisk = 'clean'; } });
+  const rep = await wait(() => window.__occ.menu.screen === 'report', null, 15000);
+  const evRep = await E((id) => { const g = window.__occ; const c = g.career.c; return { rep: document.querySelector('.report')?.textContent.slice(0, 120), done: c.progress.evento.done, money: c.money, reg: { ...c.regions[id] }, delta: g.world.lastDelta }; }, evOn.region);
+  check('CP07: evento gera relatório e recompensa na carreira', rep && evRep.rep.includes('Briga de rua') && evRep.done === ev0.done + 1 && evRep.money > ev0.money, JSON.stringify({ evRep, ev0 }));
+  check('CP07: resultado muda os índices da área (crime ↓, confiança e presença ↑)', evRep.reg.crime < reg0.crime && evRep.reg.presence > reg0.presence && evRep.delta?.region === evOn.region, JSON.stringify({ reg0, after: evRep.reg }));
+  await pk('cont'); await E(() => { window.__occ.world.events = false; window.__occ.world.eventT = -1; });
+  // efeitos dos índices: pedestres e efetivo do morro
+  const fx = await E(() => { const g = window.__occ, R = g.career.c.regions; const keep = JSON.stringify(R);
+    R.centro.trust = 10; const lo = g.world.alarmRadius(-50, -50, 35); R.centro.trust = 90; const hi = g.world.alarmRadius(-50, -50, 35);
+    R.morro.crime = 100; const full = g.tac['makeOcc']('morro').gang.length; R.morro.crime = 0; const few = g.tac['makeOcc']('morro').gang.length;
+    Object.assign(R, JSON.parse(keep)); return { lo, hi, full, few }; });
+  check('CP07: índices afetam pedestres (confiança baixa = fogem de mais longe) e o efetivo de bandidos do morro', fx.lo > fx.hi && fx.few < fx.full && fx.few >= 6, JSON.stringify(fx));
+  // mapa regional na tela de carreira
+  await page.keyboard.press('Escape'); await frames(3); await pk('career'); await pk('regions');
+  const map = await E(() => ({ scr: window.__occ.menu.screen, svg: !!document.querySelector('.regions svg'), rows: document.querySelectorAll('.regions table.reg tr').length, txt: document.querySelector('.regions')?.textContent.slice(0, 200) }));
+  check('CP07: mapa regional (crime · confiança · presença) na tela de carreira', map.scr === 'regions' && map.svg && map.rows === 7 && map.txt.includes('Morro do Cruzeiro'), JSON.stringify(map));
+  await page.screenshot({ path: SHOTS + '32-mapa-regional.png' });
+  await pk('back'); await pk('back'); await pk('resume'); await frames(3);
+  // expansão por setores: avenidas abertas ao sul, streaming com LOD e histerese
+  const open = await E(() => { const g = window.__occ, B = g.layout.bounds; const xs = g.layout.roads.filter((r) => r.axis === 'z').map((r) => (r.x0 + r.x1) / 2);
+    return { blocked: xs.filter((x) => g.district.collision.boxes.some((b) => b.maxY > 0.5 && b.minX < x && b.maxX > x && b.minZ < B + 1 && b.maxZ > B - 1)).length, barriers: g.layout.barriers.filter((b) => b.z > B - 3).length, cfg: g.sectors.cfg, far: g.scene.fog.far }; });
+  check('CP07: limite sul aberto — avenidas continuam no Setor Industrial (sem barreiras)', open.blocked === 0 && open.barriers === 0 && open.cfg.load >= open.far, JSON.stringify(open));
+  await E((x) => { const g = window.__occ; g.world.setHour(16.5); const B = g.layout.bounds; Object.assign(g.player.pos, { x: x.x + 1.5, y: 0, z: B - 60 }); g.lookAtPoint(x.x, 2, B + 100); }, spot);
+  await frames(6);
+  const s0 = await E(() => window.__occ.sectors.debug());
+  // caminha para dentro da expansão (passo a passo para o streaming agir entre quadros)
+  const walk = await E(async (x) => { const g = window.__occ, B = g.layout.bounds; const out = []; let maxDc = 0, maxTri = 0;
+    for (let z = B - 60; z <= B + 150; z += 15) { Object.assign(g.player.pos, { x: x.x + 1.5, y: 0, z }); g.lookAtPoint(x.x, 2, z + 100);
+      const f0 = g.frameCount; await new Promise((r) => { const t = () => (g.frameCount >= f0 + 4 ? r() : requestAnimationFrame(t)); t(); });
+      const i = g.renderer.info.render; maxDc = Math.max(maxDc, i.calls); maxTri = Math.max(maxTri, i.triangles); out.push(g.sectors.debug().map((d) => d.state[0]).join('')); }
+    return { seq: out, maxDc, maxTri, stats: g.sectors.stats }; }, spot);
+  await frames(30); await E((x) => { const g = window.__occ; g.lookAtPoint(x.x + 6, 3, g.layout.bounds + 260); }, spot); await frames(8);
+  await page.screenshot({ path: SHOTS + '33-setor-industrial.png' });
+  const s1 = await E(() => ({ d: window.__occ.sectors.debug(), dc: window.__occ.renderer.info.render.calls, tri: window.__occ.renderer.info.render.triangles }));
+  check('CP07: setores carregam em lo antes de chegar e trocam para hi só com o detalhe pronto (assíncrono)', s0.some((d) => d.state !== 'off') && s1.d.filter((d) => d.state === 'hi').every((d) => d.hiReady) && s1.d.some((d) => d.state === 'hi') && walk.stats.jobsDone >= 2, JSON.stringify({ s0, walk: walk.seq, s1: s1.d }));
+  check('CP07: montagem fatiada por quadro (sem travadas: fatia ≤ 25 ms no SwiftShader)', walk.stats.maxSliceMs <= 25, JSON.stringify(walk.stats));
+  check('CP07: dentro da expansão ≤ 250 draw calls e ≤ 350 mil triângulos', walk.maxDc <= 250 && walk.maxTri <= 350000 && s1.dc <= 250, JSON.stringify({ maxDc: walk.maxDc, maxTri: walk.maxTri, here: s1.dc }));
+  const col = await E(() => { const g = window.__occ, p = g.player.pos; const B = g.layout.bounds; const t = g.sectors.st.find((q) => q.state !== 'off'); const b = t?.s.buildings[0]; return { on: t?.colOn, ground: b ? g.district.collision.groundAt((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, 0.3, 50) : -1, z: p.z > B }; });
+  check('CP07: colisão dos setores ativa quando carregados (prédios sólidos)', col.on && col.ground > 3 && col.z, JSON.stringify(col));
+  // volta ao norte: setores distantes descarregam (colisão desligada) e recarregam ao voltar
+  const un = await E(async () => { const g = window.__occ; const B = g.layout.bounds; const tick = async () => { const f0 = g.frameCount; await new Promise((r) => { const t = () => (g.frameCount >= f0 + 3 ? r() : requestAnimationFrame(t)); t(); }); };
+    Object.assign(g.player.pos, { x: 100, y: 0, z: -B + 4 }); await tick(); const off = g.sectors.debug(); const loads0 = g.sectors.stats.loads;
+    Object.assign(g.player.pos, { x: 20, y: 0, z: B - 30 }); await tick(); await tick(); return { off, unloads: g.sectors.stats.unloads, reload: g.sectors.stats.loads - loads0, back: g.sectors.debug() }; });
+  check('CP07: histerese de carga — descarrega longe (colisão off) e recarrega ao voltar', un.unloads >= 1 && un.off.filter((d) => d.state === 'off').every((d) => !d.col) && un.reload >= 1, JSON.stringify(un));
+  playInfo.cp07 = { day, night, wts, fx, walk: { maxDc: walk.maxDc, maxTri: walk.maxTri, stats: walk.stats }, sectorHere: s1 };
+  console.log('CP07', JSON.stringify(playInfo.cp07));
+  await E(() => { const g = window.__occ; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.world.setHour(15); });
+  await frames(5);
   }
   // pausa
   await page.keyboard.press('Escape'); await frames(3);

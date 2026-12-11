@@ -12,6 +12,7 @@ import { type Suspect, type SuspectEvent, type SuspectCtx, updateSuspect, yellAt
 import { Squad, type Bot, type Victim, type SquadEvent, ORDER_LABEL, STATE_LABEL } from '../ai/squad';
 import { Occurrence, type Evidence, type EncKind, ENC_ORDER, ENC_LABEL } from '../missions/occurrence';
 import { EVENT_LABEL, EVENT_HINT, type EventSub } from '../missions/streetEvents';
+import { dispatchDelay } from '../career/regions';
 import type { Incident as Site } from '../world/layout';
 import { NavGrid } from '../ai/navgrid';
 import { FleeCar, type FleeEvent } from '../ai/fleeCar';
@@ -477,7 +478,7 @@ export class Tactical {
   }
   dispatchNext(): void { this.startEncounter(ENC_ORDER[(this.encIdx + 1) % ENC_ORDER.length]); }
   /** Volta à patrulha após o relatório: próximo chamado em alguns segundos. */
-  backToPatrol(delay = 8): void { this.reportShown = false; this.nextDispatchT = delay; this.g.world?.onPatrol(delay); }
+  backToPatrol(delay = 8): void { const w = this.g.world; if (w && delay === 8) { const p = this.g.player.pos; delay = dispatchDelay(w.idx(p.x, p.z)); } this.reportShown = false; this.nextDispatchT = delay; this.g.world?.onPatrol(delay); }
   /** CP07: evento aleatório de rua perto do jogador (tipo pelos índices da área e hora). */
   startEvent(force?: EventSub, site?: Site): boolean {
     const g = this.g; const plan = site ? { sub: force ?? 'briga', site, region: g.world.regionAt(site.x, site.z) } : g.world.planEvent(force); if (!plan) return false;
