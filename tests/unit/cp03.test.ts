@@ -77,7 +77,7 @@ describe('CP03 · Cobertura e fogo amigo', () => {
     expect(lineBlockedByFriends(0, 0, 0, -20, [{ x: 3, z: -8 }, { x: 0, z: 5 }])).toBe(false);
   });
   it('bala para na viatura (raio × círculos do veículo)', () => {
-    const v = new Vehicle(); v.recover({ x: 0, z: -10, yaw: 0 }); const o = { x: 0, y: 1, z: 0 }, d = { x: 0, y: 0, z: -1 };
+    const v = new Vehicle(0, -10, 0); const o = { x: 0, y: 1, z: 0 }, d = { x: 0, y: 0, z: -1 };
     const t = rayCircles(o, d, 100, v.circles().map((c) => ({ ...c, h: 1.45 })), 0.15); expect(t).not.toBeNull(); expect(t!).toBeGreaterThan(5); expect(t!).toBeLessThan(10);
     expect(rayCircles({ x: 0, y: 2.5, z: 0 }, d, 100, v.circles().map((c) => ({ ...c, h: 1.45 })), 0.15)).toBeNull(); // passa por cima
   });
