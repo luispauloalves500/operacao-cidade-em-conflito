@@ -4,14 +4,16 @@ import type { CollisionWorld } from '../world/collision';
 import type { Rng } from '../util/rng';
 import { type Actor, EYE, los, findCover, lineBlockedByFriends, moveActor, faceTo, freeSpot, roll } from './tactical';
 import { type Suspect, type SuspectCtx, isThreat, isSubdued, canCuff, cuff, yellAt } from './suspects';
+import type { NavGrid, P2 } from './navgrid';
 
-export type Order = 'follow' | 'hold' | 'stack' | 'breach';
+export type Order = 'follow' | 'hold' | 'stack' | 'breach' | 'cover' | 'regroup';
 export type BotState = 'move' | 'idle' | 'combat' | 'cuff' | 'attend' | 'revive' | 'down' | 'riding';
 export interface Victim extends Actor { attended: boolean; claimed: number; hurtByPolice?: boolean; }
 export interface Bot extends Actor {
   slot: number; order: Order; state: BotState; goal: { x: number; z: number } | null; face: number | null;
   stuckT: number; progT: number; progX: number; progZ: number; useTrail: boolean; teleports: number;
   shotCd: number; cover: { x: number; z: number } | null; coverT: number; taskT: number; taskRef: Actor | null; yellCd: number; holdFire: number;
+  path: P2[] | null; pathGoal: P2 | null; pathT: number; unreach: number; flashes: number;
 }
 export interface SquadCtx {
   world: CollisionWorld; rng: Rng; bounds: number; dt?: number;
@@ -20,6 +22,8 @@ export interface SquadCtx {
   suspectCtx: SuspectCtx; profile: 'apoio' | 'atendimento';
   /** true se o ponto está à vista do jogador (para teleportar só fora de vista). */
   inView?: (x: number, z: number) => boolean;
+  /** Grade de navegação (CP04). Sem ela, usa linha reta + trilha (modo CP03). */
+  nav?: NavGrid | null;
 }
 export type SquadEvent =
   | { type: 'shot'; bot: Bot; s: Suspect; hit: boolean; dmg: number }
@@ -27,15 +31,17 @@ export type SquadEvent =
   | { type: 'teleport'; bot: Bot } | { type: 'yell'; bot: Bot } | { type: 'holdFire'; bot: Bot } | { type: 'down'; bot: Bot };
 
 export const BOT_DMG = 24;
-export const ORDER_LABEL: Record<Order, string> = { follow: 'Seguir', hold: 'Aguardar', stack: 'Empilhar', breach: 'Entrar' };
+export const ORDER_LABEL: Record<Order, string> = { follow: 'Seguir', hold: 'Aguardar', stack: 'Empilhar', breach: 'Entrar', cover: 'Me cubram', regroup: 'Reagrupar' };
 export const STATE_LABEL: Record<BotState, string> = { move: 'deslocando', idle: 'pronto', combat: 'em combate', cuff: 'algemando', attend: 'atendendo', revive: 'socorrendo', down: 'FERIDO', riding: 'na viatura' };
 
 export class Squad {
   trail: { x: number; z: number }[] = [];
+  /** Janela (s) em que a equipe vai mais longe para algemar rendidos (ordem "Prender"). */
+  arrestT = 0; private pathBudget = 2;
   constructor(public bots: Bot[]) { bots.forEach((b, i) => Object.assign(b, { slot: i })); }
   static makeBot(a: Actor, slot: number): Bot {
     return Object.assign(a, { slot, order: 'follow' as Order, state: 'idle' as BotState, goal: null, face: null, stuckT: 0, progT: 0, progX: a.x, progZ: a.z, useTrail: false, teleports: 0,
-      shotCd: 0, cover: null, coverT: 0, taskT: 0, taskRef: null, yellCd: 0, holdFire: 0 });
+      shotCd: 0, cover: null, coverT: 0, taskT: 0, taskRef: null, yellCd: 0, holdFire: 0, path: null, pathGoal: null, pathT: 0, unreach: 0, flashes: 1 });
   }
   /** Migalhas: caminho garantidamente andável por onde o jogador passou. */
   pushTrail(x: number, z: number): void {
@@ -59,16 +65,16 @@ export class Squad {
     const fx = -Math.sin(dirYaw), fz = -Math.cos(dirYaw), rx = Math.cos(dirYaw), rz = -Math.sin(dirYaw);
     for (const b of this.bots) {
       if (b.state === 'down') continue;
-      b.order = o; b.stuckT = 0; b.useTrail = false; b.cover = null; b.face = null;
-      if (o === 'follow') b.goal = null;
+      b.order = o; b.stuckT = 0; b.useTrail = false; b.cover = null; b.face = null; b.path = null; b.pathGoal = null; b.pathT = 0;
+      if (o === 'follow' || o === 'cover' || o === 'regroup') { b.goal = null; if (o === 'regroup' && b.taskRef) { (b.taskRef as Actor & { claimed?: number }).claimed = -1; b.taskRef = null; } }
       else if (o === 'hold') { b.goal = { x: b.x, z: b.z }; b.face = b.yaw; }
       else if (o === 'stack' && point) { const k = 0.9 + b.slot * 1.0; b.goal = { x: point.x - fx * k + rx * 0.35 * (b.slot % 2 ? 1 : -1), z: point.z - fz * k + rz * 0.35 * (b.slot % 2 ? 1 : -1) }; b.face = dirYaw; }
       else if (o === 'breach') { const p = point ?? { x: b.x, z: b.z }; const k = 3 + b.slot * 1.6; const side = (b.slot - 1) * 2.2; b.goal = { x: p.x + fx * k + rx * side, z: p.z + fz * k + rz * side }; b.face = dirYaw; }
     }
     return o;
   }
-  private steer(b: Bot, tx: number, tz: number, run: boolean, ctx: SquadCtx): void {
-    const d = Math.hypot(tx - b.x, tz - b.z); const sp = Math.min(run || d > 7 ? 6.2 : 4.2, d / Math.max(ctx.dt ?? 0.016, 1e-3));
+  private steer(b: Bot, tx: number, tz: number, run: boolean, ctx: SquadCtx, dFinal = -1): void {
+    const d = Math.hypot(tx - b.x, tz - b.z); const df = dFinal < 0 ? d : dFinal; const sp = Math.min(run || df > 7 ? 6.2 : 4.2, Math.max(d, df) / Math.max(ctx.dt ?? 0.016, 1e-3));
     moveActor(ctx.world, b, ((tx - b.x) / (d || 1)) * sp, ((tz - b.z) / (d || 1)) * sp, ctx.dt ?? 0.016, ctx.bounds);
   }
   /** Teleporte de recuperação: ponto livre da trilha 5–12 m atrás do jogador, de preferência fora de vista. */
@@ -90,6 +96,7 @@ export class Squad {
     b.progT += dt;
     if (b.progT >= 1) { const m = Math.hypot(b.x - b.progX, b.z - b.progZ); b.stuckT = m < 0.35 ? b.stuckT + b.progT : Math.max(0, b.stuckT - 1); b.progT = 0; b.progX = b.x; b.progZ = b.z; }
     const farFromPlayer = Math.hypot(b.x - ctx.player.x, b.z - ctx.player.z);
+    if (ctx.nav) return this.goNav(b, tx, tz, d, farFromPlayer, ctx, out);
     if (b.stuckT >= 5 || (b.order === 'follow' && farFromPlayer > 38)) {
       if (b.order === 'follow' || !ctx.inView || !ctx.inView(tx, tz) || b.stuckT >= 9) {
         if (b.order === 'follow') this.rejoin(b, ctx); else { b.x = tx; b.z = tz; b.stuckT = 0; b.teleports++; }
@@ -107,8 +114,30 @@ export class Squad {
     }
     this.steer(b, tx, tz, d > 6, ctx); return false;
   }
+  /** Segue caminho da grade; recalcula se o alvo andou, a cada 2,5 s ou ao travar. Teleporte só como último recurso, longe e fora de vista. */
+  private goNav(b: Bot, tx: number, tz: number, d: number, far: number, ctx: SquadCtx, out: SquadEvent[]): boolean {
+    const nav = ctx.nav!; const dt = ctx.dt ?? 0.016; b.pathT -= dt;
+    const moved = !b.pathGoal || Math.hypot(b.pathGoal.x - tx, b.pathGoal.z - tz) > 1.5;
+    if ((moved || b.pathT <= 0 || (b.stuckT >= 2 && b.pathT < 1.5)) && this.pathBudget > 0) {
+      this.pathBudget--; b.pathGoal = { x: tx, z: tz }; b.pathT = 2.5;
+      b.path = nav.lineFree({ x: b.x, z: b.z }, { x: tx, z: tz }) ? [{ x: tx, z: tz }] : nav.findPath(b.x, b.z, tx, tz);
+      if (b.path && b.path.length > 1 && Math.hypot(b.path[0].x - b.x, b.path[0].z - b.z) < 0.7) b.path.shift();
+    }
+    if (b.path === null) b.unreach += dt; else b.unreach = 0;
+    let wx = tx, wz = tz;
+    if (b.path && b.path.length) {
+      while (b.path.length > 1 && Math.hypot(b.path[0].x - b.x, b.path[0].z - b.z) < 0.7) b.path.shift();
+      wx = b.path[0].x; wz = b.path[0].z;
+    }
+    this.steer(b, wx, wz, d > 6 || b.order === 'regroup', ctx, d);
+    const off = !ctx.inView || !ctx.inView(b.x, b.z);
+    if (off && far > 15 && (b.stuckT >= 8 || b.unreach > 4 || (b.order === 'follow' && far > 80))) {
+      this.rejoin(b, ctx); b.path = null; b.pathGoal = null; b.pathT = 0; b.unreach = 0; out.push({ type: 'teleport', bot: b });
+    }
+    return false;
+  }
   update(dt: number, ctx: SquadCtx, out: SquadEvent[]): void {
-    ctx.dt = dt; const p = ctx.player;
+    ctx.dt = dt; const p = ctx.player; this.pathBudget = 2; this.arrestT = Math.max(0, this.arrestT - dt);
     for (const b of this.bots) {
       b.shotCd -= dt; b.coverT -= dt; b.yellCd -= dt; b.holdFire = Math.max(0, b.holdFire - dt);
       // embarque na viatura (feridos são levados junto e recebem atendimento)
@@ -135,7 +164,13 @@ export class Squad {
       if (this.tasks(b, ctx, out)) continue;
       // ordens
       let goal: { x: number; z: number } | null;
-      if (b.order === 'follow') {
+      const prx = Math.cos(p.yaw), prz = -Math.sin(p.yaw), pbx = Math.sin(p.yaw), pbz = Math.cos(p.yaw); // direita / trás do jogador
+      if (b.order === 'cover' || b.order === 'regroup') {
+        const off = b.order === 'cover' ? [[-1.3, 1.1], [1.3, 1.1], [0, 2.1]][b.slot % 3] : [[-1.6, 0.8], [1.6, 0.8], [0, 2.2]][b.slot % 3];
+        goal = { x: p.x + prx * off[0] + pbx * off[1], z: p.z + prz * off[0] + pbz * off[1] };
+        if (b.order === 'cover') b.face = p.yaw;
+        if (b.order === 'regroup' && Math.hypot(goal.x - b.x, goal.z - b.z) < 1.2) { b.order = 'follow'; goal = null; }
+      } else if (b.order === 'follow') {
         const dp = Math.hypot(p.x - b.x, p.z - b.z);
         const q = this.trailPoint(p.x, p.z, 2.2 + b.slot * 1.5);
         goal = dp < 2.6 + b.slot * 1.5 && !b.useTrail ? null : q;
@@ -147,13 +182,13 @@ export class Squad {
       } else { b.state = 'idle'; b.speed = 0; b.stuckT = 0; }
       if (b.state === 'idle') {
         if (b.face !== null) b.yaw = b.face; else if (b.order === 'follow') faceTo(b, p.x - Math.sin(p.yaw) * 10, p.z - Math.cos(p.yaw) * 10);
-        b.pose = b.order === 'stack' ? 'crouchAim' : b.order === 'follow' ? 'walk' : 'aim';
+        b.pose = b.order === 'stack' || b.order === 'cover' ? 'crouchAim' : b.order === 'follow' ? 'walk' : 'aim';
       } else b.pose = b.order === 'follow' ? 'walk' : 'aim';
     }
   }
   private combat(b: Bot, s: Suspect, d: number, ctx: SquadCtx, out: SquadEvent[]): void {
     b.state = 'combat';
-    if (b.order !== 'hold' && b.order !== 'stack' && (!b.cover || b.coverT <= 0)) { b.cover = findCover(ctx.world, b.x, b.z, s.x, s.z, 5, b.y); b.coverT = 5; }
+    if (b.order !== 'hold' && b.order !== 'stack' && b.order !== 'cover' && (!b.cover || b.coverT <= 0)) { b.cover = findCover(ctx.world, b.x, b.z, s.x, s.z, 5, b.y); b.coverT = 5; }
     const c = b.cover; let atCover = false;
     if (c) atCover = this.goTo(b, c.x, c.z, ctx, out, 0.35); else b.speed = 0;
     faceTo(b, s.x, s.z); b.pose = atCover || b.order === 'stack' ? 'crouchAim' : 'aim';
@@ -190,10 +225,11 @@ export class Squad {
       const valid = (b.state === 'cuff' && canCuff(r as Suspect)) || (b.state === 'attend' && !(r as Victim).attended && r.active) || (b.state === 'revive' && (r as Bot).state === 'down');
       if (!valid) { if (r.claimed === b.id) r.claimed = -1; b.taskRef = null; b.taskT = 0; }
     }
-    const range = 16;
+    if (b.order === 'regroup') return false;
+    const range = this.arrestT > 0 ? 32 : 16;
     for (const o of this.bots) if (o !== b && o.state === 'down' && Math.hypot(o.x - b.x, o.z - b.z) < 25 && (!b.taskRef || b.taskRef === o))
       if (work(o, ctx.profile === 'atendimento' ? 2 : 3.5, () => { o.vitals.revive(45); o.state = 'idle'; o.pose = 'walk'; out.push({ type: 'revived', bot: b, other: o }); }, 'revive')) return true;
-    for (const s of ctx.suspects) if (canCuff(s) && Math.hypot(s.x - b.x, s.z - b.z) < range && (!b.taskRef || b.taskRef === s))
+    for (const s of ctx.suspects) if (canCuff(s) && (!s.holdCuff || this.arrestT > 0) && Math.hypot(s.x - b.x, s.z - b.z) < range && (!b.taskRef || b.taskRef === s))
       if (work(s, 1.6, () => { if (cuff(s)) out.push({ type: 'cuffed', bot: b, s }); }, 'cuff')) return true;
     if (ctx.profile === 'atendimento') for (const v of ctx.victims) if (v.active && !v.attended && Math.hypot(v.x - b.x, v.z - b.z) < range && (!b.taskRef || b.taskRef === v))
       if (work(v, 2.2, () => { v.attended = true; out.push({ type: 'attended', bot: b, v }); }, 'attend')) return true;

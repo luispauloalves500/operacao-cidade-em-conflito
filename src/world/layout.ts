@@ -4,12 +4,12 @@ import { Rng } from '../util/rng';
 
 export type Face = 'N' | 'S' | 'E' | 'W';
 export interface Rect { x0: number; z0: number; x1: number; z1: number; }
-export interface Building extends Rect { special?: 'batalhao' | 'garagem'; floors: number; style: 'reboco' | 'tijolo'; color: number; face: Face; shop: number; tank: boolean; rebar: boolean; balcony: boolean; ac: number; }
+export interface Building extends Rect { special?: 'batalhao' | 'garagem' | 'galpao'; floors: number; style: 'reboco' | 'tijolo'; color: number; face: Face; shop: number; tank: boolean; rebar: boolean; balcony: boolean; ac: number; }
 /** dir: mão única (+1 = sentido crescente do eixo da rua). Ruas estreitas da Vila são de mão única. */
 export interface Road extends Rect { axis: 'x' | 'z'; dir: 1 | -1; }
 export interface Poi { name: string; x: number; z: number; }
 /** Local da ocorrência de teste: fachada (x,z na parede) e normal para fora. */
-export interface Incident extends Poi { nx: number; nz: number; }
+export interface Incident extends Poi { nx: number; nz: number; w?: number; d?: number; }
 export interface PropXZ { x: number; z: number; rot: number; }
 export interface Car extends PropXZ { color: number; }
 export interface Layout {
@@ -17,6 +17,8 @@ export interface Layout {
   roads: Road[]; blocks: (Rect & { kind: 'casas' | 'praca' | 'base' })[]; buildings: Building[]; walls: (Rect & { h: number })[];
   lamps: PropXZ[]; poles: PropXZ[]; wires: [number, number][]; bins: PropXZ[]; cars: Car[]; trees: PropXZ[]; benches: PropXZ[];
   targets: PropXZ[]; barriers: PropXZ[]; spawn: PropXZ; carSpawn: PropXZ; pois: Poi[]; incident: Incident;
+  /** CP04: local da abordagem (fachada de loja) e o galpão com interior (prisão com resistência). */
+  stop: Incident; galpao: Incident;
 }
 
 export const SHOP_SIGNS = ['PADARIA ESPERANÇA', 'MERCADINHO DO ZÉ', 'FARMÁCIA BEM-ESTAR', 'BAR DO TONHÃO', 'AÇAÍ DA VILA', 'OFICINA DOIS IRMÃOS', 'SALÃO BELA VISTA', 'LANCHONETE GUANABARA', 'ARMARINHO CRUZEIRO', 'CHAVEIRO 24H', 'PAPELARIA ESTRELA', 'LAN HOUSE CONECTA'] as const;
@@ -30,7 +32,7 @@ export const SIDEWALK_H = 0.15;
 export function generateLayout(seed = 1408): Layout {
   const rng = new Rng(seed);
   const B = 112;
-  const L: Layout = { seed, bounds: B, roads: [], blocks: [], buildings: [], walls: [], lamps: [], poles: [], wires: [], bins: [], cars: [], trees: [], benches: [], targets: [], barriers: [], spawn: { x: 0, z: 0, rot: 0 }, carSpawn: { x: 0, z: 0, rot: 0 }, pois: [], incident: { name: '', x: 0, z: 0, nx: 0, nz: 1 } };
+  const L: Layout = { seed, bounds: B, roads: [], blocks: [], buildings: [], walls: [], lamps: [], poles: [], wires: [], bins: [], cars: [], trees: [], benches: [], targets: [], barriers: [], spawn: { x: 0, z: 0, rot: 0 }, carSpawn: { x: 0, z: 0, rot: 0 }, pois: [], incident: { name: '', x: 0, z: 0, nx: 0, nz: 1 }, stop: { name: '', x: 0, z: 0, nx: 0, nz: 1 }, galpao: { name: '', x: 0, z: 0, nx: 0, nz: 1, w: 10, d: 9 } };
   // eixos de ruas com irregularidade (ruas estreitas: 6–8 m de asfalto)
   const xs = [-70, -22, 26, 72].map((v) => v + rng.range(-4, 4));
   const zs = [-66, -18, 30, 76].map((v) => v + rng.range(-4, 4));
@@ -112,6 +114,23 @@ export function generateLayout(seed = 1408): Layout {
     const wx = b.face === 'E' ? b.x1 : b.face === 'W' ? b.x0 : (b.x0 + b.x1) / 2, wz = b.face === 'S' ? b.z1 : b.face === 'N' ? b.z0 : (b.z0 + b.z1) / 2;
     L.incident = { name: SHOP_SIGNS[b.shop], x: wx, z: wz, nx: n[0], nz: n[1] };
   }
+  const facade = (b: Building, name: string): Incident => {
+    const n = b.face === 'N' ? [0, -1] : b.face === 'S' ? [0, 1] : b.face === 'E' ? [1, 0] : [-1, 0];
+    const wx = b.face === 'E' ? b.x1 : b.face === 'W' ? b.x0 : (b.x0 + b.x1) / 2, wz = b.face === 'S' ? b.z1 : b.face === 'N' ? b.z0 : (b.z0 + b.z1) / 2;
+    const ns = b.face === 'N' || b.face === 'S'; return { name, x: wx, z: wz, nx: n[0], nz: n[1], w: ns ? b.x1 - b.x0 : b.z1 - b.z0, d: ns ? b.z1 - b.z0 : b.x1 - b.x0 };
+  };
+  const far = (x: number, z: number, r: number) => Math.hypot(x - L.incident.x, z - L.incident.z) > r;
+  // abordagem: outra fachada de loja, 50–140 m do batalhão, longe do assalto
+  const st = shops.find((q) => q.d > 50 && q.d < 140 && far(q.x, q.z, 40) && q.b.shop !== 1) ?? shops[Math.floor(shops.length / 2)];
+  if (st) L.stop = facade(st.b, SHOP_SIGNS[st.b.shop]);
+  // galpão: prédio sem loja, fachada larga, dentro do bairro; vira um interior oco (montado pelo jogo)
+  const inCasas = (b: Building) => L.blocks.some((k) => k.kind === 'casas' && b.x0 >= k.x0 - 0.5 && b.x1 <= k.x1 + 0.5 && b.z0 >= k.z0 - 0.5 && b.z1 <= k.z1 + 0.5);
+  const gal = L.buildings.filter((b) => !b.special && b.shop < 0 && inCasas(b)).map((b) => ({ b, f: facade(b, 'GALPÃO') }))
+    .filter(({ f }) => f.w! >= 9 && f.d! >= 8 && f.w! <= 16 && f.d! <= 14 && Math.abs(f.x) < B - 14 && Math.abs(f.z) < B - 14)
+    .map((q) => ({ ...q, d: Math.hypot(q.f.x - bx, q.f.z - bz) }))
+    .filter((q) => q.d > 60 && q.d < 160 && far(q.f.x, q.f.z, 35) && Math.hypot(q.f.x - L.stop.x, q.f.z - L.stop.z) > 35)
+    .sort((a, b) => a.d - b.d)[0];
+  if (gal) { gal.b.special = 'galpao'; gal.b.floors = 1; L.galpao = gal.f; }
   return L;
 }
 

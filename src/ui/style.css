@@ -75,3 +75,13 @@ h2 { letter-spacing: 0.12em; text-transform: uppercase; color: var(--ambar); mar
 #hurt { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(170,10,0,0.75) 100%); opacity: 0; pointer-events: none; }
 #prompt .hold { display: inline-block; width: 90px; height: 5px; background: rgba(255,255,255,0.2); margin-left: 10px; vertical-align: middle; } #prompt .hold u { display: block; height: 100%; background: var(--ambar); }
 .report { text-align: left; font-size: 14px; line-height: 1.55; } .report .grade { font-size: 46px; font-weight: 800; color: var(--ambar); float: right; margin-left: 16px; } .report table { width: 100%; border-collapse: collapse; margin-top: 6px; } .report td { padding: 2px 0; } .report td:last-child { text-align: right; color: var(--ambar); }
+/* CP04 — roda de ordens */
+#wheel { position: fixed; left: 50%; top: 50%; width: 0; height: 0; z-index: 30; pointer-events: none; opacity: 0; transition: opacity .08s; }
+#wheel.on { opacity: 1; }
+#wheel::before { content: ''; position: absolute; left: -175px; top: -175px; width: 350px; height: 350px; border-radius: 50%; background: radial-gradient(circle, rgba(8,12,16,.25) 0 26%, rgba(8,12,16,.72) 27% 100%); border: 1px solid rgba(240,176,64,.35); }
+#wheel .wi { position: absolute; width: 104px; margin: -27px 0 0 -52px; padding: 6px 4px; text-align: center; color: #d9dde0; font: 600 12px/1.15 system-ui, sans-serif; border-radius: 8px; background: rgba(20,26,32,.75); border: 1px solid rgba(255,255,255,.12); }
+#wheel .wi b { display: block; font-size: 18px; color: #f0b040; }
+#wheel .wi.sel { background: rgba(240,176,64,.92); color: #111; border-color: #fff; transform: scale(1.08); }
+#wheel .wi.sel b { color: #111; }
+#wheel .wc { position: absolute; width: 110px; margin: -16px 0 0 -55px; text-align: center; color: #f0b040; font: 700 12px/1.2 system-ui, sans-serif; letter-spacing: .08em; }
+#wheel .wc small { color: #aab; font-weight: 400; letter-spacing: 0; }

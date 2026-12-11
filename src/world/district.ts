@@ -65,6 +65,7 @@ export class District {
     }
     // prédios
     for (const bd of layout.buildings) {
+      if (bd.special === 'galpao') continue; // interior oco montado em world/galpao.ts
       const cb = chunkOf((bd.x0 + bd.x1) / 2, (bd.z0 + bd.z1) / 2);
       this.buildBuilding(bd, cb, rng, tanks);
     }

@@ -8,7 +8,7 @@ export interface MenuCallbacks {
 type ScreenId = 'main' | 'options' | 'controls' | 'credits' | 'pause' | 'bench' | 'armory' | 'report' | 'none';
 export interface Row { id: string; label: string; value?: () => string; confirm?: () => void; left?: () => void; right?: () => void; disabled?: () => boolean; }
 
-export const VERSION = 'CP03 · v0.3.0';
+export const VERSION = 'CP04 · v0.4.0';
 export class Menu {
   readonly nav = new MenuNav();
   screen: ScreenId = 'none'; private prev: ScreenId = 'main';
@@ -59,15 +59,17 @@ export class Menu {
         <b>WASD / analógico esq.</b><span>Mover</span><b>Mouse / analógico dir.</b><span>Olhar</span>
         <b>Shift / L3</b><span>Correr</span><b>C ou Ctrl / B</b><span>Agachar</span><b>Espaço / A</b><span>Saltar obstáculo</span>
         <b>Botão esq. / RT</b><span>Atirar</span><b>Botão dir. / LT</b><span>Mirar</span><b>R / X</b><span>Recarregar</span>
-        <b>Q, 1, 2, 3 / Y</b><span>Trocar arma (3 = menos letal)</span><b>E / X</b><span>Interagir · segurar: algemar/atender</span><b>Esc / Start</b><span>Pausa</span><b>F3 / Select</b><span>Painel de desempenho</span>
+        <b>Q, 1, 2, 3 / Y</b><span>Trocar arma (3 = menos letal)</span><b>E / X</b><span>Interagir · segurar: algemar, revistar, atender, arrombar</span><b>Esc / Start</b><span>Pausa</span><b>F3 / Select</b><span>Painel de desempenho</span>
         <b class="sec">EQUIPE E OCORRÊNCIA</b><b>F / D-pad ↑</b><span>Ordem verbal (“Polícia! Mãos na cabeça!”)</span><b>Z / D-pad ←</b><span>Equipe: seguir</span><b>X / D-pad →</b><span>Equipe: aguardar</span>
         <b>B / D-pad ↓</b><span>Empilhar no ponto mirado (2× = entrar)</span><b>G / RB</b><span>Granada de luz</span><b>H / R3</b><span>Kit médico</span>
+        <b>Segurar Tab / LB</b><span>Roda de ordens: mouse ou analógico dir. escolhe, soltar confirma (seguir, aguardar, empilhar/entrar, me cubram, prender, granada da equipe, reagrupar)</span>
+        <b>E perto de quem corre</b><span>Imobilizar suspeito em fuga</span>
         <b class="sec">VIATURA</b><b>W, S / RT, LT</b><span>Acelerar, frear/ré</span><b>A, D / analógico esq.</b><span>Esterçar</span><b>Espaço / A</b><span>Freio de mão</span>
         <b>F / Y</b><span>Sirene e giroflex</span><b>H / L3</b><span>Buzina</span><b>V ou C / B</b><span>Câmera cabine/externa</span><b>R / D-pad ↓</b><span>Recuperar viatura</span><b>Mouse / analógico dir.</b><span>Olhar ao redor</span></div>`;
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'credits') {
       title = '<h2>Créditos</h2>'; onBack = back;
-      body = `<p class="text">Operação: Cidade em Conflito — checkpoint CP03 (Combate e equipe).<br>Projeto e direção: Luis Paulo Alves.<br>
+      body = `<p class="text">Operação: Cidade em Conflito — checkpoint CP04 (Missões).<br>Projeto e direção: Luis Paulo Alves.<br>
         Santa Guanabara, a UOE, personagens, marcas, letreiros e armas são fictícios. Gráficos e sons gerados proceduralmente em código, sem recursos de terceiros.<br>Feito com Three.js (licença MIT).</p>`;
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'pause') {

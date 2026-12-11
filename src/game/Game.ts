@@ -265,7 +265,7 @@ export class Game {
     if (inp.wheel) this.switchWeapon((this.wi + (inp.wheel > 0 ? 1 : this.weapons.length - 1)) % this.weapons.length);
     if (inp.pressed('reload') && !(inp.lastDevice === 'pad' && tf.prompt) && w.startReload(this.now)) this.sfx.reload(w.mag === 0);
     if (!this.vm.switching && !pl.sprinting) {
-      const r = w.trigger(this.now, inp.held('fire'));
+      const r = w.trigger(this.now, inp.held('fire') && !this.tac.wheelOpen);
       if (r === 'fired') this.fire();
       else if (r === 'empty') { this.sfx.dry(); if (w.startReload(this.now)) this.sfx.reload(true); }
     } else w.trigger(this.now, false);
@@ -448,16 +448,19 @@ export class Game {
     // eventos: atropelamento / disparo em civil → registro de conduta (sem violência gráfica)
     for (const e of this.peds.events) {
       if (this.state !== 'playing') continue;
-      if (e.type === 'hit-car' && Math.hypot(e.ped.x - v.x, e.ped.z - v.z) < 4) { this.conduct++; this.hud.toast('PEDESTRE ATINGIDO PELA VIATURA<br><small>Conduta registrada · reduza a velocidade</small>', 3); this.sfx.thud(); }
+      if (e.type === 'hit-car' && Math.hypot(e.ped.x - v.x, e.ped.z - v.z) < 4) { this.conduct++; if (this.tac?.active) this.tac.occ.conduct.civiliansHurt++; this.hud.toast('PEDESTRE ATINGIDO PELA VIATURA<br><small>Conduta registrada · reduza a velocidade</small>', 3); this.sfx.thud(); }
       else if (e.type === 'hit-shot') { this.conduct++; this.hud.toast('CIVIL ATINGIDO<br><small>Conduta registrada · atire apenas no estande</small>', 3); }
     }
     this.peds.events.length = 0;
     for (const a of this.traffic.agents) if (a.honkEvent) { a.honkEvent = false; const d = Math.hypot(a.x - vx, a.z - vz); if (d < 60 && this.state === 'playing') this.sfx.honk(d); }
   }
   /** Obstáculos dinâmicos (círculos) perto de um ponto: viatura (se parada / jogador a pé) e carros do trânsito. */
-  private dynamicNear(x: number, z: number, r: number, withViatura: boolean): Circle[] {
+  /** Círculos dos carros do trânsito perto de um ponto (usado pela IA do fugitivo). */
+  trafficCircles(x: number, z: number, r: number): Circle[] { return this.dynamicNear(x, z, r, false, false); }
+  private dynamicNear(x: number, z: number, r: number, withViatura: boolean, extra = true): Circle[] {
     const out: Circle[] = [];
     if (withViatura) for (const c of this.vehicle.circles()) out.push(c);
+    if (extra && this.tac) this.tac.extraCircles(out);
     for (const a of this.traffic.active) {
       if (Math.abs(a.x - x) > r || Math.abs(a.z - z) > r) continue;
       const fx = -Math.sin(a.visYaw), fz = -Math.cos(a.visYaw);
@@ -524,6 +527,7 @@ export class Game {
     const imp = v.lastImpact;
     if (imp && imp.speed > 2.2) {
       this.sfx.crash(imp.speed); this.shake = Math.min(1, imp.speed / 10);
+      if (imp.tag === 'fugitivo') this.tac.onRam(imp.nx, imp.nz, imp.speed);
       if (imp.tag === 'transito') { let best = null as null | import('../ai/traffic').Agent, bd = 1e9; for (const a of this.traffic.active) { const d = Math.hypot(a.x - v.x, a.z - v.z); if (d < bd) { bd = d; best = a; } } if (best && bd < 6) this.traffic.bump(best); }
     }
     this.shake = Math.max(0, this.shake - dt * 2.5);
@@ -584,7 +588,7 @@ export class Game {
     // rota: recalcula a cada 1 s ou quando o jogador anda 8 m
     this.routeT -= dt;
     if (target && this.stage > 0 && (this.routeT <= 0 || Math.hypot(px - this.routeFrom.x, pz - this.routeFrom.z) > 8)) {
-      this.gpsRoute = route(this.net, px, pz, target.x, target.z).points; this.routeT = 1; this.routeFrom = { x: px, z: pz };
+      this.gpsRoute = route(this.net, px, pz, target.x, target.z, this.mode === 'car').points; this.routeT = 1; this.routeFrom = { x: px, z: pz };
     } else if (!target || this.stage === 0) this.gpsRoute = null;
     let gps: { name: string; dist: number; rel: number } | null = null;
     if (target) {

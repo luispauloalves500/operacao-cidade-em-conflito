@@ -4,11 +4,17 @@ import type { CollisionWorld } from '../world/collision';
 import type { Rng } from '../util/rng';
 import { type Actor, type Target, EYE, los, findCover, complianceChance, moveActor, faceTo, roll } from './tactical';
 
-export type SuspectState = 'idle' | 'alert' | 'fight' | 'flee' | 'surrender' | 'kneel' | 'stunned' | 'cuffed' | 'down' | 'escaped';
+export type SuspectState = 'idle' | 'alert' | 'fight' | 'flee' | 'surrender' | 'kneel' | 'stunned' | 'cuffed' | 'down' | 'escaped' | 'released';
+/** Resultado da revista (abordagem, CP04). */
+export type Frisk = 'none' | 'clean' | 'contraband';
 export interface Suspect extends Actor {
   state: SuspectState; aggression: number; hasWeapon: boolean; anchorX: number; anchorZ: number;
   timer: number; reaction: number; shotCd: number; yells: number; cover: { x: number; z: number } | null; coverT: number;
   stunT: number; prevState: SuspectState; claimed: number; lastSeen: { x: number; z: number } | null; burst: number; aimedAt: number;
+  /** CP04: tempo correndo (cansa), raio de fuga, item escondido (só aparece na revista) e resultado da revista. */
+  fleeT: number; escapeR: number; hidden: boolean; frisk: Frisk;
+  /** Abordagem: a equipe não algema por conta própria antes da revista (só com a ordem "Prender"). */
+  holdCuff: boolean;
 }
 export type SuspectEvent =
   | { type: 'shot'; s: Suspect; target: Target; hit: boolean; dmg: number }
@@ -19,12 +25,12 @@ export interface SuspectCtx { world: CollisionWorld; rng: Rng; targets: Target[]
 export const SUSPECT_DMG = 13;
 export function isThreat(s: Suspect): boolean { return s.active && (s.state === 'fight' || (s.state === 'alert' && s.hasWeapon)); }
 export function isSubdued(s: Suspect): boolean { return s.state === 'kneel' || s.state === 'cuffed' || s.state === 'surrender' || s.state === 'stunned' || s.state === 'down'; }
-export function isResolved(s: Suspect): boolean { return s.state === 'cuffed' || s.state === 'down' || s.state === 'escaped'; }
+export function isResolved(s: Suspect): boolean { return s.state === 'cuffed' || s.state === 'down' || s.state === 'escaped' || s.state === 'released'; }
 export function canCuff(s: Suspect): boolean { return s.active && (s.state === 'kneel' || s.state === 'stunned'); }
 
 export function makeSuspect(a: Actor, aggression: number, armed: boolean): Suspect {
   return Object.assign(a, { state: 'idle' as SuspectState, aggression, hasWeapon: armed, anchorX: a.x, anchorZ: a.z, timer: 0, reaction: 0, shotCd: 1, yells: 0, cover: null, coverT: 0,
-    stunT: 0, prevState: 'idle' as SuspectState, claimed: -1, lastSeen: null, burst: 0, aimedAt: 0 }, { armed });
+    stunT: 0, prevState: 'idle' as SuspectState, claimed: -1, lastSeen: null, burst: 0, aimedAt: 0, fleeT: 0, escapeR: 75, hidden: false, frisk: 'none' as Frisk, holdCuff: false }, { armed });
 }
 
 /** Pressão que um suspeito sente agora (oficiais vendo-o de perto). */
@@ -36,11 +42,18 @@ export function yellAt(s: Suspect, ctx: SuspectCtx, aimed: boolean, weight = 1):
   if (!s.active || isResolved(s) || s.state === 'kneel' || s.state === 'surrender') return 'none';
   if (s.state === 'idle') { s.state = 'alert'; s.reaction = 0.6; }
   s.yells++;
-  const p = complianceChance({ officersInSight: officersInSight(s, ctx), hpRatio: s.vitals.hp / s.vitals.maxHp, stunned: s.state === 'stunned', aimedAt: aimed, fighting: s.state === 'fight' && s.vitals.hp >= s.vitals.maxHp, yells: s.yells - 1, weight });
+  const tired = s.state === 'flee' && s.fleeT > 6 ? 1.7 : 1;
+  const p = tired * complianceChance({ officersInSight: officersInSight(s, ctx), hpRatio: s.vitals.hp / s.vitals.maxHp, stunned: s.state === 'stunned', aimedAt: aimed, fighting: s.state === 'fight' && s.vitals.hp >= s.vitals.maxHp, yells: s.yells - 1, weight });
   if (roll(ctx.rng, p)) { surrender(s); return 'comply'; }
   if (s.state === 'alert' && s.hasWeapon && roll(ctx.rng, s.aggression * 0.5)) s.state = 'fight';
   return 'refuse';
 }
+/** Revista (abordagem): só em quem está rendido/ajoelhado. Revela item escondido. */
+export function frisk(s: Suspect): Frisk { if (!s.active || (s.state !== 'kneel' && s.state !== 'surrender' && s.state !== 'cuffed') || s.frisk !== 'none') return s.frisk; s.frisk = s.hidden ? 'contraband' : 'clean'; if (s.frisk === 'contraband') s.holdCuff = false; return s.frisk; }
+/** Liberar após revista limpa: vai embora andando. */
+export function release(s: Suspect): boolean { if (s.frisk !== 'clean' || s.state !== 'kneel') return false; s.state = 'released'; s.fleeT = 0; return true; }
+/** Imobilizar quem corre (alcançado a ~2 m): vai ao chão rendido. */
+export function tackle(s: Suspect): boolean { if (!s.active || s.state !== 'flee') return false; s.state = 'kneel'; s.pose = 'kneel'; s.speed = 0; s.fleeT = 0; return true; }
 export function surrender(s: Suspect): void { s.state = 'surrender'; s.timer = 1.1; s.cover = null; }
 export function stun(s: Suspect, secs: number): void {
   if (!s.active || s.state === 'cuffed' || s.state === 'down' || s.state === 'escaped') return;
@@ -110,12 +123,12 @@ export function updateSuspect(s: Suspect, dt: number, ctx: SuspectCtx, out: Susp
       break;
     }
     case 'flee': {
-      s.pose = 'walk'; const n = nearestTarget(s, ctx, false);
+      s.pose = 'walk'; const n = nearestTarget(s, ctx, false); s.fleeT += dt; const sp = s.fleeT > 9 ? 3.4 : 5.2; // cansa
       let dx = s.x - (n ? n.t.x : s.anchorX), dz = s.z - (n ? n.t.z : s.anchorZ); const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
       // contorna obstáculos girando a direção quando trava
-      const moved = moveActor(ctx.world, s, dx * 5.2 + Math.cos(s.timer) * 0.6, dz * 5.2 + Math.sin(s.timer) * 0.6, dt, ctx.bounds);
+      const moved = moveActor(ctx.world, s, dx * sp + Math.cos(s.timer) * 0.6, dz * sp + Math.sin(s.timer) * 0.6, dt, ctx.bounds);
       if (moved < 0.02) s.timer = ctx.rng.next() * 6.28;
-      if (Math.hypot(s.x - s.anchorX, s.z - s.anchorZ) > 75 || (n && n.d > 60)) { s.state = 'escaped'; s.active = false; out.push({ type: 'escaped', s }); }
+      if (Math.hypot(s.x - s.anchorX, s.z - s.anchorZ) > s.escapeR || (n && n.d > Math.min(60, s.escapeR))) { s.state = 'escaped'; s.active = false; out.push({ type: 'escaped', s }); }
       break;
     }
     case 'surrender': { drop(); s.pose = 'handsUp'; s.speed = 0; if (s.timer <= 0) s.state = 'kneel'; break; }
@@ -131,5 +144,12 @@ export function updateSuspect(s: Suspect, dt: number, ctx: SuspectCtx, out: Susp
     case 'cuffed': s.pose = 'kneelCuffed'; s.speed = 0; break;
     case 'down': s.pose = 'down'; s.speed = 0; break;
     case 'escaped': break;
+    case 'released': {
+      s.pose = 'walk'; s.fleeT += dt; const dx = s.x - s.anchorX, dz = s.z - s.anchorZ; const d = Math.hypot(dx, dz) || 1;
+      const ux = d > 0.5 ? dx / d : Math.sin(s.yaw), uz = d > 0.5 ? dz / d : Math.cos(s.yaw);
+      if (moveActor(ctx.world, s, ux * 1.5, uz * 1.5, dt, ctx.bounds) < 0.005) s.yaw += 0.8;
+      if (s.fleeT > 25 || d > 30) s.active = false;
+      break;
+    }
   }
 }

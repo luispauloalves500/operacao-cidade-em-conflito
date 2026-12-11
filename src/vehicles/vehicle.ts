@@ -15,7 +15,7 @@ export class Vehicle {
   x: number; z: number; y = 0; yaw: number;
   vx = 0; vz = 0; steer = 0; yawRate = 0;
   roll = 0; pitch = 0; private prevFwd = 0;
-  stuckTime = 0; damage = 0; lastImpact: Impact | null = null; skid = 0;
+  stuckTime = 0; damage = 0; lastImpact: Impact | null = null; skid = 0; tag = 'viatura';
   constructor(x: number, z: number, yaw: number) { this.x = x; this.z = z; this.yaw = yaw; }
   get fwdX(): number { return -Math.sin(this.yaw); } get fwdZ(): number { return -Math.cos(this.yaw); }
   get rightX(): number { return Math.cos(this.yaw); } get rightZ(): number { return -Math.sin(this.yaw); }
@@ -23,7 +23,7 @@ export class Vehicle {
   get speed(): number { return Math.hypot(this.vx, this.vz); }
   get kmh(): number { return this.speed * 3.6; }
   /** Centros dos círculos de colisão (traseira, meio, frente). */
-  circles(): Circle[] { const o = CAR.circleOff; return [-o, 0, o].map((k) => ({ x: this.x + this.fwdX * k, z: this.z + this.fwdZ * k, r: CAR.circleR, h: CAR.height, tag: 'viatura' })); }
+  circles(): Circle[] { const o = CAR.circleOff; return [-o, 0, o].map((k) => ({ x: this.x + this.fwdX * k, z: this.z + this.fwdZ * k, r: CAR.circleR, h: CAR.height, tag: this.tag })); }
 
   update(dt: number, inp: DriveInput, world: CollisionWorld, obstacles: Circle[] = []): void {
     let fwd = this.forwardSpeed; let lat = this.vx * this.rightX + this.vz * this.rightZ;
