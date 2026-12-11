@@ -219,7 +219,7 @@ export class Tactical {
     for (const b of this.squad.bots) { const d = dist(b.x, b.z); if (b.state === 'down' && d < 2) list.push({ kind: 'revive', label: `Socorrer ${b.name}`, hold: 1.5, ref: b, d }); }
     for (const v of this.occ.victims) { const d = dist(v.x, v.z); if (v.active && !v.attended && v.vitals.alive && d < 2) list.push({ kind: 'attend', label: 'Atender vítima', hold: 1.3, ref: v, d }); }
     for (const e of this.occ.evidence) { const d = dist(e.x, e.z); if (!e.secured && d < 1.9) list.push({ kind: 'secure', label: 'Apreender arma (prova)', hold: 0, ref: e, d }); }
-    if (!list.length) return null; list.sort((a, b) => a.d - b.d); return list[0];
+    if (!list.length) return null; list.sort((a, b) => (a.d - (a.kind === 'secure' ? 0.6 : 0)) - (b.d - (b.kind === 'secure' ? 0.6 : 0))); return list[0];
   }
   private complete(c: Cand): void {
     const g = this.g;
@@ -377,6 +377,9 @@ export class Tactical {
       for (const b of this.squad.bots) { const d = Math.hypot(b.x - cp.x, b.z - cp.z); if (b.active && d < 50 && d > 1.5) put(b.x, b.y + (b.state === 'down' ? 0.9 : 2.05 - POSES[b.pose][4]), b.z, b.state === 'down' ? `${b.name} · FERIDO` : b.name, b.state === 'down' ? 'threat' : 'team'); }
       for (const e of this.occ.evidence) if (!e.secured && Math.hypot(e.x - cp.x, e.z - cp.z) < 12) put(e.x, e.y + 0.5, e.z, 'ARMA · APREENDER', 'ev');
     }
+    // evita etiquetas sobrepostas: empurra para cima as que colidem
+    tags.sort((a, b) => b.y - a.y);
+    for (let i = 0; i < tags.length; i++) for (let j = 0; j < i; j++) { const A = tags[i], B = tags[j]; if (Math.abs(A.x - B.x) < 120 && Math.abs(A.y - B.y) < 20) A.y = B.y - 20; }
     let squad = '';
     if (this.hudT <= 0 || true) {
       const o = this.squad.bots[0]?.order ?? 'follow';
@@ -389,8 +392,8 @@ export class Tactical {
   /** Estado resumido para testes automatizados. */
   debug(): Record<string, unknown> {
     return { phase: this.occ.phase, hp: this.vitals.hp, armor: this.vitals.armor, flash: this.flashbangs, med: this.medkits, cuffs: this.cuffs,
-      suspects: this.occ.suspects.map((s) => ({ state: s.state, x: +s.x.toFixed(2), z: +s.z.toFixed(2), armed: s.hasWeapon, hp: s.vitals.hp })),
-      bots: this.squad.bots.map((b) => ({ state: b.state, order: b.order, x: +b.x.toFixed(2), z: +b.z.toFixed(2), active: b.active, hp: b.vitals.hp })),
+      suspects: this.occ.suspects.map((s) => ({ state: s.state, claimed: s.claimed, x: +s.x.toFixed(2), z: +s.z.toFixed(2), armed: s.hasWeapon, hp: s.vitals.hp })),
+      bots: this.squad.bots.map((b) => ({ state: b.state, order: b.order, x: +b.x.toFixed(2), z: +b.z.toFixed(2), active: b.active, hp: b.vitals.hp, taskT: +b.taskT.toFixed(2), stuckT: b.stuckT, trail: b.useTrail, ref: b.taskRef?.id ?? null })),
       victims: this.occ.victims.map((v) => ({ attended: v.attended, x: +v.x.toFixed(2), z: +v.z.toFixed(2) })), evidence: this.occ.evidence.map((e) => ({ secured: e.secured, x: +e.x.toFixed(2), z: +e.z.toFixed(2) })),
       conduct: { ...this.occ.conduct }, stats: { ...this.stats }, loadout: { ...this.loadout }, armory: { ...this.armoryPos }, site: { x: this.occ.sx, z: this.occ.sz, nx: this.occ.site.nx, nz: this.occ.site.nz }, score: this.occ.score() };
   }

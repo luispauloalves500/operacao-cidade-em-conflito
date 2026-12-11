@@ -28,6 +28,6 @@ export function weaponIds(l: Loadout): string[] { const ids = ['pt9']; if (l.pri
 export function armorValue(l: Loadout): number { return l.armor === 'pesado' ? 100 : l.armor === 'leve' ? 50 : 0; }
 /** Peso total → multiplicador de velocidade (colete pesado e mais itens deixam o policial um pouco mais lento). */
 export function speedMul(l: Loadout): number {
-  let w = l.armor === 'pesado' ? 0.08 : l.armor === 'leve' ? 0.03 : 0; if (l.helmet) w += 0.01; if (l.primary === 'cr5') w += 0.02; if (l.primary === 'sm7') w += 0.01;
-  w += l.flashbangs * 0.005 + l.medkits * 0.005; return +(1 - w).toFixed(3);
+  let w = l.armor === 'pesado' ? 0.08 : l.armor === 'leve' ? 0.02 : 0; if (l.primary === 'cr5') w += 0.01;
+  w += (l.flashbangs + l.medkits) * 0.002; return +(1 - w).toFixed(3);
 }

@@ -1,6 +1,7 @@
 // Smoke test em Chromium headless (puppeteer-core + SwiftShader): carrega o build (local ou BASE_URL publicado),
 // verifica assets/MIME, menu por teclado e gamepad, gameplay FPS (mover, correr, agachar, colisão, mirar, atirar,
 // recarregar, trocar arma, pausar), CP02 (viatura: entrar/dirigir/sirene/recuperar/sair; trânsito; pedestres; GPS),
+// CP03 (armário, equipe, ordens, rendição/prisão, provas, vítimas, granada, kit, relatório, viatura bloqueia balas),
 // perfis gráficos, benchmark e ausência de erros no console. Gera screenshots.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -79,7 +80,7 @@ try {
   await page.evaluate(() => window.__occ.menu.nav.focusId('play'));
   await padPress(0);
   check('Gamepad: A inicia o jogo', await wait(() => window.__occ.state === 'playing', null, 10000));
-  check('HUD visível (objetivo, munição, minimapa)', await page.evaluate(() => !document.getElementById('hud').classList.contains('hidden') && document.querySelector('#obj .b').textContent.includes('viatura') && document.querySelector('#obj .s').textContent.includes('Estande') && !!document.getElementById('mini')));
+  check('HUD visível (objetivo, munição, minimapa)', await page.evaluate(() => !document.getElementById('hud').classList.contains('hidden') && document.querySelector('#obj .b').textContent.includes('Ocorrência') && document.querySelector('#obj .s').textContent.includes('viatura') && document.querySelector('#obj .s').textContent.includes('Estande') && !!document.getElementById('mini')));
 
   // Movimento
   const P = () => page.evaluate(() => { const p = window.__occ.player; return { x: p.pos.x, y: p.pos.y, z: p.pos.z, sp: p.horizontalSpeed, eye: p.eye, sprint: p.sprinting, crouch: p.crouching }; });
@@ -89,7 +90,7 @@ try {
   const walk = await P();
   check('Teclado: W anda para frente', walk.z < start.z - 1.5, `Δz=${(walk.z - start.z).toFixed(2)} m, v=${walk.sp.toFixed(2)} m/s`);
   await page.evaluate(() => window.__occ.input.simKey('ShiftLeft', true));
-  await wait(() => window.__occ.player.horizontalSpeed > 6.5, null, 20000);
+  await wait(() => window.__occ.player.horizontalSpeed > 6.0, null, 20000);
   const run = await P();
   check('Shift corre (mais rápido que andar)', run.sprint && run.sp > walk.sp + 1.5, `${run.sp.toFixed(2)} m/s`);
   await page.evaluate(() => { const i = window.__occ.input; i.simKey('ShiftLeft', false); i.simKey('KeyW', false); i.simKey('KeyC', true); });
@@ -154,7 +155,7 @@ try {
   const dAfter = await page.evaluate(() => { const g = window.__occ; return Math.abs(g.player.pos.x - g.vehicle.x); });
   check('A pé: viatura é sólida (colisão dinâmica)', dAfter > 1.1, `distância lateral ${dAfter.toFixed(2)} m (antes ${blocked.d0.toFixed(2)})`);
   await page.evaluate(() => window.__occ.input.simKey('KeyE', true)); await frames(3); await page.evaluate(() => window.__occ.input.simKey('KeyE', false));
-  check('E entra na viatura (objetivo avança para patrulha)', await wait(() => window.__occ.mode === 'car' && window.__occ.stage === 1, null, 10000), await page.evaluate(() => document.querySelector('#obj .b').textContent));
+  check('E entra na viatura (objetivo avança: GPS até a ocorrência)', await wait(() => window.__occ.mode === 'car' && window.__occ.stage === 1, null, 10000), await page.evaluate(() => document.querySelector('#obj .b').textContent));
   check('HUD de direção (km/h) e GPS com rota no minimapa', await page.evaluate(() => !document.getElementById('drive').classList.contains('hidden') && !document.getElementById('gps').classList.contains('hidden') && (window.__occ.gpsRoute?.length ?? 0) >= 2), await page.evaluate(() => window.__occ.hud.gpsText));
   const c0 = await page.evaluate(() => { const v = window.__occ.vehicle; return { x: v.x, z: v.z, yaw: v.yaw }; });
   await page.evaluate(() => window.__occ.input.simKey('KeyW', true));
@@ -215,6 +216,118 @@ try {
   const playInfo = await page.evaluate(() => ({ ...window.__occ.frameInfo }));
   check('Draw calls na rua dentro da meta do GDD (≤ 250)', playInfo.calls <= 250, `${playInfo.calls} draw calls, ${playInfo.triangles} triângulos`);
   check('Triângulos visíveis dentro da meta (≤ 350 mil)', playInfo.triangles <= 350000);
+  // ===== CP03: armário, equipe, ordens, rendição/prisão, provas, vítimas, granada, kit, relatório, viatura bloqueia balas =====
+  const key = async (code, n = 3) => { await page.evaluate((c) => window.__occ.input.simKey(c, true), code); await frames(n); await page.evaluate((c) => window.__occ.input.simKey(c, false), code); await frames(2); };
+  const D = () => page.evaluate(() => window.__occ.tac.debug());
+  await page.evaluate(() => window.__occ.restartOccurrence()); await frames(5);
+  check('CP03: ocorrência despachada (objetivo e GPS)', await page.evaluate(() => window.__occ.tac.occ.phase === 'dispatch' && document.querySelector('#obj .b').textContent.includes('Ocorrência')), await page.evaluate(() => document.querySelector('#obj .b').textContent));
+  check('HUD: vida/proteção ligadas ao estado e painel da equipe (3 bots)', await page.evaluate(() => document.querySelector('#vitals .hpn').textContent === '100' && document.querySelectorAll('#squad .bot').length === 3), await page.evaluate(() => document.getElementById('squad').textContent));
+  // armário
+  await page.evaluate(() => { const g = window.__occ; const a = g.tac.armoryPos; const sp = g.layout.spawn; const dx = sp.x - a.x, dz = sp.z - a.z, d = Math.hypot(dx, dz); g.player.pos.x = a.x + dx / d * 1.3; g.player.pos.z = a.z + dz / d * 1.3; g.player.pos.y = 0.15; g.lookAtPoint(a.x, 1.2, a.z); });
+  await frames(5);
+  check('Prompt do armário perto do equipamento', await page.evaluate(() => document.getElementById('prompt').textContent.includes('Armário')), await page.evaluate(() => document.getElementById('prompt').textContent));
+  await page.screenshot({ path: SHOTS + '09-armario-batalhao.png' });
+  await key('KeyE');
+  check('E abre o armário (tela de equipamento)', await wait(() => window.__occ.menu.screen === 'armory', null, 10000));
+  await page.evaluate(() => window.__occ.menu.nav.focusId('prim')); await page.keyboard.press('ArrowRight'); await frames(3);
+  await page.evaluate(() => window.__occ.menu.nav.focusId('vest')); await page.keyboard.press('ArrowRight'); await frames(3);
+  await page.screenshot({ path: SHOTS + '10-armario-menu.png' });
+  await page.evaluate(() => window.__occ.menu.nav.focusId('ok')); await page.keyboard.press('Enter'); await frames(5);
+  const lo = await page.evaluate(() => ({ ids: window.__occ.weapons.map((w) => w.def.id), armor: window.__occ.tac.vitals.armor, saved: JSON.parse(localStorage.getItem('occ_loadout') || '{}'), state: window.__occ.state, speed: window.__occ.player.speedMul }));
+  check('Armário: SM-7 + colete pesado equipados, salvos e jogo retomado', lo.ids.join() === 'pt9,sm7,et1' && lo.armor === 100 && lo.saved.primary === 'sm7' && lo.state === 'playing' && lo.speed < 1, JSON.stringify(lo));
+  await key('Digit3');
+  check('3 seleciona o menos letal ET-1', await wait(() => window.__occ.weapon.def.id === 'et1' && !window.__occ.vm.switching, null, 20000));
+  await key('Digit1');
+  // equipe segue o jogador
+  await page.evaluate(() => { const g = window.__occ; const sp = g.layout.spawn; Object.assign(g.player.pos, { x: sp.x, y: 0.15, z: sp.z }); g.player.yaw = 0; g.player.pitch = 0; g.tac.squad.order('follow'); g.tac.squad.resetTrail(sp.x, sp.z); g.tac.squad.bots.forEach((b, i) => { b.x = sp.x + (i - 1) * 1.2; b.z = sp.z + 2.5; }); });
+  const bots0 = (await D()).bots;
+  await page.evaluate(() => window.__occ.input.simKey('KeyW', true)); await wait((z0) => window.__occ.player.pos.z < z0 - 6, (await P()).z, 30000); await page.evaluate(() => window.__occ.input.simKey('KeyW', false)); await frames(40);
+  const pAfter = await P(); const bots1 = (await D()).bots;
+  const follow = bots1.map((b, i) => ({ moved: +Math.hypot(b.x - bots0[i].x, b.z - bots0[i].z).toFixed(1), dist: +Math.hypot(b.x - pAfter.x, b.z - pAfter.z).toFixed(1) }));
+  check('Equipe segue o jogador (3 bots em formação)', follow.every((f) => f.moved > 2 && f.dist < 9), JSON.stringify(follow));
+  // ordens: X aguardar, Z seguir, B empilhar; gamepad D-pad ← →
+  await key('KeyX'); const holdPos = (await D()).bots;
+  await page.evaluate(() => window.__occ.input.simKey('KeyS', true)); await frames(30); await page.evaluate(() => window.__occ.input.simKey('KeyS', false)); await frames(10);
+  const held = (await D()).bots;
+  check('X: equipe aguarda na posição', held.every((b, i) => b.order === 'hold' && Math.hypot(b.x - holdPos[i].x, b.z - holdPos[i].z) < 1), JSON.stringify(held.map((b) => b.order)));
+  await key('KeyZ'); check('Z: equipe volta a seguir', (await D()).bots.every((b) => b.order === 'follow'));
+  await page.evaluate(() => window.__occ.lookAtPoint(window.__occ.player.pos.x, 1.2, window.__occ.player.pos.z - 10));
+  await key('KeyB'); const st1 = (await D()).bots[0].order; await key('KeyB'); const st2 = (await D()).bots[0].order;
+  check('B: empilhar no ponto mirado; 2× = entrar', st1 === 'stack' && st2 === 'breach', `${st1} → ${st2}`);
+  await padPress(15); const ph1 = (await D()).bots[0].order; await padPress(14); const ph2 = (await D()).bots[0].order;
+  check('Gamepad: D-pad → aguardar, D-pad ← seguir', ph1 === 'hold' && ph2 === 'follow', `${ph1} → ${ph2}`);
+  // nunca preso: bot jogado longe/atrás de prédio reaparece perto
+  const stuckRes = await page.evaluate(async () => { const g = window.__occ; const b = g.tac.squad.bots[2]; const bd = g.layout.buildings.find((q) => !q.special && Math.hypot((q.x0 + q.x1) / 2 - g.player.pos.x, (q.z0 + q.z1) / 2 - g.player.pos.z) > 60); b.x = (bd.x0 + bd.x1) / 2; b.z = bd.z1 + 0.5; return g.tac.stats.teleports; });
+  await frames(30);
+  const stuckAfter = await page.evaluate(() => { const g = window.__occ; const b = g.tac.squad.bots[2]; return { tp: g.tac.stats.teleports, d: Math.hypot(b.x - g.player.pos.x, b.z - g.player.pos.z) }; });
+  check('Bot longe/preso reaparece perto do jogador (fora de vista)', stuckAfter.tp > stuckRes && stuckAfter.d < 18, JSON.stringify(stuckAfter));
+  // viatura bloqueia balas
+  const vh0 = await page.evaluate(() => { const g = window.__occ; const cs = g.layout.carSpawn; g.vehicle.recover({ x: cs.x, z: cs.z, yaw: cs.rot }); const v = g.vehicle; const side = [-4, 4].find((k) => { const x = v.x + v.rightX * k, z = v.z + v.rightZ * k; return !g.district.collision.query(x - 0.5, z - 0.5, x + 0.5, z + 0.5).some((b) => b.maxY > 0.5 && b.minX < x + 0.5 && b.maxX > x - 0.5 && b.minZ < z + 0.5 && b.maxZ > z - 0.5); }) ?? -4; g.player.pos.x = v.x + v.rightX * side; g.player.pos.z = v.z + v.rightZ * side; g.player.pos.y = 0.15; g.lookAtPoint(v.x, 0.95, v.z); return g.viaturaHits; });
+  await frames(3);
+  await page.evaluate(() => { const g = window.__occ; const v = g.vehicle; g.lookAtPoint(v.x, 0.95, v.z); g.fire(); });
+  check('Bala para na viatura (não atravessa mais)', await page.evaluate((n) => window.__occ.viaturaHits > n, vh0), await page.evaluate(() => `impactos na viatura: ${window.__occ.viaturaHits}`));
+  // encontro: jogador a 9 m da fachada, equipe aguardando longe (prisão feita pelo jogador)
+  await page.evaluate(() => { const g = window.__occ; const o = g.tac.occ; const x = o.site.x + o.site.nx * 9, z = o.site.z + o.site.nz * 9; Object.assign(g.player.pos, { x, y: 0.15, z }); g.lookAtPoint(o.sx, 1.2, o.sz);
+    g.tac.squad.order('hold'); g.tac.squad.bots.forEach((b, i) => { b.x = x + o.site.nx * 22 + i; b.z = z + o.site.nz * 22 + i; b.goal = { x: b.x, z: b.z }; }); g.tac.vitals.hp = 100; g.tac.vitals.armor = 100; });
+  await frames(10);
+  check('Chegada ao local muda a fase (no local)', await wait(() => window.__occ.tac.occ.phase === 'onsite', null, 20000));
+  const aimSus = () => page.evaluate(() => { const g = window.__occ; const s = g.tac.occ.suspects.find((s) => s.active && !['kneel', 'cuffed', 'down', 'escaped', 'surrender'].includes(s.state)); if (s) g.lookAtPoint(s.x, s.y + 1.3, s.z); return !!s; });
+  let yells = 0;
+  for (; yells < 14; yells++) { await aimSus(); await key('KeyF', 2); await frames(14); const d = await D(); if (d.suspects.filter((s) => s.state === 'kneel' || s.state === 'surrender' || s.state === 'cuffed').length >= 2 || !d.suspects.some((s) => s.armed)) break; if (!(await page.evaluate(() => window.__occ.state === 'playing'))) break; }
+  await frames(30);
+  let dd = await D();
+  check('F: ordem verbal leva suspeito(s) à rendição (larga a arma → prova)', dd.suspects.some((s) => s.state === 'kneel' || s.state === 'cuffed') && dd.evidence.length >= 1, `${yells + 1} ordens · ${dd.suspects.map((s) => s.state).join(',')} · provas ${dd.evidence.length}`);
+  // apreender arma
+  await page.evaluate(() => { const g = window.__occ; const e = g.tac.occ.evidence.find((e) => !e.secured); if (e) { g.player.pos.x = e.x + g.tac.occ.site.nx * 1.0; g.player.pos.z = e.z + g.tac.occ.site.nz * 1.0; g.lookAtPoint(e.x, 0.1, e.z); } });
+  await frames(5); const secPrompt = await page.evaluate(() => document.getElementById('prompt').textContent);
+  await key('KeyE');
+  check('E apreende a arma largada (prova)', secPrompt.includes('Apreender') && (await D()).evidence.some((e) => e.secured), secPrompt);
+  await page.evaluate(() => { const g = window.__occ; const s = g.tac.occ.suspects.find((s) => s.state === 'kneel'); g.tac.occ.evidence.forEach((e) => { if (Math.hypot(e.x - (s?.x ?? 1e9), e.z - (s?.z ?? 1e9)) < 3) e.secured = true; }); if (s) { g.player.pos.x = s.x + g.tac.occ.site.nx * 1.4; g.player.pos.z = s.z + g.tac.occ.site.nz * 1.4; g.lookAtPoint(s.x, 0.8, s.z); } });
+  await frames(6);
+  await page.screenshot({ path: SHOTS + '11-rendicao-etiquetas.png' });
+  const cuffPrompt = await page.evaluate(() => document.getElementById('prompt').textContent);
+  const cuffs0 = (await D()).cuffs;
+  await page.evaluate(() => window.__occ.input.simKey('KeyE', true));
+  const cuffed = await wait((c) => window.__occ.tac.cuffs < c, cuffs0, 30000);
+  await page.evaluate(() => window.__occ.input.simKey('KeyE', false)); await frames(3);
+  check('Segurar E algema o suspeito rendido (barra de progresso)', cuffPrompt.includes('Algemar') && cuffed, `${cuffPrompt} · algemas ${cuffs0} → ${(await D()).cuffs}`);
+  // atender vítima
+  await page.evaluate(() => { const g = window.__occ; const o = g.tac.occ; const p = o.at(1.1, 0.15); g.player.pos.x = p.x; g.player.pos.z = p.z; g.lookAtPoint(o.victims[0].x, 0.6, o.victims[0].z); });
+  await frames(4); await page.evaluate(() => window.__occ.input.simKey('KeyE', true));
+  const att = await wait(() => window.__occ.tac.occ.victims.some((v) => v.attended), null, 30000); await page.evaluate(() => window.__occ.input.simKey('KeyE', false));
+  check('Segurar E atende a vítima', att);
+  // granada de luz, kit médico, gamepad (D-pad ↑ ordem verbal)
+  const fl0 = await D(); await page.evaluate(() => { const g = window.__occ; const o = g.tac.occ; g.lookAtPoint(o.sx + o.site.nx * 3, 0.6, o.sz + o.site.nz * 3 + 4); });
+  await key('KeyG'); await frames(60);
+  const fl1 = await D();
+  check('G lança granada de luz (detona e atordoa no raio)', fl1.flash === fl0.flash - 1 && fl1.stats.flashes === 1, `granadas ${fl0.flash} → ${fl1.flash}`);
+  await page.evaluate(() => { window.__occ.tac.vitals.hp = 40; }); await key('KeyH');
+  const mk = await D(); check('H usa kit médico (+50 de vida)', mk.hp === 90 && mk.med === 0, `vida ${mk.hp} · kits ${mk.med}`);
+  const y0 = (await D()).stats.yells; await padPress(12);
+  check('Gamepad: D-pad ↑ dá a ordem verbal', (await D()).stats.yells === y0 + 1);
+  // resolve o restante (cenário controlado) e envia o relatório pela viatura
+  await page.evaluate(() => { const g = window.__occ; const o = g.tac.occ; for (const s of o.suspects) if (s.state !== 'cuffed' && s.state !== 'down' && s.state !== 'escaped') { s.state = 'kneel'; s.hasWeapon = false; s.armed = false; s.state = 'cuffed'; } for (const e of o.evidence) e.secured = true; for (const v of o.victims) v.attended = true; });
+  check('Local seguro → fase "relatório"', await wait(() => window.__occ.tac.occ.phase === 'report', null, 20000), await page.evaluate(() => document.querySelector('#obj .b').textContent));
+  await page.evaluate(() => { const g = window.__occ; const v = g.vehicle; g.player.pos.x = v.x + v.rightX * -2.2; g.player.pos.z = v.z + v.rightZ * -2.2; g.player.pos.y = 0.15; g.lookAtPoint(v.x, 0.9, v.z); });
+  await frames(4); const repPrompt = await page.evaluate(() => document.getElementById('prompt').textContent);
+  await key('KeyE');
+  check('E na viatura envia o relatório (tela com nota e pesos do GDD)', await wait(() => window.__occ.menu.screen === 'report' && window.__occ.tac.occ.phase === 'done', null, 10000) && repPrompt.includes('relatório'), await page.evaluate(() => document.querySelector('.report')?.textContent.replace(/\s+/g, ' ').slice(0, 160)));
+  await frames(5);
+  await page.screenshot({ path: SHOTS + '12-relatorio-ocorrencia.png' });
+  await page.evaluate(() => window.__occ.menu.nav.focusId('cont')); await page.keyboard.press('Enter'); await frames(5);
+  check('Relatório → "Continuar patrulha" retoma o jogo', await page.evaluate(() => window.__occ.state === 'playing' && window.__occ.mode === 'car'));
+  await page.evaluate(() => { const g = window.__occ; g.vehicle.vx = g.vehicle.vz = 0; g.exitCar(true); });
+  await page.keyboard.press('Escape'); await frames(3);
+  await page.evaluate(() => window.__occ.menu.nav.focusId('restartOcc')); await page.keyboard.press('Enter'); await frames(5);
+  check('Pausa → "Repetir ocorrência" reinicia (suspeitos, equipe, vida)', await page.evaluate(() => { const g = window.__occ; return g.state === 'playing' && g.tac.occ.phase === 'dispatch' && g.tac.occ.suspects.every((s) => s.state === 'idle') && g.tac.vitals.hp === 100; }));
+  // cena de combate da equipe (screenshot) e custo de render no local
+  await page.evaluate(() => { const g = window.__occ; const o = g.tac.occ; const x = o.site.x + o.site.nx * 13, z = o.site.z + o.site.nz * 13 + 6; Object.assign(g.player.pos, { x, y: 0.15, z }); g.lookAtPoint(o.sx, 1.1, o.sz); g.tac.squad.order('follow'); g.tac.squad.resetTrail(x, z); g.tac.squad.bots.forEach((b, i) => { b.x = x - 1.5 + i * 1.5; b.z = z - 2.2; b.y = 0.15; }); });
+  await frames(70);
+  await page.screenshot({ path: SHOTS + '13-equipe-em-acao.png' });
+  const siteInfo = await page.evaluate(() => ({ ...window.__occ.frameInfo, actors: window.__occ.visibleActors.tac }));
+  check('No local da ocorrência: draw calls ≤ 250 e triângulos ≤ 350 mil', siteInfo.calls <= 250 && siteInfo.triangles <= 350000, JSON.stringify(siteInfo));
+  const tacFinal = await D(); playInfo.site = siteInfo; playInfo.cp03 = { stats: tacFinal.stats, conduct: tacFinal.conduct };
+  await page.evaluate(() => { const g = window.__occ; g.respawnAtBase(); });
   // pausa
   await page.keyboard.press('Escape'); await frames(3);
   check('Esc pausa o jogo (pausa real)', await page.evaluate(() => window.__occ.state === 'paused' && window.__occ.menu.screen === 'pause'));

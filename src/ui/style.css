@@ -43,7 +43,7 @@ h2 { letter-spacing: 0.12em; text-transform: uppercase; color: var(--ambar); mar
 #ammo { position: absolute; right: 26px; bottom: 22px; text-align: right; text-shadow: 0 2px 6px rgba(0,0,0,0.8); }
 #ammo .n { font-size: 40px; font-weight: 800; } #ammo .r { font-size: 18px; opacity: 0.7; } #ammo .w { font-size: 12px; letter-spacing: 0.2em; color: var(--ambar); }
 #ammo .st { font-size: 12px; letter-spacing: 0.18em; color: #ff8a5a; height: 14px; }
-#vitals { position: absolute; left: 22px; bottom: 214px; width: 180px; font-size: 11px; letter-spacing: 0.15em; }
+#vitals { position: absolute; left: 22px; bottom: 214px; width: 230px; font-size: 11px; letter-spacing: 0.15em; }
 .vbar { height: 5px; background: rgba(255,255,255,0.15); margin: 3px 0 7px; } .vbar i { display: block; height: 100%; }
 #mini { position: absolute; left: 22px; bottom: 22px; width: 180px; height: 180px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); background: rgba(10,20,24,0.6); }
 #perf { position: absolute; right: 20px; top: 16px; font: 12px/1.45 ui-monospace, Consolas, monospace; background: rgba(0,0,0,0.55); padding: 8px 10px; white-space: pre; }
