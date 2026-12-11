@@ -3,7 +3,7 @@
 FPS policial tático em mundo aberto na cidade fictícia de Santa Guanabara. Three.js + TypeScript + Vite, build estático no GitHub Pages.
 
 - **Jogar:** https://luispauloalves500.github.io/operacao-cidade-em-conflito/
-- **GDD:** [docs/GDD.md](docs/GDD.md) · **Checkpoint atual:** [docs/CP06.md](docs/CP06.md) (anteriores: [CP05](docs/CP05.md), [CP04](docs/CP04.md), [CP03](docs/CP03.md), [CP02](docs/CP02.md), [CP01](docs/CP01.md))
+- **GDD:** [docs/GDD.md](docs/GDD.md) · **Checkpoint atual:** [docs/CP07.md](docs/CP07.md) (anteriores: [CP06](docs/CP06.md), [CP05](docs/CP05.md), [CP04](docs/CP04.md), [CP03](docs/CP03.md), [CP02](docs/CP02.md), [CP01](docs/CP01.md))
 
 ## Controles
 | Ação | Teclado/mouse | Gamepad |
@@ -25,6 +25,8 @@ FPS policial tático em mundo aberto na cidade fictícia de Santa Guanabara. Thr
 | Blindado: volante ↔ posto de atirador (o motorista da equipe dirige; atire da escotilha) | T | D-pad ↑ |
 | **Carreira:** loja do batalhão (no armário) · residência (cama = descansar/salvar, guarda-roupa, armário pessoal) | E | X |
 | GPS até a residência · tela de carreira (exportar/importar save) | Esc → “GPS: ir para a residência” · “Carreira” | Start → idem |
+| **Mundo dinâmico:** hora no HUD · dormir até 7h (cama) · mapa regional (crime/confiança/presença) | HUD · E na cama · Esc → “Carreira” → “Mapa regional” | idem · X · Start → idem |
+| Eventos de rua (briga, veículo suspeito, ferido, perturbação) · Setor Industrial ao sul | F / segurar E · siga as avenidas para o sul | D-pad ↑ / X |
 
 ## Desenvolvimento
 ```bash
