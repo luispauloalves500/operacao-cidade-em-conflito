@@ -11,6 +11,8 @@ import { makeActor, los, freeSpot, type Actor, type Target, EYE } from '../ai/ta
 import { type Suspect, type SuspectEvent, type SuspectCtx, updateSuspect, yellAt, canCuff, cuff, stun, hitSuspect, isThreat, isSubdued, frisk, release, tackle, SUSPECT_DMG } from '../ai/suspects';
 import { Squad, type Bot, type Victim, type SquadEvent, ORDER_LABEL, STATE_LABEL } from '../ai/squad';
 import { Occurrence, type Evidence, type EncKind, ENC_ORDER, ENC_LABEL } from '../missions/occurrence';
+import { EVENT_LABEL, EVENT_HINT, type EventSub } from '../missions/streetEvents';
+import type { Incident as Site } from '../world/layout';
 import { NavGrid } from '../ai/navgrid';
 import { FleeCar, type FleeEvent } from '../ai/fleeCar';
 import { buildGalpao, openGalpao, closeGalpao, type Galpao } from '../world/galpao';
@@ -151,6 +153,9 @@ export class Tactical {
     if (inCar && g.siren && occ.kind !== 'resistencia' && Math.hypot(g.vehicle.x - cc.x, g.vehicle.z - cc.z) < 55) this.noise = { x: g.vehicle.x, z: g.vehicle.z, r: 80 };
     // próximo chamado do rádio
     if (this.nextDispatchT > 0 && g.career.onDuty) { this.nextDispatchT -= dt; if (this.nextDispatchT <= 0) this.dispatchNext(); }
+    // CP07: evento de rua presenciado na patrulha (antes do próximo chamado)
+    const wl = g.world; if (wl && wl.eventT > 0 && g.career.onDuty && !this.active) { wl.eventT -= dt; if (wl.eventT <= 0) this.startEvent(); }
+    if (occ.kind === 'evento' && occ.phase === 'report' && !this.reportShown) { this.submitReport(); return; } // relatório pelo rádio
     this.updateChase(dt);
     if (this.breachT > 0) { this.breachT -= dt; if (this.breachT <= 0) { if (this.morroOp) this.sp.breachGate('A equipe arrombou o portão'); else this.openDoor('A equipe arrombou a porta'); } }
     const near = Math.hypot(pl.pos.x - cc.x, pl.pos.z - cc.z) < 130;
@@ -270,7 +275,7 @@ export class Tactical {
     for (const b of this.squad.bots) { const d = dist(b.x, b.z); if (b.state === 'down' && d < 2) list.push({ kind: 'revive', label: `Socorrer ${b.name}`, hold: 1.5, ref: b, d }); }
     for (const v of this.occ.victims) { const d = dist(v.x, v.z); if (v.active && !v.attended && v.vitals.alive && d < 2) list.push({ kind: 'attend', label: 'Atender vítima', hold: 1.3, ref: v, d }); }
     for (const e of this.occ.evidence) { const d = dist(e.x, e.z); if (!e.secured && d < 1.9) list.push({ kind: 'secure', label: `Apreender ${e.label.toLowerCase()} (prova)`, hold: 0, ref: e, d }); }
-    if (this.occ.kind === 'abordagem' || this.occ.kind === 'perseguicao') for (const s of this.occ.suspects) {
+    if (this.occ.friskFlow || this.occ.kind === 'perseguicao') for (const s of this.occ.suspects) {
       const d = dist(s.x, s.z); if (!s.active || d > 2.3) continue;
       if (s.state === 'flee') list.push({ kind: 'tackle', label: 'Imobilizar suspeito', hold: 0, ref: s, d: d - 1 });
       else if ((s.state === 'kneel' || s.state === 'cuffed') && s.frisk === 'none' && d < 2) list.push({ kind: 'frisk', label: 'Revistar / identificar', hold: 1.4, ref: s, d: d - 0.5 });
@@ -289,7 +294,7 @@ export class Tactical {
     else if (c.kind === 'release') { if (release(c.ref as Suspect)) { g.sfx.radio(); g.hud.toast('INDIVÍDUO LIBERADO<br><small>Abordagem registrada sem ocorrência</small>', 2.5); this.occ.note('Abordado liberado após revista.'); } }
     else if (c.kind === 'tackle') { if (tackle(c.ref as Suspect)) { this.stats.tackles++; g.sfx.thud(); g.hud.toast('SUSPEITO IMOBILIZADO<br><small>Revistar / algemar</small>', 2); } }
     else if (c.kind === 'door') { if (this.morroOp) this.sp.breachGate(); else this.openDoor('Porta arrombada'); }
-    else if (c.kind === 'cuff' && this.cuffs > 0) { const cs = c.ref as Suspect; if (this.occ.kind === 'abordagem' && cs.frisk === 'clean') { this.occ.conduct.unjustified++; g.hud.toast('PRISÃO SEM FUNDAMENTO<br><small>Nada foi encontrado na revista · conduta registrada</small>', 2.5); } if (cuff(cs)) { this.cuffs--; this.stats.cuffs++; g.sfx.cuff(); g.hud.toast('SUSPEITO ALGEMADO<br><small>Prisão registrada</small>', 2); this.occ.note(`${(c.ref as Suspect).name} detido.`); } }
+    else if (c.kind === 'cuff' && this.cuffs > 0) { const cs = c.ref as Suspect; if (this.occ.friskFlow && cs.frisk === 'clean') { this.occ.conduct.unjustified++; g.hud.toast('PRISÃO SEM FUNDAMENTO<br><small>Nada foi encontrado na revista · conduta registrada</small>', 2.5); } if (cuff(cs)) { this.cuffs--; this.stats.cuffs++; g.sfx.cuff(); g.hud.toast('SUSPEITO ALGEMADO<br><small>Prisão registrada</small>', 2); this.occ.note(`${(c.ref as Suspect).name} detido.`); } }
     else if (c.kind === 'revive') { const b = c.ref as Bot; b.vitals.revive(45); b.state = 'idle'; b.pose = 'walk'; g.sfx.ding(); g.hud.toast(`${b.name.toUpperCase()} SOCORRIDO`, 2); }
     else if (c.kind === 'attend') { (c.ref as Victim).attended = true; g.sfx.ding(); g.hud.toast('VÍTIMA ATENDIDA<br><small>Encaminhada com segurança</small>', 2); }
     else if (c.kind === 'secure') { const ev = c.ref as Evidence; ev.secured = true; g.sfx.reload(false); g.hud.toast(ev.label.startsWith('Contabilidade') ? 'CONTABILIDADE APREENDIDA<br><small>Prova principal da operação</small>' : 'ARMA APREENDIDA<br><small>Prova registrada</small>', 2); }
@@ -390,12 +395,15 @@ export class Tactical {
     g.openScreen(() => g.menu.showCustom('report', `<h2>${failed ? (mo ? 'Operação falhou' : 'Ocorrência falhou') : (mo ? 'Relatório da operação especial' : 'Relatório da ocorrência')}</h2>`, body, rows, null));
   }
   /** CP06: aplica a avaliação na carreira (uma vez por tentativa/desfecho) e autosalva. */
-  private occIds = new WeakMap<object, number>(); private occSerial = 0;
+  private occIds = new WeakMap<object, number>(); private occSerial = 0; private regionKeys = new Set<string>();
   private careerReward(sc: { grade: string; total: number }, failed: boolean) {
     const occ = this.occ, mo = this.morroOp; const c = occ.conduct;
     let id = this.occIds.get(occ); if (id === undefined) { id = ++this.occSerial; this.occIds.set(occ, id); }
     const key = `${id}:${occ.kind}:${occ.attempt}:${failed ? 'f' : 'd'}:${this.sp.stats.restores}`;
     const arrests = occ.suspects.filter((s) => s.state === 'cuffed').length, neutralized = occ.suspects.filter((s) => s.state === 'down').length;
+    if (!this.regionKeys.has(key)) { this.regionKeys.add(key); const ctr = mo ? { x: this.g.morroL.rx, z: this.g.morroL.start.z - 30 } : { x: occ.sx, z: occ.sz };
+      this.g.world?.onOutcome(ctr.x, ctr.z, { ok: !failed, grade: failed ? 'F' : sc.grade, captured: arrests + (mo && mo.outcome === 'capture' ? 3 : 0), killed: neutralized, civHurt: c.civiliansHurt, unjustified: c.unjustified, special: !!mo });
+      if (occ.kind === 'evento' && !failed) this.g.world.eventsDone++; }
     return this.g.career.onReport(occ.kind, sc, failed, { unjustified: c.unjustified, civiliansHurt: c.civiliansHurt, friendlyFire: c.friendlyFire, botsDown: c.botsDown }, key, mo ? mo.outcome : null, arrests, neutralized, c.playerShots);
   }
   get reportOpen(): boolean { return this.reportShown; }
@@ -426,7 +434,7 @@ export class Tactical {
   // ---------- CP04: encontros, roda de ordens, perseguição, galpão ----------
   /** Local de cada modelo de ocorrência. */
   siteFor(k: EncKind): Incident { const L = this.g.layout; return k === 'assalto' ? L.incident : k === 'abordagem' ? L.stop : k === 'resistencia' ? L.galpao : this.chaseSite; }
-  private makeOcc(k: EncKind): Occurrence { if (k === 'morro') return new MorroOp(this.g.morroL, 505); return new Occurrence(this.siteFor(k), 77 + ENC_ORDER.indexOf(k) * 101, SIDEWALK_H, k); }
+  private makeOcc(k: EncKind): Occurrence { if (k === 'morro') { const op = new MorroOp(this.g.morroL, 505); const w = this.g.world; if (w) { op.gangFrac = w.gangFrac(); op.reset(); } return op; } return new Occurrence(this.siteFor(k), 77 + ENC_ORDER.indexOf(k) * 101, SIDEWALK_H, k); }
   /** Segmento de rua (eixo Z) a ~110 m do batalhão para o carro suspeito começar. */
   private pickChaseSite(): Incident & { yaw: number } {
     const n = this.g.net, sp = this.g.layout.spawn; let best = { name: 'VEÍCULO SUSPEITO', x: n.v[0].c, z: 0, nx: 0, nz: 1, yaw: 0 }, bs = Infinity;
@@ -462,14 +470,24 @@ export class Tactical {
   /** Novo chamado pelo rádio. */
   startEncounter(k: EncKind): void {
     const wasMorro = !!this.morroOp; if (wasMorro) this.sp.end();
-    this.kind = k; if (k !== 'morro') this.encIdx = ENC_ORDER.indexOf(k); this.nextDispatchT = -1; this.reportShown = false; this.releaseHold();
+    this.kind = k; if (k !== 'morro') this.encIdx = ENC_ORDER.indexOf(k); this.nextDispatchT = -1; if (this.g.world) this.g.world.eventT = -1; this.reportShown = false; this.releaseHold();
     this.occ = this.makeOcc(k); this.setupKind(); this.prevPhase = this.occ.phase;
     if (k === 'morro') { this.squad.bots.forEach((b) => { b.vitals = new Vitals(100, 50); b.flashes = 1; }); this.vitals = new Vitals(100, armorValue(this.loadout), this.loadout.helmet); this.flashbangs = this.loadout.flashbangs; this.medkits = this.loadout.medkits; this.cuffs = HANDCUFFS; this.sp.start(); return; }
     this.g.sfx.radio(); this.g.hud.toast(`CENTRAL → UOE-01<br><small>${ENC_LABEL[k]}: ${this.occ.name} · siga o GPS</small>`, 4);
   }
   dispatchNext(): void { this.startEncounter(ENC_ORDER[(this.encIdx + 1) % ENC_ORDER.length]); }
   /** Volta à patrulha após o relatório: próximo chamado em alguns segundos. */
-  backToPatrol(delay = 8): void { this.reportShown = false; this.nextDispatchT = delay; }
+  backToPatrol(delay = 8): void { this.reportShown = false; this.nextDispatchT = delay; this.g.world?.onPatrol(delay); }
+  /** CP07: evento aleatório de rua perto do jogador (tipo pelos índices da área e hora). */
+  startEvent(force?: EventSub, site?: Site): boolean {
+    const g = this.g; const plan = site ? { sub: force ?? 'briga', site, region: g.world.regionAt(site.x, site.z) } : g.world.planEvent(force); if (!plan) return false;
+    const wasMorro = !!this.morroOp; if (wasMorro) this.sp.end();
+    this.kind = 'evento'; this.nextDispatchT = -1; g.world.eventT = -1; this.reportShown = false; this.releaseHold();
+    this.occ = new Occurrence(plan.site, 9000 + this.occSerial * 13 + g.world.eventsDone * 7, SIDEWALK_H, 'evento', plan.sub as EventSub); this.setupKind(); this.prevPhase = this.occ.phase;
+    g.world.lastEvent = { sub: plan.sub as EventSub, region: plan.region };
+    g.sfx.radio(); g.hud.toast(`EVENTO DE RUA · ${EVENT_LABEL[plan.sub as EventSub].toUpperCase()}<br><small>${plan.site.name} · ${EVENT_HINT[plan.sub as EventSub]}</small>`, 4);
+    return true;
+  }
   private doFrisk(s: Suspect): void {
     const g = this.g; const r = frisk(s); this.stats.frisks++;
     if (r === 'contraband') { const y = g.district.collision.groundAt(s.x, s.z, 0.2, s.y + 0.6); this.occ.addEvidence(s.x + 0.4, y, s.z + 0.2, 'Arma escondida', true); g.sfx.reload(false); g.hud.toast('ARMA ESCONDIDA ENCONTRADA<br><small>Prova apreendida · algeme o suspeito</small>', 2.8); this.occ.note('Revista: arma escondida.'); }
@@ -586,7 +604,7 @@ export class Tactical {
         let t = '', c = 'sub';
         if (s.state === 'cuffed') { t = 'DETIDO'; c = 'ok'; } else if (s.state === 'down') { t = 'NEUTRALIZADO'; c = 'ok'; }
         else if (s.state === 'released') { t = 'LIBERADO'; c = 'ok'; }
-        else if ((s.state === 'kneel' || s.state === 'surrender') && this.occ.kind === 'abordagem') { t = s.frisk === 'none' ? 'ABORDADO · REVISTAR' : s.frisk === 'clean' ? 'NADA CONSTA · LIBERAR' : 'ARMA ENCONTRADA · ALGEMAR'; }
+        else if ((s.state === 'kneel' || s.state === 'surrender') && this.occ.friskFlow) { t = s.frisk === 'none' ? 'ABORDADO · REVISTAR' : s.frisk === 'clean' ? 'NADA CONSTA · LIBERAR' : 'ARMA ENCONTRADA · ALGEMAR'; }
         else if (s.state === 'kneel' || s.state === 'surrender') { t = 'RENDIDO · ALGEMAR'; } else if (s.state === 'stunned') { t = 'ATORDOADO'; }
         else if (s.hasWeapon) { t = s.state === 'fight' ? 'AMEAÇA · ATIRANDO' : 'SUSPEITO ARMADO'; c = 'threat'; } else if (s.state !== 'idle') { t = s.state === 'flee' ? 'SUSPEITO EM FUGA' : 'SUSPEITO'; }
         if (t && (s as Gangster).boss) t = `DONO DO MORRO · ${t}`;

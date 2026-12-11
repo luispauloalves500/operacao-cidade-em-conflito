@@ -36,10 +36,12 @@ export class CareerLayer {
   }
   owns(id: string): boolean { return this.c.owned.includes(id); }
   private applyOutfit(): void { const o = OUTFITS.find((q) => q.id === this.c.outfit) ?? OUTFITS[0]; this.g.vm.setArms(o.sleeve, this.owns('luvas_coyote') ? 0x8a7350 : 0x24282c); }
+  /** Reforma (tapete/cortina/quadro) só com 'casa_melhor'; mobília só com 'mobilia'. Conferido também por quadro (homeCheck). */
+  homeCheck(): boolean { if (!this.res) return true; const ok = this.res.reform.visible === this.owns('casa_melhor') && this.res.extra.visible === this.owns('mobilia'); if (!ok) this.applyHome(); return ok; }
   private applyHome(): void { if (!this.res) return; this.res.extra.visible = this.owns('mobilia'); this.res.reform.visible = this.owns('casa_melhor'); }
   get onDuty(): boolean { return onDuty(this.c); }
   get rankName(): string { return RANKS[this.c.rank].name; }
-  hudLine(): string { const c = this.c; const n = nextRankInfo(c); return `${this.rankName.toUpperCase()} · ${fmt(c.xp)} XP${n ? ` / ${fmt(n.xp)}` : ''} · R$ ${fmt(c.money)} · ${c.pr} PR${this.onDuty ? '' : ' · DE FOLGA'}`; }
+  hudLine(): string { const c = this.c; const n = nextRankInfo(c); return `${this.g.world ? `${this.g.world.clockText} · ` : ''}${this.rankName.toUpperCase()} · ${fmt(c.xp)} XP${n ? ` / ${fmt(n.xp)}` : ''} · R$ ${fmt(c.money)} · ${c.pr} PR${this.onDuty ? '' : ' · DE FOLGA'}`; }
   async save(reason: string, toast = true): Promise<boolean> {
     const g = this.g; this.c.loadout = { ...g.tac.loadout };
     const ok = await this.sm.save(this.c); this.hasSave = this.hasSave || ok;
@@ -78,12 +80,14 @@ export class CareerLayer {
   openCareer(back: () => void): void {
     const g = this.g;
     const rows: Row[] = [
+      { id: 'regions', label: 'Mapa regional (crime · confiança · presença)', confirm: () => this.openRegions(() => this.openCareer(back)) },
       { id: 'export', label: 'Exportar save (arquivo JSON)', confirm: () => this.exportFile() },
       { id: 'import', label: 'Importar save (arquivo JSON)', confirm: () => this.importFile(() => this.openCareer(back)) },
       { id: 'back', label: 'Voltar', confirm: back },
     ];
     g.menu.showCustom('career', '<h2>Carreira</h2>', this.careerHtml(), rows, back);
   }
+  openRegions(back: () => void): void { this.g.menu.showCustom('regions', '<h2>Mapa regional</h2>', this.g.world.mapHtml(), [{ id: 'back', label: 'Voltar', confirm: back }], back); }
   exportFile(): void {
     const blob = new Blob([this.sm.exportJSON(this.c)], { type: 'application/json' }); const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = `occ-carreira-${new Date().toISOString().slice(0, 10)}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
@@ -140,8 +144,8 @@ export class CareerLayer {
   /** Descansar: recupera vida/proteção, encerra o turno (pagamento) e salva. */
   rest(): void {
     const g = this.g, t = g.tac; if (t.occ.phase === 'onsite' || t.occ.phase === 'report') { g.hud.toast('OCORRÊNCIA EM ANDAMENTO<br><small>Termine antes de descansar</small>', 2); return; }
-    t.applyLoadout(false); const pay = endShift(this.c); this.c.stats.rests++; this.c.safe.place = 'residencia'; this.gpsHome = false;
-    g.sfx.ding(); g.hud.toast(`DESCANSO<br><small>Vida e equipamento recuperados${pay ? ` · turno encerrado: +R$ ${pay}` : ''}</small>`, 3);
+    t.applyLoadout(false); const pay = endShift(this.c); this.c.stats.rests++; this.c.safe.place = 'residencia'; this.gpsHome = false; const slept = g.world ? g.world.rest() : '';
+    g.sfx.ding(); g.hud.toast(`DESCANSO<br><small>${slept ? slept + ' · ' : ''}Vida e equipamento recuperados${pay ? ` · turno encerrado: +R$ ${pay}` : ''}</small>`, 3);
     void this.save('Descanso na residência', false);
   }
   openWardrobe(back: () => void): void {

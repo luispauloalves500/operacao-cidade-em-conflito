@@ -10,6 +10,7 @@ import { District } from '../world/district';
 import { MorroWorld } from '../world/morro';
 import { generateMorro, type MorroLayout } from '../world/morroGen';
 import { makeSky, makeEnvironment, makeBackdrop, SUN_DIR } from '../world/sky';
+import { WorldLayer } from './worldLayer';
 import { PlayerController } from '../player/controller';
 import { WeaponState, recoilKick, weaponById } from '../combat/weapons';
 import { Tactical } from './tactical';
@@ -60,7 +61,7 @@ export class Game {
   frameInfo = { calls: 0, triangles: 0, frameMs: 0 };
   frameCount = 0;
   /** CP06: carreira (save, loja, residência) e multiplicador de dispersão (treinamento). */
-  career!: CareerLayer; spreadMul = 1;
+  career!: CareerLayer; spreadMul = 1; world!: WorldLayer;
   private flyT = 0; private lockWanted = false; private gpu = 'desconhecida';
   private antialias: boolean;
   // CP02
@@ -138,6 +139,7 @@ export class Game {
     progress(0.82, 'Equipe UOE e ocorrência'); await yieldFrame();
     progress(0.83, 'Carreira (save)'); this.career = new CareerLayer(this); await this.career.load();
     this.tac = new Tactical(this); this.tac.init(); this.career.applyAll();
+    this.world = new WorldLayer(this);
     this.updateWorld(0.016, this.camera.position.x, this.camera.position.z, 0, -1);
     progress(0.85, 'Compilando shaders'); await yieldFrame();
     this.applyPreset(true); this.resize();
@@ -266,7 +268,7 @@ export class Game {
     if (this.state === 'playing') this.updatePlay(dt);
     else if (this.state === 'bench') this.updateBench(dt);
     else if (this.state === 'menu') this.updateFlyover(dt);
-    this.morro.update(dt, this.camera);
+    this.morro.update(dt, this.camera); this.world?.apply();
     if (this.state === 'menu' || this.state === 'bench' || this.state === 'freecam') { const c = this.camera; const d = c.getWorldDirection(this._v1); this.updateWorld(dt, c.position.x, c.position.z, d.x, d.z); }
     if (this.menu.open) { if (this.skipMenuInput) this.skipMenuInput = false; else this.menu.update(this.input); }
     this.render();
@@ -278,7 +280,7 @@ export class Game {
   private updatePlay(dt: number): void {
     const inp = this.input, s = this.settings, pl = this.player;
     if (inp.pressed('pause')) { this.pause(); return; }
-    this.simTime += dt;
+    this.simTime += dt; this.world.tick(dt);
     this.tac.update(dt); this.tac.hud(dt);
     if (this.state !== 'playing') return; // relatório/falha abriu uma tela
     if (this.mode === 'car' && this.tac.occ.phase === 'report') { this.tac.submitReport(); return; }
@@ -358,7 +360,7 @@ export class Game {
     // posição aproximada do cano em coordenadas de mundo
     this._muzzle.copy(this.camera.position).addScaledVector(this._dir, 0.6).addScaledVector(right, 0.14 * (1 - this.aim)).addScaledVector(up, -0.1 * (1 - this.aim) - 0.03);
     let hitTarget = false;
-    this.peds.alarm(pl.pos.x, pl.pos.z, 35); this.tac.onPlayerShotNoise();
+    this.peds.alarm(pl.pos.x, pl.pos.z, this.world.alarmRadius(pl.pos.x, pl.pos.z, 35)); this.tac.onPlayerShotNoise();
     let maxT = hit ? hit.t : w.def.range;
     // CP03: a viatura bloqueia balas (antes atravessavam) e atores táticos podem ser atingidos
     const vt = this.mode === 'car' ? null : rayCircles(this._o, this._dir, maxT, this.vehicle.circles(), this.vehicle.y + 0.15); if (vt !== null) maxT = vt;
@@ -435,13 +437,15 @@ export class Game {
     }
   }
 
+  /** CP07: o sol se move — força re-render do mapa de sombras. */
+  forceShadowUpdate(): void { this.shadowKey = ''; }
   private updateShadows(focus: THREE.Vector3): void {
     if (!this.sun.castShadow) return;
     const p = this.preset; const texel = (2 * p.shadowRange) / p.shadows;
     const snap = texel * (this.mode === 'car' ? 24 : 8); // dirigindo: grade maior = menos re-render do mapa de sombras
     const fx = Math.round(focus.x / snap) * snap, fz = Math.round(focus.z / snap) * snap;
     const fy = this.state === 'playing' || this.state === 'paused' ? Math.round(Math.max(0, this.player.pos.y) / 3) * 3 : 0; // morro: centra a sombra na altura do jogador
-    this.sun.target.position.set(fx, fy, fz); this.sun.position.set(fx, fy, fz).addScaledVector(SUN_DIR, 200);
+    this.sun.target.position.set(fx, fy, fz); this.sun.position.set(fx, fy, fz).addScaledVector(this.world?.sunDir ?? SUN_DIR, 200);
     this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld();
     const key = `${fx},${fy},${fz}`;
     this.shadowTimer -= 1;

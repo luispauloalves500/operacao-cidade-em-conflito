@@ -2,6 +2,7 @@
  *  Sombras de veículos são "blob" (textura radial) para não invalidar o cache do mapa de sombras. */
 import * as THREE from 'three';
 import { carGeo } from '../world/props';
+import { headlightGeo, headlightMaterial } from '../world/nightLights';
 import type { Vehicle } from './vehicle';
 import type { Agent } from '../ai/traffic';
 import { lightFor } from '../ai/traffic';
@@ -26,7 +27,7 @@ export class ViaturaView {
   readonly group = new THREE.Group(); readonly body = new THREE.Group(); readonly interior = new THREE.Group();
   private wheel: THREE.Mesh; private lightL: THREE.MeshBasicMaterial; private lightR: THREE.MeshBasicMaterial;
   private glowL: THREE.Sprite; private glowR: THREE.Sprite; private glowMat: THREE.SpriteMaterial[] = [];
-  private brake: THREE.MeshBasicMaterial; readonly mats: THREE.Material[] = []; readonly geos: THREE.BufferGeometry[] = [];
+  readonly beams: THREE.Mesh; private brake: THREE.MeshBasicMaterial; readonly mats: THREE.Material[] = []; readonly geos: THREE.BufferGeometry[] = [];
   constructor(flashTex: THREE.Texture, blob: THREE.Texture) {
     const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.3, envMapIntensity: 1.3 });
     const g = carGeo(); this.geos.push(g);
@@ -57,6 +58,7 @@ export class ViaturaView {
     this.glowL = mk(0xff2a1a); this.glowL.position.set(-0.35, 1.68, 0); this.glowR = mk(0x2a5bff); this.glowR.position.set(0.35, 1.68, 0); this.body.add(this.glowL, this.glowR);
     this.brake = new THREE.MeshBasicMaterial({ color: 0x3a0505 }); this.mats.push(this.brake);
     const brG = mergeGeometries([box(0.32, 0.11, 0.03, 0.6, 0.78, 2.03), box(0.32, 0.11, 0.03, -0.6, 0.78, 2.03)]); this.geos.push(brG); this.body.add(new THREE.Mesh(brG, this.brake));
+    { const hg = headlightGeo(), hm = headlightMaterial(); this.geos.push(hg); this.mats.push(hm); this.beams = new THREE.Mesh(hg, hm); this.beams.visible = false; this.beams.renderOrder = 1; this.body.add(this.beams); }
     // interior (só na câmera de cabine): painel, volante, colunas, teto, portas
     const dash = new THREE.MeshStandardMaterial({ color: 0x1e2124, roughness: 0.85 }); const trim = new THREE.MeshStandardMaterial({ color: 0x3b3f44, roughness: 0.9 }); this.mats.push(dash, trim);
     const dashG = mergeGeometries([box(1.5, 0.22, 0.45, 0, 0.92, -0.72), box(0.5, 0.1, 0.18, -0.38, 1.06, -0.62), box(0.36, 0.3, 0.5, 0, 0.72, -0.25)]);
@@ -89,15 +91,18 @@ export class ViaturaView {
 
 /** Carros do trânsito: 1 InstancedMesh (+1 de sombras blob), cor por instância, recorte por distância/frustum. */
 export class TrafficView {
-  readonly group = new THREE.Group(); readonly mesh: THREE.InstancedMesh; readonly blobs: THREE.InstancedMesh;
+  readonly group = new THREE.Group(); readonly mesh: THREE.InstancedMesh; readonly blobs: THREE.InstancedMesh; readonly lights: THREE.InstancedMesh;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private s = new THREE.Vector3(1, 1, 1); private c = new THREE.Color(); private sph = new THREE.Sphere();
   constructor(carMat: THREE.Material, blob: THREE.Texture, max: number) {
     this.mesh = new THREE.InstancedMesh(carGeo(), carMat, max); this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true;
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
     const bg = new THREE.PlaneGeometry(2.3, 4.7); bg.rotateX(-Math.PI / 2);
     this.blobs = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false, opacity: 0.8 }), max); this.blobs.frustumCulled = false; this.blobs.renderOrder = -1;
-    this.group.add(this.blobs, this.mesh);
+    this.lights = new THREE.InstancedMesh(headlightGeo(), headlightMaterial(), max); this.lights.frustumCulled = false; this.lights.visible = false; this.lights.renderOrder = 1;
+    this.lights.instanceMatrix = this.mesh.instanceMatrix; // mesmas matrizes dos carros (CP07: faróis à noite)
+    this.group.add(this.blobs, this.mesh, this.lights);
   }
+  setHeadlights(on: boolean): void { this.lights.visible = on; }
   update(agents: Agent[], cam: THREE.Camera, frustum: THREE.Frustum, maxDist: number): number {
     let n = 0;
     for (const a of agents) {
@@ -108,7 +113,7 @@ export class TrafficView {
       this.m.compose(this.p, this.q, this.s); this.mesh.setMatrixAt(n, this.m); this.mesh.setColorAt(n, this.c.setHex(a.color));
       this.p.y = 0.025; this.m.compose(this.p, this.q, this.s); this.blobs.setMatrixAt(n, this.m); n++;
     }
-    this.mesh.count = this.blobs.count = n; this.mesh.instanceMatrix.needsUpdate = true; this.blobs.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.mesh.count = this.blobs.count = this.lights.count = n; this.mesh.instanceMatrix.needsUpdate = true; this.blobs.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     return n;
   }
 }

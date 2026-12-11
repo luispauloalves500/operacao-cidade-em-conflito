@@ -117,11 +117,7 @@ export function generateLayout(seed = 1408): Layout {
     const wx = b.face === 'E' ? b.x1 : b.face === 'W' ? b.x0 : (b.x0 + b.x1) / 2, wz = b.face === 'S' ? b.z1 : b.face === 'N' ? b.z0 : (b.z0 + b.z1) / 2;
     L.incident = { name: SHOP_SIGNS[b.shop], x: wx, z: wz, nx: n[0], nz: n[1] };
   }
-  const facade = (b: Building, name: string): Incident => {
-    const n = b.face === 'N' ? [0, -1] : b.face === 'S' ? [0, 1] : b.face === 'E' ? [1, 0] : [-1, 0];
-    const wx = b.face === 'E' ? b.x1 : b.face === 'W' ? b.x0 : (b.x0 + b.x1) / 2, wz = b.face === 'S' ? b.z1 : b.face === 'N' ? b.z0 : (b.z0 + b.z1) / 2;
-    const ns = b.face === 'N' || b.face === 'S'; return { name, x: wx, z: wz, nx: n[0], nz: n[1], w: ns ? b.x1 - b.x0 : b.z1 - b.z0, d: ns ? b.z1 - b.z0 : b.x1 - b.x0 };
-  };
+  const facade = facadeOf;
   const far = (x: number, z: number, r: number) => Math.hypot(x - L.incident.x, z - L.incident.z) > r;
   // abordagem: outra fachada de loja, 50–140 m do batalhão, longe do assalto
   const st = shops.find((q) => q.d > 50 && q.d < 140 && far(q.x, q.z, 40) && q.b.shop !== 1) ?? shops[Math.floor(shops.length / 2)];
@@ -221,4 +217,10 @@ function fillBase(rng: Rng, r: Rect, L: Layout): void {
   L.spawn = { x: r.x0 + 17.5, z: r.z1 - 8, rot: 0 };
   L.carSpawn = { x: gate, z: r.z1 - 7, rot: Math.PI }; // viatura de frente para o portão (sul)
   void rng;
+}
+/** Fachada de um prédio como local de ocorrência (ponto na parede + normal para a rua). */
+export function facadeOf(b: Building, name: string): Incident {
+  const n = b.face === 'N' ? [0, -1] : b.face === 'S' ? [0, 1] : b.face === 'E' ? [1, 0] : [-1, 0];
+  const wx = b.face === 'E' ? b.x1 : b.face === 'W' ? b.x0 : (b.x0 + b.x1) / 2, wz = b.face === 'S' ? b.z1 : b.face === 'N' ? b.z0 : (b.z0 + b.z1) / 2;
+  const ns = b.face === 'N' || b.face === 'S'; return { name, x: wx, z: wz, nx: n[0], nz: n[1], w: ns ? b.x1 - b.x0 : b.z1 - b.z0, d: ns ? b.z1 - b.z0 : b.x1 - b.x0 };
 }

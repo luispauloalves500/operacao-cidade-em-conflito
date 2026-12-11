@@ -92,3 +92,9 @@ h2 { letter-spacing: 0.12em; text-transform: uppercase; color: var(--ambar); mar
 .career table { width: 100%; border-collapse: collapse; margin: 6px 0; } .career td, .career th { padding: 1px 4px; text-align: left; } .career th { color: var(--ambar); font-weight: 600; font-size: 12px; } .career td:not(:first-child) { text-align: right; }
 #menu .item small { display: block; opacity: 0.6; font-size: 11px; }
 #career { margin-top: 5px; font-size: 10px; letter-spacing: 1px; color: rgba(255,255,255,0.75); text-shadow: 0 1px 2px #000; pointer-events: none; }
+/* CP07 · mapa regional */
+.regions { display: flex; gap: 14px; align-items: flex-start; text-align: left; }
+.regions svg { flex: none; border-radius: 6px; }
+.regions table.reg { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 13px; }
+.regions table.reg td, .regions table.reg th { padding: 3px 6px; border-bottom: 1px solid #ffffff18; white-space: nowrap; }
+.regions .rb { display: inline-block; height: 6px; width: 0; max-width: 60px; margin-right: 6px; vertical-align: middle; border-radius: 3px; transform-origin: left; }

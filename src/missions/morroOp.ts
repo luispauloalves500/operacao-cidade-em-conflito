@@ -30,6 +30,8 @@ export class MorroOp extends Occurrence {
     super({ name: 'Morro do Cruzeiro', x: L.entrance.x, z: L.entrance.z, nx: 0, nz: 1 }, seed, L.largo.y, 'morro');
     this.L = L; this.reset();
   }
+  /** CP07: fração do efetivo em campo (definida pelo índice de crime do morro antes do reset). */
+  declare gangFrac?: number;
   get boss(): Gangster { return this.gang.find((g) => g.boss)!; }
   get failOnEscape(): boolean { return false; }
   reset(): void {
@@ -43,6 +45,11 @@ export class MorroOp extends Occurrence {
     };
     for (const d of L.ambush) mk(d, -1);
     for (const w of L.waves) for (const d of w.spawns) mk(d, w.id);
+    // CP07: crime do morro define o efetivo (fração de cada onda; chefe e ao menos 1 por onda sempre ficam)
+    const f = this.gangFrac ?? 1;
+    if (f < 1) { const byWave = new Map<number, Gangster[]>(); for (const g of this.gang) if (!g.boss) byWave.set(g.wave, [...(byWave.get(g.wave) ?? []), g]);
+      const drop = new Set<Gangster>(); for (const list of byWave.values()) { const keep = Math.max(1, Math.ceil(list.length * f)); list.slice(keep).forEach((g) => drop.add(g)); }
+      this.gang = this.gang.filter((g) => !drop.has(g)); }
     this.suspects = this.gang;
     this.civs = L.civilians.map((c, i) => {
       const a = makeActor(500 + i, 'victim', c.name, c.x, c.z, look(CIV_CLOTH), 100, 0); a.y = c.y; a.pose = 'walk';

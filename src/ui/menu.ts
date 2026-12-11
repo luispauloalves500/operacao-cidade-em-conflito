@@ -6,7 +6,7 @@ export interface MenuCallbacks {
   play(): void; benchmark(): void; resume(): void; quit(): void; restart(): void; restartOcc(): void; special(): void; settingsChanged(s: Settings): void; uiSound(): void;
   playLabel?(): string; mainExtra?(): Row[]; pauseExtra?(): Row[];
 }
-type ScreenId = 'main' | 'options' | 'controls' | 'credits' | 'pause' | 'bench' | 'armory' | 'report' | 'career' | 'shop' | 'none';
+type ScreenId = 'main' | 'options' | 'controls' | 'credits' | 'pause' | 'bench' | 'armory' | 'report' | 'career' | 'shop' | 'regions' | 'none';
 export interface Row { id: string; label: string; value?: () => string; confirm?: () => void; left?: () => void; right?: () => void; disabled?: () => boolean; }
 
 export const VERSION = 'CP06 · v0.6.0';
@@ -26,7 +26,7 @@ export class Menu {
   private cyclePreset(d: number): void { const i = PRESET_ORDER.indexOf(this.s.preset); this.s.preset = PRESET_ORDER[(i + d + PRESET_ORDER.length) % PRESET_ORDER.length]; this.change(); }
   show(id: ScreenId): void {
     if (id !== 'options' && id !== 'controls') this.prev = id === 'none' ? this.prev : id;
-    this.screen = id; this.root.classList.toggle('hidden', id === 'none'); this.root.classList.toggle('center', id === 'pause' || id === 'bench' || id === 'armory' || id === 'report' || id === 'career' || id === 'shop');
+    this.screen = id; this.root.classList.toggle('hidden', id === 'none'); this.root.classList.toggle('center', id === 'pause' || id === 'bench' || id === 'armory' || id === 'report' || id === 'career' || id === 'shop' || id === 'regions');
     if (id === 'none') return;
     const back = () => this.show(this.prev);
     let title = '', body = '', rows: Row[] = [], onBack: (() => void) | null = null;
@@ -96,7 +96,7 @@ export class Menu {
     this.render(title, body, rows, onBack);
   }
   /** Tela montada por fora (armário do batalhão, relatório da ocorrência). */
-  showCustom(id: 'armory' | 'report' | 'career' | 'shop', title: string, body: string, rows: Row[], onBack: (() => void) | null): void {
+  showCustom(id: 'armory' | 'report' | 'career' | 'shop' | 'regions', title: string, body: string, rows: Row[], onBack: (() => void) | null): void {
     this.screen = id; this.root.classList.remove('hidden'); this.root.classList.add('center'); this.render(title, body, rows, onBack);
   }
   private render(title: string, body: string, rows: Row[], onBack: (() => void) | null): void {
