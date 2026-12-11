@@ -17,8 +17,8 @@ export function sanitizeLoadout(raw: unknown): Loadout {
   if (r.profile && r.profile in PROFILE_LABEL) l.profile = r.profile;
   if (typeof r.lessLethal === 'boolean') l.lessLethal = r.lessLethal;
   if (typeof r.helmet === 'boolean') l.helmet = r.helmet;
-  if (typeof r.flashbangs === 'number' && isFinite(r.flashbangs)) l.flashbangs = Math.max(0, Math.min(2, Math.round(r.flashbangs)));
-  if (typeof r.medkits === 'number' && isFinite(r.medkits)) l.medkits = Math.max(0, Math.min(2, Math.round(r.medkits)));
+  if (typeof r.flashbangs === 'number' && isFinite(r.flashbangs)) l.flashbangs = Math.max(0, Math.min(3, Math.round(r.flashbangs)));
+  if (typeof r.medkits === 'number' && isFinite(r.medkits)) l.medkits = Math.max(0, Math.min(3, Math.round(r.medkits)));
   return l;
 }
 export function loadLoadout(store: Pick<Storage, 'getItem'> | null = globalThis.localStorage ?? null): Loadout { try { return sanitizeLoadout(JSON.parse(store?.getItem(KEY) || '{}')); } catch { return { ...DEFAULT_LOADOUT }; } }

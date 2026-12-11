@@ -26,7 +26,7 @@ describe('CP03 · Equipamento e saúde', () => {
   });
   it('loadout: sanitiza, ordena armas, pesa na velocidade e persiste', () => {
     const l = sanitizeLoadout({ primary: 'bazuca', flashbangs: 9, medkits: -3, armor: 'pesado', helmet: 'x' });
-    expect(l.primary).toBe(DEFAULT_LOADOUT.primary); expect(l.flashbangs).toBe(2); expect(l.medkits).toBe(0); expect(l.armor).toBe('pesado'); expect(l.helmet).toBe(true);
+    expect(l.primary).toBe(DEFAULT_LOADOUT.primary); expect(l.flashbangs).toBe(3); expect(l.medkits).toBe(0); expect(l.armor).toBe('pesado'); expect(l.helmet).toBe(true);
     expect(weaponIds({ ...l, primary: 'sm7', lessLethal: true })).toEqual(['pt9', 'sm7', 'et1']); expect(weaponIds({ ...l, primary: 'nenhuma', lessLethal: false })).toEqual(['pt9']);
     expect(speedMul({ ...l, armor: 'pesado' })).toBeLessThan(speedMul({ ...l, armor: 'leve' })); expect(armorValue(l)).toBe(100);
     const m = new Map<string, string>(); const st = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
