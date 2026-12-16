@@ -9,6 +9,7 @@ import { lightFor } from '../ai/traffic';
 import { type RoadNet, type Axis, roadDirs } from '../world/roadnet';
 import type { CollisionWorld } from '../world/collision';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { carModel, farCarGeo, carTypeFor, CAR_TYPES, type CarType } from './carModels';
 
 export function blobTexture(): THREE.Texture {
   const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!;
@@ -89,32 +90,84 @@ export class ViaturaView {
   dispose(): void { this.geos.forEach((g) => g.dispose()); this.mats.forEach((m) => m.dispose()); }
 }
 
-/** Carros do trânsito: 1 InstancedMesh (+1 de sombras blob), cor por instância, recorte por distância/frustum. */
+/** Carros do trânsito (v0.7.4): 1 InstancedMesh por tipo de carroceria (hatch, sedã, picape, van, caminhão baú, moto) +
+ *  1 de LOD distante (caixa simples) + sombras blob + fachos dos faróis. Material único com shader por vértice (aKind):
+ *  pintura pela cor da instância, vidro escuro reflexivo, pneu com banda de rodagem, aro cromado, faróis/lanternas/luz de freio
+ *  e setas acesos por instância (aState). Recorte por distância/frustum. */
 export class TrafficView {
-  readonly group = new THREE.Group(); readonly mesh: THREE.InstancedMesh; readonly blobs: THREE.InstancedMesh; readonly lights: THREE.InstancedMesh;
+  readonly group = new THREE.Group(); readonly meshes: Record<CarType, THREE.InstancedMesh>; readonly far: THREE.InstancedMesh; readonly blobs: THREE.InstancedMesh; readonly lights: THREE.InstancedMesh;
+  /** compat: malha do tipo mais comum (código antigo) */ get mesh(): THREE.InstancedMesh { return this.meshes.hatch; }
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private s = new THREE.Vector3(1, 1, 1); private c = new THREE.Color(); private sph = new THREE.Sphere();
-  constructor(carMat: THREE.Material, blob: THREE.Texture, max: number) {
-    this.mesh = new THREE.InstancedMesh(carGeo(), carMat, max); this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true;
-    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
+  private states: Record<CarType, THREE.InstancedBufferAttribute>; private prevSpeed = new Map<Agent, number>(); private brakeT = new Map<Agent, number>();
+  private uTime = { value: 0 }; private night = false; readonly material: THREE.MeshStandardMaterial;
+  /** distância do modelo completo → caixa simples */ nearDist = 65; lastCounts: Record<string, number> = {};
+  constructor(_carMat: THREE.Material, blob: THREE.Texture, max: number) {
+    const mat = this.material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.35, envMapIntensity: 1.2 });
+    const uTime = this.uTime;
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = uTime;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+        attribute float aKind; attribute vec2 aUv; attribute vec4 aState; varying float vKind; varying vec2 vCarUv; varying vec4 vState;`)
+        .replace('#include <color_vertex>', `vColor = vec4(color, 1.0);
+        #ifdef USE_INSTANCING_COLOR
+        if (aKind < 0.5) vColor.rgb *= instanceColor.rgb;
+        #endif
+        vKind = aKind; vCarUv = aUv; vState = aState;`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        uniform float uTime; varying float vKind; varying vec2 vCarUv; varying vec4 vState;
+        bool isK(float k){ return abs(vKind - k) < 0.5; }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        if (isK(2.)) { float t = step(0.5, fract(vCarUv.x * 22.)); diffuseColor.rgb *= mix(0.55, 1.0, t); }
+        if (isK(0.)) { float fl = fract(sin(dot(floor(vCarUv * 90.), vec2(12.9898, 78.233))) * 43758.5453); diffuseColor.rgb *= 0.97 + fl * 0.05; }`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        if (isK(1.)) roughnessFactor = 0.06; else if (isK(2.) || isK(8.) || isK(9.)) roughnessFactor = 0.9; else if (isK(3.)) roughnessFactor = 0.18; else if (isK(0.)) roughnessFactor = 0.28;`)
+        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        if (isK(1.)) metalnessFactor = 0.5; else if (isK(3.)) metalnessFactor = 0.9; else if (isK(2.) || isK(8.) || isK(9.)) metalnessFactor = 0.0;`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float blink = step(0.5, fract(uTime * 1.5));
+        if (isK(4.)) totalEmissiveRadiance += vec3(1.0, 0.95, 0.82) * 2.2 * vState.x;
+        else if (isK(5.)) totalEmissiveRadiance += vec3(1.0, 0.06, 0.03) * (vState.x * 0.7 + vState.y * 2.4);
+        else if (isK(6.)) totalEmissiveRadiance += vec3(1.0, 0.55, 0.08) * 2.6 * vState.z * blink;
+        else if (isK(7.)) totalEmissiveRadiance += vec3(1.0, 0.55, 0.08) * 2.6 * vState.w * blink;`);
+    };
+    mat.customProgramCacheKey = () => 'occ-car-v074';
+    const mk = (geo: THREE.BufferGeometry, n: number, name: string) => {
+      geo.setAttribute('aUv', geo.attributes.uv.clone()); const st = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); st.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aState', st);
+      const im = new THREE.InstancedMesh(geo, mat, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.receiveShadow = true; im.count = 0; im.name = name;
+      im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); return { im, st };
+    };
+    const ms = {} as Record<CarType, THREE.InstancedMesh>, ss = {} as Record<CarType, THREE.InstancedBufferAttribute>;
+    for (const t of CAR_TYPES) { const { im, st } = mk(carModel(t), max, 'carros ' + t); ms[t] = im; ss[t] = st; this.group.add(im); }
+    this.meshes = ms; this.states = ss;
+    const f = mk(farCarGeo(), max, 'carros (LOD)'); this.far = f.im; this.farState = f.st; this.group.add(this.far);
     const bg = new THREE.PlaneGeometry(2.3, 4.7); bg.rotateX(-Math.PI / 2);
     this.blobs = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false, opacity: 0.8 }), max); this.blobs.frustumCulled = false; this.blobs.renderOrder = -1;
-    this.lights = new THREE.InstancedMesh(headlightGeo(), headlightMaterial(), max); this.lights.frustumCulled = false; this.lights.visible = false; this.lights.renderOrder = 1;
-    this.lights.instanceMatrix = this.mesh.instanceMatrix; // mesmas matrizes dos carros (CP07: faróis à noite)
-    this.group.add(this.blobs, this.mesh, this.lights);
+    this.lights = new THREE.InstancedMesh(headlightGeo(), headlightMaterial(), max); this.lights.frustumCulled = false; this.lights.visible = false; this.lights.renderOrder = 1; this.lights.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.group.add(this.blobs, this.lights);
   }
-  setHeadlights(on: boolean): void { this.lights.visible = on; }
+  private farState: THREE.InstancedBufferAttribute;
+  setHeadlights(on: boolean): void { this.lights.visible = on; this.night = on; }
   update(agents: Agent[], cam: THREE.Camera, frustum: THREE.Frustum, maxDist: number): number {
-    let n = 0;
+    let n = 0, nf = 0; const cnt: Record<string, number> = {}; for (const t of CAR_TYPES) cnt[t] = 0; this.uTime.value = performance.now() / 1000;
+    const head = this.night ? 1 : 0;
     for (const a of agents) {
       if (!a.active) continue;
+      // luz de freio: desacelerando (com pequena retenção para não piscar)
+      const pv = this.prevSpeed.get(a) ?? a.speed; let bt = (this.brakeT.get(a) ?? 0) - 1 / 60; if (a.speed < pv - 0.015 || (a.speed < 0.3 && a.state === 'drive')) bt = 0.5; this.brakeT.set(a, bt); this.prevSpeed.set(a, a.speed);
       this.p.set(a.x, 0, a.z); const d = this.p.distanceTo(cam.position); if (d > maxDist) continue;
-      this.sph.set(this.p.set(a.x, 0.8, a.z), 2.6); if (!frustum.intersectsSphere(this.sph)) continue;
+      this.sph.set(this.p.set(a.x, 0.8, a.z), 3); if (!frustum.intersectsSphere(this.sph)) continue;
       this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, a.visYaw); this.p.set(a.x, 0, a.z);
-      this.m.compose(this.p, this.q, this.s); this.mesh.setMatrixAt(n, this.m); this.mesh.setColorAt(n, this.c.setHex(a.color));
-      this.p.y = 0.025; this.m.compose(this.p, this.q, this.s); this.blobs.setMatrixAt(n, this.m); n++;
+      this.m.compose(this.p, this.q, this.s); this.c.setHex(a.color);
+      const t = carTypeFor(a.id); const brake = bt > 0 ? 1 : 0, sl = a.signal === -1 ? 1 : 0, sr = a.signal === 1 ? 1 : 0;
+      if (d > this.nearDist && t !== 'moto') { this.far.setMatrixAt(nf, this.m); this.far.setColorAt(nf, this.c); this.farState.setXYZW(nf, head, brake, 0, 0); nf++; }
+      else { const im = this.meshes[t], k = cnt[t]++; im.setMatrixAt(k, this.m); im.setColorAt(k, this.c); this.states[t].setXYZW(k, head, brake, sl, sr); }
+      if (t !== 'moto') { this.p.y = 0.025; this.m.compose(this.p, this.q, this.s); this.blobs.setMatrixAt(n, this.m); this.p.y = 0; this.m.compose(this.p, this.q, this.s); this.lights.setMatrixAt(n, this.m); n++; }
     }
-    this.mesh.count = this.blobs.count = this.lights.count = n; this.mesh.instanceMatrix.needsUpdate = true; this.blobs.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
-    return n;
+    for (const t of CAR_TYPES) { const im = this.meshes[t]; im.count = cnt[t]; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; this.states[t].needsUpdate = true; }
+    this.far.count = nf; this.far.instanceMatrix.needsUpdate = true; if (this.far.instanceColor) this.far.instanceColor.needsUpdate = true; this.farState.needsUpdate = true;
+    this.blobs.count = this.lights.count = n; this.blobs.instanceMatrix.needsUpdate = true; this.lights.instanceMatrix.needsUpdate = true;
+    this.lastCounts = { ...cnt, far: nf };
+    return Object.values(cnt).reduce((x, y) => x + y, 0) + nf;
   }
 }
 

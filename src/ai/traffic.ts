@@ -18,11 +18,12 @@ export interface Agent {
   id: number; axis: Axis; idx: number; s: number; dir: 1 | -1; speed: number; maxSpeed: number;
   x: number; z: number; yaw: number; visYaw: number; lateral: number; color: number;
   state: 'drive' | 'hit'; timer: number; /** v0.7.3: faixa (0 = junto ao eixo, 1 = junto ao meio-fio) nas avenidas de mão dupla */ lane: number; laneCd: number; laneChanges: number; honk: number; honkEvent: boolean; lastCross: number; active: boolean; acc: number;
+  /** v0.7.4: conversão decidida antes do cruzamento (para dar seta) e seta acesa (−1 esquerda, 1 direita, 0 nenhuma) */ plan?: { c: number; turn: boolean; nd: 1 | -1 }; signal?: number;
 }
 export interface Obstacle { x: number; z: number; r: number; }
 export interface TrafficCtx { recycle?: number; time: number; obstacles: Obstacle[]; siren: { x: number; z: number; fx: number; fz: number } | null; viewer: { x: number; z: number; fx: number; fz: number }; nearDist: number; }
 
-const COLORS = [0xd9d9d9, 0x1d1f22, 0x8a1c1c, 0x2c4a7a, 0xe2e2e2, 0x6b6f72, 0x35553a, 0xb8a46a, 0xf2f2f2, 0x3a3a46, 0x7a2e24, 0x2e6a6a];
+const COLORS = [0xd9d9d9, 0x1d1f22, 0x8a1c1c, 0x2c4a7a, 0xe2e2e2, 0x6b6f72, 0x35553a, 0xb8a46a, 0xf2f2f2, 0x3a3a46, 0x7a2e24, 0x2e6a6a, 0xe0b62a, 0xc8642a, 0x9aa3a8, 0x4a2d5a];
 const ACCEL = 3, DECEL = 7, GAP = 7;
 
 export class Traffic {
@@ -66,7 +67,7 @@ export class Traffic {
       }
       if (this.agents.some((o) => o !== a && o.active && Math.hypot(o.x - x, o.z - z) < 12)) continue;
       if (list[idx].two && cs.some((c) => Math.abs(c - s) < 14)) continue;
-      const dirs = roadDirs(list[idx]); a.axis = axis; a.idx = idx; a.s = s; a.dir = this.rng.pick(dirs); a.lane = list[idx].two ? this.rng.int(0, 1) : 0; a.speed = 0; a.lateral = laneOffset(list[idx], a.lane); a.state = 'drive'; a.timer = 0; a.lastCross = NaN;
+      const dirs = roadDirs(list[idx]); a.axis = axis; a.idx = idx; a.s = s; a.dir = this.rng.pick(dirs); a.lane = list[idx].two ? this.rng.int(0, 1) : 0; a.speed = 0; a.lateral = laneOffset(list[idx], a.lane); a.state = 'drive'; a.timer = 0; a.lastCross = NaN; a.plan = undefined; a.signal = 0;
       a.yaw = a.visYaw = roadYaw(axis, a.dir); this.place(a); return true;
     }
     return false;
@@ -94,6 +95,7 @@ export class Traffic {
     cross.forEach((r, i) => { const d = (r.c - a.s) * a.dir; if (d > 0.01 && (!next || d < (next.c - a.s) * a.dir)) next = { c: r.c, half: r.half, idx: i }; });
     if (next) {
       const n = next as { c: number; half: number; idx: number };
+      if ((n.c - a.s) * a.dir < 30 && (!a.plan || a.plan.c !== n.c)) { a.plan = this.decide(a, n.idx, n.c); a.signal = this.signalFor(a, a.plan); }
       const dStop = (n.c - a.s) * a.dir - n.half - 4.2;
       const light = lightFor(a.axis, ctx.time);
       const mustStop = light === 'red' || (light === 'yellow' && dStop > a.speed * a.speed / (2 * DECEL) * 0.8);
@@ -156,12 +158,9 @@ export class Traffic {
       if ((prevS - c) * (a.s - c) <= 0 && prevS !== a.s && a.lastCross !== c) {
         a.lastCross = c;
         const tr = cross[i]; const mine = this.road(a.axis, a.idx);
-        const aheadLeft = cross.some((r) => (r.c - c) * a.dir > 1) || !!this.exitLink(a);
-        const par = a.axis === 'v' ? this.net.v : this.net.h;
-        const dirs = roadDirs(tr).filter((d) => par.some((r) => (r.c - mine.c) * d > 1));
-        const turn = dirs.length > 0 && (!aheadLeft || this.rng.chance(0.35));
-        if (turn) {
-          const over = Math.abs(a.s - c); const nd = this.rng.pick(dirs);
+        const plan = a.plan && a.plan.c === c ? a.plan : this.decide(a, i, c); a.plan = undefined; a.signal = 0;
+        if (plan.turn) {
+          const over = Math.abs(a.s - c); const nd = plan.nd;
           // conversão à direita entra na faixa do meio-fio; à esquerda, na faixa do eixo
           const fyaw = roadYaw(a.axis, a.dir), tyaw = roadYaw(a.axis === 'v' ? 'h' : 'v', nd); let dyaw = tyaw - fyaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
           a.axis = a.axis === 'v' ? 'h' : 'v'; a.idx = i; a.dir = nd; a.s = mine.c + nd * over; a.lastCross = mine.c;
@@ -175,6 +174,20 @@ export class Traffic {
     let dy = a.yaw - a.visYaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
     a.visYaw += dy * Math.min(1, dt * 6);
     this.place(a);
+  }
+  /** v0.7.4: decide antes do cruzamento c (índice i na transversal) se vira e para que sentido */
+  private decide(a: Agent, i: number, c: number): { c: number; turn: boolean; nd: 1 | -1 } {
+    const cross = a.axis === 'v' ? this.net.h : this.net.v; const tr = cross[i]; const mine = this.road(a.axis, a.idx);
+    const aheadLeft = cross.some((r) => (r.c - c) * a.dir > 1) || !!this.exitLink(a);
+    const par = a.axis === 'v' ? this.net.v : this.net.h;
+    const dirs = roadDirs(tr).filter((d) => par.some((r) => (r.c - mine.c) * d > 1));
+    const turn = dirs.length > 0 && (!aheadLeft || this.rng.chance(0.35));
+    return { c, turn, nd: turn ? this.rng.pick(dirs) : 1 };
+  }
+  /** seta: −1 esquerda, 1 direita */
+  private signalFor(a: Agent, p: { turn: boolean; nd: 1 | -1 }): number {
+    if (!p.turn) return 0; const fyaw = roadYaw(a.axis, a.dir), tyaw = roadYaw(a.axis === 'v' ? 'h' : 'v', p.nd); let d = tyaw - fyaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+    return d < 0 ? 1 : -1;
   }
   /** posição no mundo de um ponto s da rua (axis, idx) */
   private world(axis: Axis, idx: number, s: number): [number, number] { const r = this.road(axis, idx); return axis === 'v' ? [r.c, s + this.oz] : [s, r.c + this.oz]; }
@@ -205,7 +218,7 @@ export class Traffic {
     }
     if (!best) return false;
     const r = (a.axis === 'v' ? t.net.v : t.net.h)[L.idx]; const mine = this.road(a.axis, a.idx);
-    Object.assign(best, { axis: a.axis, idx: L.idx, s: L.s, dir: a.dir, speed: a.speed, maxSpeed: a.maxSpeed, color: a.color, lane: r.two && mine.two ? a.lane : 0, laneCd: 2, state: 'drive', timer: 0, lastCross: NaN, yaw: a.yaw, visYaw: a.visYaw, acc: 0 });
+    Object.assign(best, { axis: a.axis, idx: L.idx, s: L.s, dir: a.dir, speed: a.speed, maxSpeed: a.maxSpeed, color: a.color, lane: r.two && mine.two ? a.lane : 0, laneCd: 2, state: 'drive', timer: 0, lastCross: NaN, plan: undefined, signal: 0, yaw: a.yaw, visYaw: a.visYaw, acc: 0 });
     best.lateral = laneOffset(r, best.lane); (t as unknown as { place(o: Agent): void }).place(best);
     t.handoffs++; this.handoffs++;
     if (!this.spawn(a, viewer)) this.spawn(a, null);

@@ -10,6 +10,7 @@ import type { GraphicsPreset } from '../core/settings';
 import * as P from './props';
 import { Rng } from '../util/rng';
 import { LodManager } from './lod';
+import { carModel } from '../vehicles/carModels';
 
 export const FLOOR_H = 3;
 const CHUNK = 56;
@@ -136,7 +137,7 @@ export class District {
     const items = (list: PropXZ[], y = SIDEWALK_H, r = 1, colors?: number[]) => list.map((p, i) => this.item(p.x, y, p.z, p.rot, r, colors ? colors[i] : undefined));
     this.addProps('postes de luz', P.lampGeo(), M.prop, items(layout.lamps, SIDEWALK_H, 4), true, 1.3);
     this.addProps('postes de energia', P.utilityPoleGeo(), M.prop, items(layout.poles, SIDEWALK_H, 5), true, 1.3);
-    this.addProps('carros', P.carGeo(), M.car, layout.cars.map((c) => this.item(c.x, 0, c.z, c.rot, 2.4, c.color)), true, 1);
+    this.addProps('carros', carModel('hatch'), M.car, layout.cars.map((c) => this.item(c.x, 0, c.z, c.rot, 2.4, c.color)), true, 1);
     this.addProps('lixeiras', P.binGeo(), M.prop, items(layout.bins, SIDEWALK_H, 0.6), false, 0.6);
     const trees = layout.trees.filter((_, i) => i % 2 === 0), palms = layout.trees.filter((_, i) => i % 2 === 1);
     this.addProps('árvores', P.treeGeo(), M.prop, items(trees, SIDEWALK_H, 3.5), true, 1.4);

@@ -23,7 +23,9 @@ export class ViewModel {
     const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x5a4a3a, 1.4); this.scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xffe2b8, 2.2); sun.position.set(-1, 2, 1.5); this.scene.add(sun);
     const metal = std(0x2b2d30, 0.36, 0.7), poly = std(0x1d1e20, 0.72, 0.05), dark = std(0x121315, 0.6, 0.4), tan = std(0x4e4b40, 0.78, 0.05);
-    const glove = std(0x24282c, 0.88, 0), knuckle = std(0x33383c, 0.6, 0.05), sleeve = std(0x2c4550, 0.92, 0), cuff = std(0x191b1d, 0.8, 0);
+    const glove = std(0x24282c, 0.88, 0), knuckle = std(0x33383c, 0.6, 0.05), sleeve = std(0x30353a, 0.92, 0), cuff = std(0x191b1d, 0.8, 0);
+    // v0.7.4: texturas procedurais — manga em rip-stop (trama quadriculada + costura) e luva tática (pespontos, palma emborrachada)
+    sleeve.map = fabricTex('ripstop'); glove.map = fabricTex('glove'); knuckle.map = glove.map; cuff.map = fabricTex('ripstop');
     const glass = new THREE.MeshStandardMaterial({ color: 0x8fb0c0, transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.4, depthWrite: false });
     const dot = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
     this.mats.push(metal, poly, dark, tan, glove, knuckle, sleeve, cuff, glass, dot);
@@ -94,4 +96,22 @@ export class ViewModel {
   /** CP06: cor da manga (roupa/farda) e das luvas (personalização). */
   setArms(sleeve: number, glove: number): void { this.armMats.sleeve.color.setHex(sleeve); this.armMats.glove.color.setHex(glove); }
   dispose(): void { this.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); }); this.mats.forEach((m) => m.dispose()); }
+}
+
+/** v0.7.4: textura procedural de tecido para os braços em primeira pessoa (sem asset externo). */
+function fabricTex(kind: 'ripstop' | 'glove'): THREE.CanvasTexture {
+  const S = 128, cv = document.createElement('canvas'); cv.width = cv.height = S; const x = cv.getContext('2d')!;
+  let seed = kind === 'glove' ? 3 : 11; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  x.fillStyle = '#e6e6e6'; x.fillRect(0, 0, S, S);
+  if (kind === 'ripstop') {
+    for (let i = 0; i < S; i += 2) { x.fillStyle = 'rgba(0,0,0,0.06)'; x.fillRect(0, i, S, 1); x.fillRect(i, 0, 1, S); }
+    for (let i = 0; i < S; i += 16) { x.fillStyle = 'rgba(0,0,0,0.16)'; x.fillRect(0, i, S, 1); x.fillRect(i, 0, 1, S); }
+    x.fillStyle = 'rgba(0,0,0,0.22)'; for (let i = 0; i < S; i += 6) x.fillRect(i, S * 0.7, 3, 1);
+  } else {
+    for (let i = 0; i < 1600; i++) { const v = r() < 0.5 ? 0 : 255; x.fillStyle = `rgba(${v},${v},${v},0.08)`; x.fillRect(r() * S, r() * S, 2, 2); }
+    x.fillStyle = 'rgba(0,0,0,0.3)'; for (let k = 0; k < 4; k++) { for (let i = 0; i < S; i += 5) x.fillRect(k * 32 + 2, i, 1, 3); }
+    x.fillStyle = 'rgba(255,255,255,0.12)'; for (let k = 0; k < 4; k++) x.fillRect(k * 32 + 6, 14, 20, 16);
+  }
+  for (let i = 0; i < 900; i++) { const v = r() < 0.5 ? 0 : 255; x.fillStyle = `rgba(${v},${v},${v},0.05)`; x.fillRect(r() * S, r() * S, 1, 1); }
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(2, 2); return t;
 }
