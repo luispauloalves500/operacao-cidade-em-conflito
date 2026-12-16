@@ -68,11 +68,16 @@ export class Occurrence {
       this.suspects = defs.map(([o, t, ag, armed, name], i) => { const a = this.actor(i, 'suspect', name, o, t); a.yaw = face + Math.PI; a.armed = armed; const s = makeSuspect(a, ag, armed); s.escapeR = 60; return s; });
       const h = this.actor(0, 'victim', 'Refém', -D + 1.2, W / 2 - 1.3); h.pose = 'sit'; h.yaw = face; this.victims = [Object.assign(h, { attended: false, claimed: -1 })];
     } else if (this.kind === 'evento') {
+      const ins = this.site.inside; const P = (k: number, o: number, t: number): [number, number] => (ins && ins[k] ? ins[k] : [o, t]); // v0.7.2: evento dentro do interior
       const sus = (i: number, name: string, o: number, t: number, ag: number, hideP: number) => { const a = this.actor(i, 'suspect', name, o, t); a.yaw = face + Math.PI * (0.4 + i); const s = makeSuspect(a, ag, false); s.hidden = vr.next() < hideP; s.escapeR = 70; s.holdCuff = true; return s; };
-      if (this.sub === 'briga') { const a = sus(0, 'Briguento 1', 1.6, 0.8, 0.3, 0.15), b = sus(1, 'Briguento 2', 1.9, -0.6, 0.3, 0.15); a.yaw = Math.atan2(b.x - a.x, b.z - a.z); b.yaw = a.yaw + Math.PI; this.suspects = [a, b]; }
+      if (this.sub === 'briga') { const a = sus(0, 'Briguento 1', ...P(0, 1.6, 0.8), 0.3, 0.15), b = sus(1, 'Briguento 2', ...P(1, 1.9, -0.6), 0.3, 0.15); a.yaw = Math.atan2(b.x - a.x, b.z - a.z); b.yaw = a.yaw + Math.PI; this.suspects = [a, b]; }
       else if (this.sub === 'veiculo') this.suspects = [sus(0, 'Ocupante do veículo', 3.2, 0.5, 0.2 + vr.next() * 0.3, 0.6)];
-      else if (this.sub === 'perturbacao') this.suspects = [sus(0, 'Perturbador', 1.5, 0.2, 0.15, 0.1)];
-      else { const v = this.actor(0, 'victim', 'Pessoa ferida', 1.4, 0.3); v.pose = 'sit'; v.yaw = face + Math.PI; this.victims = [Object.assign(v, { attended: false, claimed: -1 })]; }
+      else if (this.sub === 'perturbacao') this.suspects = [sus(0, 'Perturbador', ...P(0, 1.5, 0.2), 0.15, 0.1)];
+      else if (this.sub === 'roubo') { // assaltante dentro da loja (às vezes armado à vista) + caixa rendido no balcão
+        const s = sus(0, 'Assaltante', ...P(0, 1.5, 0.2), 0.35 + vr.next() * 0.25, 0.5); s.escapeR = 60; if (vr.next() < 0.45) { s.armed = true; s.hasWeapon = true; s.hidden = false; }
+        const v = this.actor(0, 'victim', 'Vítima (caixa)', ...P(1, 1.2, -0.8)); v.pose = 'sit'; v.yaw = face + Math.PI; this.suspects = [s]; this.victims = [Object.assign(v, { attended: false, claimed: -1 })];
+      }
+      else { const v = this.actor(0, 'victim', 'Pessoa ferida', ...P(1, 1.4, 0.3)); v.pose = 'sit'; v.yaw = face + Math.PI; this.victims = [Object.assign(v, { attended: false, claimed: -1 })]; }
     }
     // perseguição: o motorista só existe quando o carro para (spawnDriver)
   }

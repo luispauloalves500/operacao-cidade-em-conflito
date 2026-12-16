@@ -10,7 +10,7 @@ export interface Building extends Rect { special?: 'batalhao' | 'garagem' | 'gal
 export interface Road extends Rect { axis: 'x' | 'z'; dir: 1 | -1; }
 export interface Poi { name: string; x: number; z: number; }
 /** Local da ocorrência de teste: fachada (x,z na parede) e normal para fora. */
-export interface Incident extends Poi { nx: number; nz: number; w?: number; d?: number; }
+export interface Incident extends Poi { nx: number; nz: number; w?: number; d?: number; /** v0.7.2: pontos livres DENTRO do prédio (o local negativo = para dentro, t) — evento no interior */ inside?: [number, number][]; }
 export interface PropXZ { x: number; z: number; rot: number; }
 export interface Car extends PropXZ { color: number; }
 export interface Layout {
@@ -253,7 +253,7 @@ function fillBase(rng: Rng, r: Rect, L: Layout): void {
   }
   L.walls.push({ x0: r.x0 + 14, x1: r.x1 - 2, z0: r.z0 + 0.4, z1: r.z0 + 1.2, h: 3.2 }); // espaldão
   for (let k = 0; k < 3; k++) L.walls.push({ x0: r.x0 + 16 + k * 8, x1: r.x0 + 16.4 + k * 8, z0: r.z1 - 14, z1: r.z1 - 11, h: 1.2 }); // barricadas
-  L.spawn = { x: r.x0 + 17.5, z: r.z1 - 8, rot: 0 };
+  L.spawn = { x: gate - 3.9, z: r.z1 - 8, rot: 0 }; // v0.7.2: relativo ao portão (com ruas largas o pátio encolheu)
   L.carSpawn = { x: gate, z: r.z1 - 7, rot: Math.PI }; // viatura de frente para o portão (sul)
   void rng;
 }

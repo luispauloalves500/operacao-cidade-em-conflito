@@ -5,7 +5,7 @@ import type { Game } from './Game';
 import { lighting, advance, clock, restUntilMorning, wrapHour, type Lighting } from '../world/daynight';
 import { LampLights } from '../world/nightLights';
 import { regionAt, applyOutcome, drift, pedReaction, gangFraction, REGION_IDS, REGION_LABEL, type RegionId, type Outcome } from '../career/regions';
-import { pickEvent, eventInterval, EVENT_LABEL, type EventSub } from '../missions/streetEvents';
+import { pickEvent, pickIndoorEvent, eventInterval, EVENT_LABEL, type EventSub } from '../missions/streetEvents';
 import { facadeOf, SHOP_SIGNS, type Incident } from '../world/layout';
 import { Rng } from '../util/rng';
 
@@ -81,10 +81,23 @@ export class WorldLayer {
     const cands = this.siteBuildings().map((b) => facadeOf(b, b.shop >= 0 ? SHOP_SIGNS[b.shop] : STREETS[(Math.abs(Math.round(b.x0 * 7 + b.z0 * 13))) % STREETS.length]))
       .filter((f) => (f.w ?? 0) >= 5 && Math.abs(f.x) < B - 6 && Math.abs(f.z) < B - 6 && !busy.some((q) => Math.hypot(q.x - f.x, q.z - f.z) < 25))
       .map((f) => ({ f, d: Math.hypot(f.x - p.x, f.z - p.z) })).filter((q) => q.d > 30 && q.d < 100);
+    // v0.7.2: às vezes o evento acontece DENTRO de um interior visitável (roubo na loja, briga no bar, perturbação no prédio)
+    const indoor = (g.interiors?.plans ?? []).map((q, i) => ({ i, d: Math.hypot((q.door.x0 + q.door.x1) / 2 - p.x, (q.door.z0 + q.door.z1) / 2 - p.z) })).filter((q) => q.d > 30 && q.d < 110);
+    if (indoor.length && (force === 'roubo' || (!force && this.rng.next() < 0.3))) {
+      const q = indoor[this.rng.int(0, indoor.length - 1)]; const site = this.interiorSite(q.i); const region = this.regionAt(site.x, site.z);
+      const shop = g.interiors.plans[q.i].kind !== 'predio' && g.interiors.plans[q.i].kind !== 'deposito';
+      return { sub: force ?? pickIndoorEvent(this.rng, this.hour, g.career.c.regions[region], shop), site, region };
+    }
     if (!cands.length) return null;
     const site = cands[this.rng.int(0, cands.length - 1)].f; const region = this.regionAt(site.x, site.z);
     const sub = force ?? pickEvent(this.rng, this.hour, g.career.c.regions[region]);
     return { sub, site, region };
+  }
+  /** v0.7.2: local de evento dentro do interior i (fachada + pontos livres lá dentro, no referencial da ocorrência). */
+  interiorSite(i: number): Incident {
+    const pl = this.g.interiors.plans[i]; const f = facadeOf(pl.b, pl.name);
+    const loc = (q: { x: number; z: number }): [number, number] => { const dx = q.x - f.x, dz = q.z - f.z; return [dx * f.nx + dz * f.nz, -dx * f.nz + dz * f.nx]; };
+    return { ...f, inside: [loc(pl.spots.robber), loc(pl.kind === 'predio' ? pl.spots.deep : pl.spots.counter)] };
   }
   private siteBuildings() { return this.g.layout.buildings.filter((b) => !b.special); }
   // ---------- tela: mapa regional ----------
