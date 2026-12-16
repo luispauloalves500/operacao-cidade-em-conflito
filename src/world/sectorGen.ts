@@ -8,7 +8,8 @@ export interface Sector {
   id: number; name: string; rect: Rect; cx: number; cz: number;
   roads: Road[]; blocks: Rect[]; buildings: Building[]; lamps: PropXZ[]; walls: (Rect & { h: number })[]; cars: (PropXZ & { color: number })[];
 }
-export interface Expansion { B: number; z0: number; z1: number; sectors: Sector[]; roads: Road[]; /** v0.7.2: depósito com escritório visitável */ interiors: { kind: 'deposito' | 'oficina'; name: string; b: Building }[]; }
+export interface Expansion { B: number; z0: number; z1: number; /** v0.7.3: área total (setor ao sul ou a leste) */ rect?: Rect; name?: string; water?: Rect; sectors: Sector[]; roads: Road[]; /** v0.7.2: depósito com escritório visitável */ interiors: { kind: 'deposito' | 'oficina'; name: string; b: Building }[]; }
+export const PORTO_W = 160, PORTO_PROM = 22;
 const CAR_COLORS = [0x9a9a9a, 0x1c1c1c, 0xe8e8e8, 0x7a1f1f, 0x2c3e50, 0x5d6d3a, 0x8a6d3b];
 const IND = [0x9aa0a0, 0x8a8f86, 0xa59f8c, 0x7f8a92, 0xb0a896];
 const clip = (r: Rect, c: Rect): Rect | null => { const o = { x0: Math.max(r.x0, c.x0), z0: Math.max(r.z0, c.z0), x1: Math.min(r.x1, c.x1), z1: Math.min(r.z1, c.z1) }; return o.x1 - o.x0 > 0.01 && o.z1 - o.z0 > 0.01 ? o : null; };
@@ -72,6 +73,56 @@ export function generateExpansion(L: Layout, seed = 7707): Expansion {
       walls: walls.map((w) => { const c = clip(w, { x0: rect.x0 - (i ? 0 : 1), x1: rect.x1 + (i ? 1 : 0), z0: rect.z0, z1: rect.z1 + (j ? 1 : 0) }); return c ? { ...c, h: w.h } : null; }).filter((w): w is Rect & { h: number } => !!w) });
   }
   return { B, z0, z1, sectors, roads, interiors };
+}
+/** v0.7.3 — Orla do Porto: setor novo a LESTE do bairro (x de B a B+160). As ruas leste–oeste do bairro continuam
+ *  até o calçadão do cais, cruzadas pela Avenida do Cais (mão dupla, 2 faixas por sentido). Armazéns perto do cais,
+ *  sobrados e comércio no resto; calçadão de 22 m com guarda-corpo e o mar além dele. 4 setores de 80 × 112 m. */
+export function generatePorto(L: Layout, seed = 5150): Expansion {
+  const B = L.bounds, x0 = B, x1 = B + PORTO_W, xp = x1 - PORTO_PROM; const rng = new Rng(seed);
+  const xRoads = L.roads.filter((r) => r.axis === 'x').sort((a, b) => a.z0 - b.z0);
+  const ac = x0 + 62 + rng.range(-3, 3), aw = 13;
+  const roads: Road[] = [
+    ...xRoads.map((r) => ({ axis: 'x' as const, dir: r.dir, z0: r.z0, z1: r.z1, x0, x1: xp, ...(r.lanes ? { lanes: r.lanes } : {}) })),
+    { axis: 'z', dir: 1, lanes: 2, x0: ac - aw / 2, x1: ac + aw / 2, z0: -B, z1: B },
+  ];
+  const zEdges = [-B, ...xRoads.flatMap((r) => [r.z0, r.z1]), B]; const xEdges = [x0, ac - aw / 2, ac + aw / 2, xp];
+  const blocks: Rect[] = []; for (let i = 0; i < xEdges.length; i += 2) for (let j = 0; j < zEdges.length; j += 2) blocks.push({ x0: xEdges[i], x1: xEdges[i + 1], z0: zEdges[j], z1: zEdges[j + 1] });
+  blocks.push({ x0: xp, x1: x1, z0: -B, z1: B }); // calçadão do cais
+  const tmp = { buildings: [] as Building[] } as unknown as Layout; const SW = SIDEWALK_W;
+  const WH = [0x9fb3b8, 0xb8a98c, 0x8fa3a0, 0xc2b49a];
+  for (const b of blocks) {
+    if (b.x0 >= xp) continue; const r = { x0: b.x0 + SW, z0: b.z0 + SW, x1: b.x1 - SW, z1: b.z1 - SW }; if (r.x1 - r.x0 < 8 || r.z1 - r.z0 < 8) continue;
+    if (b.x0 > ac) { // armazéns do cais: 2–3 por quarteirão, frente para o leste (calçadão) ou oeste (avenida)
+      const n = (r.z1 - r.z0) > 34 ? 3 : 2; const w = (r.z1 - r.z0) / n; const faceE = rng.chance(0.5);
+      for (let k = 0; k < n; k++) { const z0 = r.z0 + k * w + 0.6, z1 = r.z0 + (k + 1) * w - 0.6; if (z1 - z0 < 6) continue; const d = Math.min(r.x1 - r.x0, rng.range(18, 30));
+        tmp.buildings.push({ z0, z1, x0: faceE ? r.x1 - d : r.x0, x1: faceE ? r.x1 : r.x0 + d, floors: rng.chance(0.5) ? 3 : 2, style: rng.chance(0.5) ? 'tijolo' : 'reboco', color: rng.pick(WH), face: faceE ? 'E' : 'W', shop: -1, tank: false, rebar: false, balcony: false, ac: rng.int(0, 2) }); }
+    } else fillBlock(rng, r, b, 1e9, tmp);
+  }
+  const lamps: PropXZ[] = []; const cars: (PropXZ & { color: number })[] = [];
+  const zc = xRoads.map((q) => (q.z0 + q.z1) / 2);
+  for (const r of roads) {
+    const along = r.axis === 'z'; const a0 = along ? -B + 6 : x0 + 6, a1 = along ? B - 6 : xp - 4;
+    for (let a = a0 + 8; a < a1; a += 26) { if (along ? zc.some((c) => Math.abs(a - c) < 8) : Math.abs(a - ac) < 9) continue; lamps.push(along ? { x: r.x1 + 0.6, z: a, rot: -Math.PI / 2 } : { x: a, z: r.z1 + 0.6, rot: Math.PI }); }
+    for (let a = a0 + rng.range(0, 8); a < a1; a += rng.range(10, 18)) { if ((along ? zc.some((c) => Math.abs(a - c) < 10) : Math.abs(a - ac) < 10) || !rng.chance(0.4)) continue; const side = rng.chance(0.5);
+      const s = along ? (side ? r.x0 + 1.1 : r.x1 - 1.1) : (side ? r.z0 + 1.1 : r.z1 - 1.1); const flip = rng.chance(0.5) ? 0 : Math.PI; cars.push(along ? { x: s, z: a, rot: flip, color: rng.pick(CAR_COLORS) } : { x: a, z: s, rot: Math.PI / 2 + flip, color: rng.pick(CAR_COLORS) }); }
+  }
+  for (let z = -B + 10; z < B - 6; z += 24) lamps.push({ x: xp + 3, z, rot: 0 }); // postes do calçadão
+  const walls: (Rect & { h: number })[] = [
+    { x0: x1 - 0.3, x1: x1 + 0.3, z0: -B, z1: B, h: 1.1 }, // guarda-corpo do cais (o mar fica além)
+    { x0, x1: x1 + 0.3, z0: -B - 0.3, z1: -B + 0.3, h: 2.6 }, { x0, x1: x1 + 0.3, z0: B - 0.3, z1: B + 0.3, h: 2.6 },
+  ];
+  const names = ['Orla do Porto — Norte', 'Cais do Porto — Norte', 'Orla do Porto — Sul', 'Cais do Porto — Sul'];
+  const sectors: Sector[] = [];
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+    const rect = { x0: x0 + i * (PORTO_W / 2), x1: x0 + (i + 1) * (PORTO_W / 2), z0: j ? 0 : -B, z1: j ? B : 0 }; const id = 10 + j * 2 + i;
+    const mid = (q: Rect) => inside((q.x0 + q.x1) / 2, (q.z0 + q.z1) / 2, rect);
+    sectors.push({ id, name: names[j * 2 + i], rect, cx: (rect.x0 + rect.x1) / 2, cz: (rect.z0 + rect.z1) / 2,
+      roads: roads.map((r) => { const c = clip(r, rect); return c ? { ...r, ...c } : null; }).filter((r): r is Road => !!r),
+      blocks: blocks.map((b) => clip(b, rect)).filter((b): b is Rect => !!b),
+      buildings: tmp.buildings.filter(mid), lamps: lamps.filter((p) => inside(p.x, p.z, rect)), cars: cars.filter((p) => inside(p.x, p.z, rect)),
+      walls: walls.map((w) => { const c = clip(w, { x0: rect.x0, x1: rect.x1 + (i ? 1 : 0), z0: rect.z0 - (j ? 0 : 1), z1: rect.z1 + (j ? 1 : 0) }); return c ? { ...c, h: w.h } : null; }).filter((w): w is Rect & { h: number } => !!w) });
+  }
+  return { B, z0: -B, z1: B, rect: { x0, x1: x1 + 0.5, z0: -B, z1: B }, name: 'Orla do Porto', water: { x0: x1 + 0.3, x1: x1 + 420, z0: -B - 300, z1: B + 300 }, sectors, roads, interiors: [] };
 }
 /** Distância horizontal de um ponto ao retângulo (0 dentro). */
 export function rectDist(x: number, z: number, r: Rect): number { const dx = Math.max(r.x0 - x, 0, x - r.x1), dz = Math.max(r.z0 - z, 0, z - r.z1); return Math.hypot(dx, dz); }

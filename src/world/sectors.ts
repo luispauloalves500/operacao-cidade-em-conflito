@@ -26,12 +26,12 @@ export class SectorStreamer {
   cfg = { ...LOD };
   budgetMs = 3; stats = { loads: 0, unloads: 0, hiSwaps: 0, loSwaps: 0, maxSliceMs: 0, jobsDone: 0 };
   private lampGeo = P.lampGeo(); private carGeo = P.carGeo();
-  constructor(L: Layout, private d: District, private col: CollisionWorld, private lamps: LampLights | null) {
-    this.exp = generateExpansion(L); this.st = this.exp.sectors.map((s) => ({ s, state: 'off', lo: [], hi: [], hiReady: false, job: null, boxes: [], boxY: [], colOn: false, lampStart: -1, loads: 0, buildMs: 0 }));
+  constructor(L: Layout, private d: District, private col: CollisionWorld, private lamps: LampLights | null, exp?: Expansion) {
+    this.exp = exp ?? generateExpansion(L); this.st = this.exp.sectors.map((s) => ({ s, state: 'off', lo: [], hi: [], hiReady: false, job: null, boxes: [], boxY: [], colOn: false, lampStart: -1, loads: 0, buildMs: 0 }));
     this.group.name = 'setores';
   }
   /** Ponto dentro da área da expansão (para limites do carro e das IAs). */
-  inZone(x: number, z: number, m = 0): boolean { const e = this.exp; return x > -e.B - m && x < e.B + m && z > e.z0 - m && z < e.z1 + m; }
+  inZone(x: number, z: number, m = 0): boolean { const e = this.exp; if (e.rect) return x > e.rect.x0 - m && x < e.rect.x1 + m && z > e.rect.z0 - m && z < e.rect.z1 + m; return x > -e.B - m && x < e.B + m && z > e.z0 - m && z < e.z1 + m; }
   setLampLights(l: LampLights): void { this.lamps = l; }
   setRange(viewFar: number): void { this.cfg.load = Math.max(LOD.load, Math.ceil(viewFar + 8)); this.cfg.unload = this.cfg.load + 40; }
   /** Por quadro: estados de LOD por distância da câmera + fatia de montagem assíncrona. */
@@ -70,6 +70,12 @@ export class SectorStreamer {
     for (const rd of s.roads) { const along = rd.axis === 'z'; const c = along ? (rd.x0 + rd.x1) / 2 : (rd.z0 + rd.z1) / 2; for (let a = (along ? rd.z0 : rd.x0) + 2; a < (along ? rd.z1 : rd.x1) - 2; a += 6) lo.box(along ? c - 0.06 : a, 0.005, along ? a : c - 0.06, along ? c + 0.06 : a + 3, 0.012, along ? a + 3 : c + 0.06, 0xd9d2b0, 1, 1, 'T'); }
     const lm = new THREE.Mesh(lo.build()!, M.detail); lm.matrixAutoUpdate = false; lm.receiveShadow = true; lm.userData.lo = true;
     t.lo = [ground, lm]; this.group.add(ground, lm);
+    const wr = this.exp.water; if (wr && r.x1 >= wr.x0 - 1) { // v0.7.3: mar além do cais (plano escuro) + paredão
+      const za = r.z0 - (r.z0 <= this.exp.z0 ? 300 : 0), zb = r.z1 + (r.z1 >= this.exp.z1 ? 300 : 0); const wg = new GeoBuilder();
+      wg.quad([wr.x0, -1.2, zb], [wr.x1, -1.2, zb], [wr.x1, -1.2, za], [wr.x0, -1.2, za], [0, 1, 0], [0, 0, 1, 1], 0x1d4a5e);
+      wg.box(wr.x0 - 0.3, -1.2, r.z0, wr.x0, 0.0, r.z1, 0x8c877c, 1, 1, 'E');
+      const wm = new THREE.Mesh(wg.build()!, M.detail); wm.matrixAutoUpdate = false; wm.userData.lo = false; t.lo.push(wm); this.group.add(wm);
+    }
     // colisão (1ª carga cria; recargas restauram)
     if (!t.boxes.length) {
       const C = this.col; const add = (b: Box) => { t.boxes.push(b); t.boxY.push([b.minY, b.maxY]); };

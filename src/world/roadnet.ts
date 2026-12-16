@@ -4,6 +4,7 @@ import type { Layout, Road } from './layout';
 export type Axis = 'v' | 'h'; // v = rua ao longo de Z (x fixo), h = rua ao longo de X (z fixo)
 export interface RoadNet {
   bounds: number;
+  /** v0.7.3: extensão retangular (setores fora do quadrado ±bounds, em coordenadas de mundo) */ ext?: { x0: number; z0: number; x1: number; z1: number };
   v: NetRoad[]; // ordenadas por x
   h: NetRoad[]; // ordenadas por z
 }

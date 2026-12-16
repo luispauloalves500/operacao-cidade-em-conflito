@@ -31,7 +31,7 @@ export class District {
   northGap: [number, number] = [0, 0];
   private wires!: THREE.LineSegments;
 
-  constructor(readonly layout: Layout, private tex: CityTextures, preset: GraphicsPreset, opts: { openSouth?: boolean } = {}) {
+  constructor(readonly layout: Layout, private tex: CityTextures, preset: GraphicsPreset, opts: { openSouth?: boolean; openEast?: boolean } = {}) {
     const std = (o: THREE.MeshStandardMaterialParameters) => { const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o }); this.materials.push(m); return m; };
     const ns = new THREE.Vector2(0.6, 0.6);
     const M = {
@@ -90,7 +90,7 @@ export class District {
     // v0.7.3: a abertura acompanha a largura da rua (a estrada do morro continua com a mesma largura, + calçadas de 1,3 m)
     const rr = layout.roads[2]; const rx = (rr.x0 + rr.x1) / 2; const gw = (rr.x1 - rr.x0) / 2 + 1.3; this.northGap = [rx - gw, rx + gw];
     col.addRect(-B - 5, -B - 5, rx - gw, -E, 0, 30, 'limite'); col.addRect(rx + gw, -B - 5, B + 5, -E, 0, 30, 'limite'); if (!opts.openSouth) col.addRect(-B - 5, E, B + 5, B + 5, 0, 30, 'limite'); // CP07: sul aberto para o Setor Industrial (streaming)
-    col.addRect(-B - 5, -B - 5, -E, B + 5, 0, 30, 'limite'); col.addRect(E, -B - 5, B + 5, B + 5, 0, 30, 'limite');
+    col.addRect(-B - 5, -B - 5, -E, B + 5, 0, 30, 'limite'); if (!opts.openEast) col.addRect(E, -B - 5, B + 5, B + 5, 0, 30, 'limite'); // v0.7.3: leste aberto para a Orla do Porto
 
     // malhas por setor
     for (let k = 0; k < cbs.length; k++) {

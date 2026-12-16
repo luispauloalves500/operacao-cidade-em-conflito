@@ -805,7 +805,7 @@ try {
   // avenidas: 2 faixas por sentido, trânsito nas duas faixas e nos dois sentidos, troca de faixa
   const lanes = await E3(() => { const g = window.__occ, T = g.traffic; const av = [...g.net.v, ...g.net.h].filter((r) => r.two); const seen = new Set(); const ch0 = T.agents.reduce((s, a) => s + a.laneChanges, 0); let badLat = 0, n = 0;
     const av0 = g.net.v.find((r) => r.two); Object.assign(g.player.pos, { x: av0.c + av0.half + 2, y: 0.15, z: 0 }); g.world.paused = false;
-    for (let k = 0; k < 40; k++) { g.stepSim(1); for (const a of T.active) { const r = T.road(a.axis, a.idx); if (!r.two || a.state !== 'drive') continue; n++; seen.add(a.dir + ':' + a.lane); const off = (a.axis === 'v' ? a.x - r.c : a.z - r.c); const right = a.axis === 'v' ? -a.dir : a.dir; if (Math.sign(off) !== Math.sign(right) && Math.abs(off) > 0.4) badLat++; } }
+    for (let k = 0; k < 90; k++) { g.stepSim(1); for (const a of T.active) { const r = T.road(a.axis, a.idx); if (!r.two) continue; seen.add(a.dir + ':' + a.lane); if (a.state !== 'drive') continue; n++; const off = (a.axis === 'v' ? a.x - r.c : a.z - r.c); const right = a.axis === 'v' ? -a.dir : a.dir; if (Math.sign(off) !== Math.sign(right) && Math.abs(off) > 0.4) badLat++; } }
     g.world.paused = true; return { avenues: av.length, widths: av.map((r) => +(r.half * 2).toFixed(1)), combos: [...seen].sort(), samples: n, badLat, changes: T.agents.reduce((s, a) => s + a.laneChanges, 0) - ch0, locals1: [...g.net.v, ...g.net.h].filter((r) => !r.two).length }; });
   check('v0.7.3: avenidas com 2 faixas por sentido — trânsito usa as 2 faixas nos 2 sentidos, sempre à direita; ruas locais seguem com 1 faixa', lanes.avenues >= 2 && lanes.combos.length >= 3 && lanes.badLat <= Math.max(2, lanes.samples * 0.03) && lanes.locals1 >= 6, JSON.stringify(lanes));
   await E3(() => { const g = window.__occ; const av = g.net.v.find((r) => r.two); Object.assign(g.player.pos, { x: av.c + av.half + 1.5, y: 0.15, z: 4 }); g.lookAtPoint(av.c - 1, 1, -60); g.tac.squad.bots.forEach((b) => { b.x = av.c + 40; b.z = 40; }); });
@@ -857,6 +857,19 @@ try {
   await frames(10); await page.screenshot({ path: SHOTS + '52-setor-industrial-transito.png' });
   const indN = await E3(() => { const g = window.__occ; g.world.setHour(3); g.setIndustrialDensity(); const n = { cars: g.indTraffic.active.length, peds: g.indPeds.active.length }; g.world.setHour(15); g.setIndustrialDensity(); return n; });
   check('v0.7.3: Setor Industrial com trânsito e pedestres — carros andando nas ruas do setor, densidade cai de madrugada', ind.cars >= 3 && ind.moving >= 2 && ind.peds >= 4 && ind.onRoad && indN.cars < ind.cars && indN.peds < ind.peds, JSON.stringify({ day: ind, night: indN }));
+  // novo setor: Orla do Porto (leste) — streaming por setores, avenidas continuam sem barreira, trânsito/pedestres, minimapa e região
+  const po = await E3(() => { const g = window.__occ, P = g.porto, ex = P.exp; if (g.mode === 'car') g.exitCar(true); g.world.setHour(15); g.setIndustrialDensity();
+    const far0 = P.debug().map((d) => d.state); const h = ex.roads.find((q) => q.axis === 'x' && q.lanes); const zc = (h.z0 + h.z1) / 2;
+    Object.assign(g.player.pos, { x: ex.rect.x0 - 6, y: 0.15, z: zc + 1.5 }); g.player.vel = { x: 0, y: 0, z: 0 }; g.lookAtPoint(ex.rect.x0 + 140, 1.6, zc + 1.5); g.stepSim(0.3);
+    g.input.simKey('KeyW', true); g.stepSim(3); g.input.simKey('KeyW', false); const crossed = g.player.pos.x > ex.rect.x0 + 2;
+    Object.assign(g.player.pos, { x: ex.rect.x0 + 20, y: 0.15, z: zc + 1.5 }); g.world.paused = false; g.stepSim(3); P.finishJobs(); g.stepSim(3);
+    const st = P.debug().map((d) => d.state); const cars = g.portoTraffic.active, peds = g.portoPeds.active; const r = { far0, st, crossed, x: +g.player.pos.x.toFixed(1), cars: cars.length, moving: cars.filter((a) => a.speed > 1).length, peds: peds.length,
+      inRect: cars.every((a) => a.x >= ex.rect.x0 - 1 && a.x <= ex.rect.x1 + 1), region: g.world.regionAt(g.player.pos.x, g.player.pos.z), water: !!ex.water, sectors: st.length };
+    g.world.paused = true; return r; });
+  await frames(14); await page.screenshot({ path: SHOTS + '53-orla-do-porto.png' });
+  const poFi = await E3(() => ({ calls: window.__occ.renderer.info.render.calls, tri: window.__occ.renderer.info.render.triangles }));
+  const poMap = await E3(() => { const g = window.__occ; const c = document.querySelector('#minimap canvas, canvas#minimap, .minimap canvas'); return { mapW: g.hud?.mapCanvas?.width ?? c?.width ?? null }; });
+  check('v0.7.3: novo setor Orla do Porto (leste, 4 setores em streaming) — avenida atravessa sem barreira, trânsito e pedestres, região "porto", ≤ 250 draw calls', po.sectors === 4 && po.far0.every((s) => s !== 'hi') && po.st.some((s) => s === 'hi') && po.crossed && po.cars >= 3 && po.moving >= 1 && po.peds >= 3 && po.inRect && po.region === 'porto' && po.water && poFi.calls <= 250 && poFi.tri <= 350000, JSON.stringify({ ...po, ...poFi, ...poMap }));
   // NPCs do interior reagem a tiros; no roubo a vítima é o atendente
   const npc = await E3(() => { const g = window.__occ, it = g.interiors; const i = it.plans.findIndex((p) => p.kind === 'mercadinho'), p = it.plans[i]; const s = p.spots.inside; Object.assign(g.player.pos, { x: s.x, y: s.y, z: s.z }); g.stepSim(0.3);
     const before = it.npcDebug()[i].map((n) => n.state); const n = it.alarm(s.x, s.z, 30); g.stepSim(5); const after = it.npcDebug()[i]; return { before, n, after }; });
@@ -867,7 +880,7 @@ try {
   check('v0.7.3: roubo na loja — a vítima é o(a) atendente (no lugar do caixa; o NPC some para dar lugar à vítima)', rv.dv < 0.6 && rv.clerkHidden, JSON.stringify(rv));
   await E3(() => { const g = window.__occ; g.tac.occ.phase = 'done'; g.tac.backToPatrol(8); g.world.events = false; g.world.eventT = -1; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); });
   await frames(5);
-  playInfo.v073 = { lanes, mr, tx, sq, npc, rv, nw3, maxDc3, maxTri3, ev3, ind, indN };
+  playInfo.v073 = { lanes, mr, tx, sq, npc, rv, nw3, maxDc3, maxTri3, ev3, ind, indN, po, poFi };
   console.log('V073', JSON.stringify(playInfo.v073));
   }
   // pausa

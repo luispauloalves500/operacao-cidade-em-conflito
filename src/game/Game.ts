@@ -12,6 +12,7 @@ import { generateMorro, type MorroLayout } from '../world/morroGen';
 import { makeSky, makeEnvironment, makeBackdrop, SUN_DIR } from '../world/sky';
 import { WorldLayer } from './worldLayer';
 import { SectorStreamer } from '../world/sectors';
+import { generatePorto, PORTO_PROM } from '../world/sectorGen';
 import { Interiors } from '../world/interiors';
 import { generateExpansion } from '../world/sectorGen';
 import { PlayerController } from '../player/controller';
@@ -66,11 +67,11 @@ export class Game {
   frameInfo = { calls: 0, triangles: 0, frameMs: 0 };
   frameCount = 0;
   /** CP06: carreira (save, loja, residência) e multiplicador de dispersão (treinamento). */
-  career!: CareerLayer; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer; interiors!: Interiors;
+  career!: CareerLayer; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer; /** v0.7.3: Orla do Porto (setor a leste, mesmo streaming/LOD) */ porto!: SectorStreamer; interiors!: Interiors;
   private flyT = 0; private lockWanted = false; private gpu = 'desconhecida';
   private antialias: boolean;
   // CP02
-  net!: RoadNet; /** v0.7.3: trânsito e pedestres do Setor Industrial (densidade pela hora) */ indTraffic: Traffic | null = null; indPeds: Peds | null = null; vehicle!: Vehicle; viatura!: ViaturaView; traffic!: Traffic; trafficView!: TrafficView; signals!: SignalView; peds!: Peds; pedView!: PedView;
+  net!: RoadNet; /** v0.7.3: trânsito e pedestres do Setor Industrial (densidade pela hora) */ indTraffic: Traffic | null = null; indPeds: Peds | null = null; portoTraffic: Traffic | null = null; portoPeds: Peds | null = null; vehicle!: Vehicle; viatura!: ViaturaView; traffic!: Traffic; trafficView!: TrafficView; signals!: SignalView; peds!: Peds; pedView!: PedView;
   // CP05: blindado UOE (operação especial) — `vehicle` é sempre o veículo em uso
   viaturaCar!: Vehicle; blindado!: Vehicle; blindadoView!: BlindadoView; seat: 'driver' | 'gunner' = 'driver'; private camY = NaN;
   mode: 'foot' | 'car' = 'foot'; camMode: 'cockpit' | 'chase' = 'cockpit'; siren = false; simTime = 0; stage = 0; conduct = 0;
@@ -109,8 +110,8 @@ export class Game {
     progress(0.3, 'Traçando ruas da Vila Esperança'); await yieldFrame();
     this.layout = generateLayout(1408);
     progress(0.45, 'Erguendo quarteirões'); await yieldFrame();
-    { const B = this.layout.bounds; this.layout.barriers = this.layout.barriers.filter((b) => b.z < B - 3); } // CP07: pontas sul abertas (Setor Industrial)
-    this.district = new District(this.layout, this.tex, this.preset, { openSouth: true });
+    { const B = this.layout.bounds; this.layout.barriers = this.layout.barriers.filter((b) => b.z < B - 3 && b.x < B - 3); } // v0.7.3: pontas leste abertas (Orla do Porto) // CP07: pontas sul abertas (Setor Industrial)
+    this.district = new District(this.layout, this.tex, this.preset, { openSouth: true, openEast: true });
     this.scene.add(this.district.group);
     // v0.7.2: interiores visitáveis (colisão já agora, antes da grade de navegação da equipe; malhas sob demanda)
     this.interiors = new Interiors([...this.layout.interiors, ...generateExpansion(this.layout).interiors], this.district.collision); this.scene.add(this.interiors.group);
@@ -140,20 +141,26 @@ export class Game {
     this.viatura = new ViaturaView(this.tex.flash, blob); this.scene.add(this.viatura.group);
     const bs = this.blindadoSpot(); this.blindado = new Vehicle(bs.x, bs.z, bs.yaw, BLINDADO); this.blindado.tag = 'blindado';
     this.blindadoView = new BlindadoView(blob); this.scene.add(this.blindadoView.group);
-    this.traffic = new Traffic(this.net, PRESETS.ultra.traffic); this.trafficView = new TrafficView(this.district.carMaterial, blob, PRESETS.ultra.traffic + IND_MAX.cars); this.scene.add(this.trafficView.group);
+    this.traffic = new Traffic(this.net, PRESETS.ultra.traffic); this.trafficView = new TrafficView(this.district.carMaterial, blob, PRESETS.ultra.traffic + IND_MAX.cars * 2); this.scene.add(this.trafficView.group);
     this.signals = new SignalView(this.net, this.district.collision); this.scene.add(this.signals.group);
-    this.peds = new Peds(buildPedGraph(this.layout), this.district.collision, this.net, PRESETS.ultra.peds); this.pedView = new PedView(PRESETS.ultra.peds + IND_MAX.peds); this.scene.add(this.pedView.mesh);
+    this.peds = new Peds(buildPedGraph(this.layout), this.district.collision, this.net, PRESETS.ultra.peds); this.pedView = new PedView(PRESETS.ultra.peds + IND_MAX.peds * 2); this.scene.add(this.pedView.mesh);
     this.beam = this.makeBeam(); this.scene.add(this.beam);
     progress(0.82, 'Equipe UOE e ocorrência'); await yieldFrame();
     progress(0.83, 'Carreira (save)'); this.career = new CareerLayer(this); await this.career.load();
     this.tac = new Tactical(this); this.tac.init(); this.career.applyAll();
     this.world = new WorldLayer(this);
-    this.sectors = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps); this.sectors.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.sectors.group); this.hud.bakeMap(this.layout, this.morroL, this.sectors.exp);
+    this.sectors = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps); this.sectors.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.sectors.group);
+    this.porto = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps, generatePorto(this.layout)); this.porto.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.porto.group);
+    this.hud.bakeMap(this.layout, this.morroL, this.sectors.exp, this.porto.exp);
     { // v0.7.3: Setor Industrial com trânsito (malha local centrada em zc) e pedestres nas calçadas dos quarteirões
       const ex = this.sectors.exp, zc = (ex.z0 + ex.z1) / 2; const sh = ex.roads.map((r) => ({ ...r, z0: r.z0 - zc, z1: r.z1 - zc }));
       this.indTraffic = new Traffic(buildRoadNetFrom(sh, ex.B), IND_MAX.cars, 313, zc);
       this.indPeds = new Peds(buildPedGraph({ blocks: ex.sectors.flatMap((s) => s.blocks).map((b) => ({ ...b, kind: 'casas' })) } as unknown as Layout), this.district.collision, this.net, IND_MAX.peds, 31);
-      this.indPeds.clamp = { x0: -ex.B + 2, x1: ex.B - 2, z0: ex.z0 + 2, z1: ex.z1 - 2 }; this.setIndustrialDensity();
+      this.indPeds.clamp = { x0: -ex.B + 2, x1: ex.B - 2, z0: ex.z0 + 2, z1: ex.z1 - 2 };
+      const po = this.porto.exp, pr = po.rect!; const pn = buildRoadNetFrom(po.roads, po.B); pn.ext = { x0: pr.x0, x1: pr.x1 - PORTO_PROM, z0: pr.z0, z1: pr.z1 };
+      this.portoTraffic = new Traffic(pn, IND_MAX.cars, 515);
+      this.portoPeds = new Peds(buildPedGraph({ blocks: po.sectors.flatMap((s) => s.blocks).map((b) => ({ ...b, kind: 'casas' })) } as unknown as Layout), this.district.collision, this.net, IND_MAX.peds, 51);
+      this.portoPeds.clamp = { x0: pr.x0 + 1, x1: pr.x1 - 1, z0: pr.z0 + 2, z1: pr.z1 - 2 }; this.setIndustrialDensity();
     }
     this.updateWorld(0.016, this.camera.position.x, this.camera.position.z, 0, -1);
     progress(0.85, 'Compilando shaders'); await yieldFrame();
@@ -260,7 +267,7 @@ export class Game {
     for (const set of [this.tex.asphalt, this.tex.sidewalk, this.tex.plaster, this.tex.brick, this.tex.shop, this.tex.roof]) {
       for (const t of [set.map, set.normalMap, set.roughnessMap]) if (t && t.anisotropy !== p.anisotropy) { t.anisotropy = Math.min(p.anisotropy, r.capabilities.getMaxAnisotropy()); t.needsUpdate = true; }
     }
-    (this.scene.fog as THREE.Fog).near = p.viewDistance * 0.6; (this.scene.fog as THREE.Fog).far = p.viewDistance * 1.1; this.sectors?.setRange(p.viewDistance * 1.1);
+    (this.scene.fog as THREE.Fog).near = p.viewDistance * 0.6; (this.scene.fog as THREE.Fog).far = p.viewDistance * 1.1; this.sectors?.setRange(p.viewDistance * 1.1); this.porto?.setRange(p.viewDistance * 1.1);
     const houses = this.backdrop.group.children.find((o) => (o as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh;
     if (houses) houses.count = Math.min(p.backdropHouses, houses.instanceMatrix.count);
     this.district.applyPreset(p);
@@ -478,8 +485,8 @@ export class Game {
     this.morro.updateLOD(cam, this.preset.detailDistance, this.preset.viewDistance);
     if (this.state !== 'loading') {
       const ad = this.preset.actorDistance;
-      this.visibleActors.cars = this.trafficView.update(this.indTraffic ? [...this.traffic.agents, ...this.indTraffic.agents] : this.traffic.agents, cam, this.frustum, ad);
-      this.visibleActors.peds = this.pedView.update(this.indPeds ? [...this.peds.peds, ...this.indPeds.peds] : this.peds.peds, cam, this.frustum, ad * 0.75);
+      this.visibleActors.cars = this.trafficView.update(this.indTraffic && this.portoTraffic ? [...this.traffic.agents, ...this.indTraffic.agents, ...this.portoTraffic.agents] : this.traffic.agents, cam, this.frustum, ad);
+      this.visibleActors.peds = this.pedView.update(this.indPeds && this.portoPeds ? [...this.peds.peds, ...this.indPeds.peds, ...this.portoPeds.peds] : this.peds.peds, cam, this.frustum, ad * 0.75);
       this.visibleActors.tac = this.tac.render(cam, this.frustum, ad);
       this.signals.update(this.simTime);
       const drivingV = this.mode === 'car' && this.state !== 'menu'; const braking = this.mode === 'car' && this.drive.brake > 0.1 && this.vehicle.forwardSpeed > 0.3;
@@ -506,7 +513,7 @@ export class Game {
   private _v1 = new THREE.Vector3();
   /** Simulação do bairro (trânsito, pedestres, semáforos) — roda também no menu/benchmark. */
   updateWorld(dt: number, vx: number, vz: number, fx: number, fz: number): void {
-    this.sectors?.update(vx, vz);
+    this.sectors?.update(vx, vz); this.porto?.update(vx, vz);
     this.interiors?.update(vx, this.player ? this.player.pos.y : 0, vz);
     if (this.interiors && this.tac?.occ) { const o = this.tac.occ; this.interiors.updateNpcs(dt, [...o.suspects, ...o.victims].filter((a) => a.active)); }
     if (this.state !== 'playing') this.simTime += dt;
@@ -529,6 +536,12 @@ export class Game {
       const ic = this.indTraffic.active.map((a) => ({ x: a.x, z: a.z, vx: -Math.sin(a.yaw) * a.speed, vz: -Math.cos(a.yaw) * a.speed })); ic.push(...cars.slice(-3));
       this.indPeds.update(dt, { time: this.simTime, cars: ic, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear });
     }
+    if (this.portoTraffic && this.portoPeds && this.porto && vx > this.porto.exp.rect!.x0 - 70) { // v0.7.3: Orla do Porto
+      this.indDensityT -= dt; if (this.indDensityT <= 0) { this.indDensityT = 5; this.setIndustrialDensity(); }
+      this.portoTraffic.update(dt, { time: this.simTime, obstacles, siren, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear });
+      const pc = this.portoTraffic.active.map((a) => ({ x: a.x, z: a.z, vx: -Math.sin(a.yaw) * a.speed, vz: -Math.cos(a.yaw) * a.speed })); pc.push(...cars.slice(-3));
+      this.portoPeds.update(dt, { time: this.simTime, cars: pc, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear });
+    }
     // eventos: atropelamento / disparo em civil → registro de conduta (sem violência gráfica)
     for (const e of this.peds.events) {
       if (this.state !== 'playing') continue;
@@ -547,7 +560,8 @@ export class Game {
     const k = Math.min(1, this.preset.traffic / PRESETS.ultra.traffic);
     return { cars: Math.max(1, Math.round(IND_MAX.cars * day * k)), peds: Math.max(1, Math.round(IND_MAX.peds * day * Math.min(1, this.preset.peds / PRESETS.ultra.peds))) };
   }
-  setIndustrialDensity(): void { if (!this.indTraffic || !this.indPeds) return; const d = this.industrialDensity(this.world ? this.world.hour : 12); this.indTraffic.setCount(d.cars); this.indPeds.setCount(d.peds); }
+  setIndustrialDensity(): void { if (!this.indTraffic || !this.indPeds) return; const h = this.world ? this.world.hour : 12; const d = this.industrialDensity(h); this.indTraffic.setCount(d.cars); this.indPeds.setCount(d.peds);
+    if (this.portoTraffic && this.portoPeds) { const q = this.industrialDensity(h >= 18 && h < 23 ? 12 : h); this.portoTraffic.setCount(q.cars); this.portoPeds.setCount(q.peds); } } // orla: movimento também à noite até as 23h
   trafficCircles(x: number, z: number, r: number): Circle[] { return this.dynamicNear(x, z, r, false, false); }
   private dynamicNear(x: number, z: number, r: number, withViatura: boolean, extra = true): Circle[] {
     const out: Circle[] = [];
@@ -628,7 +642,7 @@ export class Game {
     else if (inp.pressed('siren')) { this.siren = !this.siren; this.sfx.siren(this.siren); this.events.emit('siren', { on: this.siren }); }
     if (inp.pressed('horn')) this.sfx.horn();
     if (inp.pressed('camera')) { this.camMode = this.camMode === 'cockpit' ? 'chase' : 'cockpit'; this.chaseInit = false; }
-    const outside = (Math.abs(v.x) > this.net.bounds - 1 || Math.abs(v.z) > this.net.bounds - 1) && !this.morro.inZone(v.x, v.z, 3) && !this.sectors.inZone(v.x, v.z, 2);
+    const outside = (Math.abs(v.x) > this.net.bounds - 1 || Math.abs(v.z) > this.net.bounds - 1) && !this.morro.inZone(v.x, v.z, 3) && !this.sectors.inZone(v.x, v.z, 2) && !this.porto?.inZone(v.x, v.z, 2);
     if ((!gunner && inp.pressed('recover')) || outside || v.y < -3) this.recoverCar();
     if (v.stuckTime > 2.5 && !this.stuckHint && !gunner) { this.stuckHint = true; this.hud.toast(`Viatura presa? <b>${inp.lastDevice === 'pad' ? 'D-pad ↓' : 'R'}</b> recupera`, 3); }
     const obstacles: Circle[] = this.dynamicNear(v.x, v.z, 30, false);

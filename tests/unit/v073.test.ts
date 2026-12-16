@@ -87,3 +87,38 @@ describe('v0.7.3 · novos interiores', () => {
     }
   });
 });
+
+import { generatePorto, PORTO_W } from '../../src/world/sectorGen';
+import { regionAt } from '../../src/career/regions';
+import { buildRoadNetFrom } from '../../src/world/roadnet';
+
+describe('v0.7.3 · Orla do Porto (setor leste)', () => {
+  const L = generateLayout(1337);
+  const P = generatePorto(L);
+  const B = L.bounds;
+  it('4 setores a leste do limite, com mar além do cais', () => {
+    expect(P.sectors.length).toBe(4);
+    expect(P.rect!.x0).toBeCloseTo(B); expect(Math.abs(P.rect!.x1 - (B + PORTO_W))).toBeLessThan(1);
+    expect(!!P.water && P.water!.x0 >= P.rect!.x1 - 0.5).toBe(true);
+    for (const b of P.sectors.flatMap((s) => s.buildings)) { expect(b.x0).toBeGreaterThanOrEqual(B - 0.01); expect(b.x1).toBeLessThanOrEqual(P.rect!.x1); }
+  });
+  it('ruas x do núcleo continuam no setor (mesmo z) e há uma avenida de 2 faixas', () => {
+    const coreH = L.roads.filter((r) => r.axis === 'x');
+    const ph = P.roads.filter((r) => r.axis === 'x');
+    expect(ph.length).toBeGreaterThanOrEqual(2);
+    for (const r of ph) expect(coreH.some((c) => Math.abs((c.z0 + c.z1) / 2 - (r.z0 + r.z1) / 2) < 0.01)).toBe(true);
+    expect(P.roads.some((r) => r.lanes === 2)).toBe(true);
+  });
+  it('prédios não invadem ruas; região "porto"', () => {
+    for (const b of P.sectors.flatMap((s) => s.buildings)) for (const r of P.roads) expect(b.x1 <= r.x0 || b.x0 >= r.x1 || b.z1 <= r.z0 || b.z0 >= r.z1).toBe(true);
+    expect(regionAt(B + 30, -50, B)).toBe('porto');
+    expect(regionAt(-30, -50, B)).toBe('centro');
+  });
+  it('rede viária do setor gera rotas e trânsito em coordenadas do mundo', () => {
+    const net = buildRoadNetFrom(P.roads, P.B); net.ext = { x0: P.rect!.x0, x1: P.rect!.x1 - 22, z0: P.rect!.z0, z1: P.rect!.z1 };
+    const T = new Traffic(net, 8, 3);
+    for (let i = 0; i < 300; i++) T.update(1 / 30, { time: i / 30, obstacles: [], siren: null, viewer: { x: B + 60, z: 0, fx: 1, fz: 0 }, nearDist: 60 });
+    expect(T.active.length).toBeGreaterThan(0);
+    for (const a of T.active) { expect(a.x).toBeGreaterThan(B - 2); expect(a.x).toBeLessThan(P.rect!.x1 + 2); }
+  });
+});

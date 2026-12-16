@@ -20,6 +20,7 @@ export function sanitizeRegions(raw: unknown): Regions {
 export function regionAt(x: number, z: number, B = 112): RegionId {
   if (z < -B - 2) return 'morro';
   if (z > B) return 'industrial';
+  if (x > B) return 'porto'; // v0.7.3: a Orla do Porto (setor a leste) conta como Beira-Porto
   return z < 0 ? (x < 0 ? 'centro' : 'vila_nova') : (x < 0 ? 'jardim' : 'porto');
 }
 export interface Outcome { ok: boolean; grade: string; captured: number; killed: number; civHurt: number; unjustified: number; special?: boolean; }

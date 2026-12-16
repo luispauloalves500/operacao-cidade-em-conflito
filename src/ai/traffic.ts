@@ -41,6 +41,8 @@ export class Traffic {
     this.agents.forEach((a, i) => (a.active = i < n));
   }
   get active(): Agent[] { return this.agents.filter((a) => a.active); }
+  /** Trecho útil de uma rua do eixo (z para 'v', x para 'h'). */
+  span(axis: Axis): [number, number] { const e = this.net.ext; if (!e) return [-this.net.bounds, this.net.bounds]; return axis === 'v' ? [e.z0, e.z1] : [e.x0, e.x1]; }
   road(axis: Axis, idx: number) { return (axis === 'v' ? this.net.v : this.net.h)[idx]; }
   private place(a: Agent): void {
     const r = this.road(a.axis, a.idx);
@@ -50,10 +52,9 @@ export class Traffic {
   }
   /** Reposiciona longe do observador (ou em qualquer lugar livre na inicialização). */
   spawn(a: Agent, viewer: { x: number; z: number; fx?: number; fz?: number } | null, maxDist = Infinity): boolean {
-    const B = this.net.bounds - 14;
     for (let tries = 0; tries < 40; tries++) {
       const axis: Axis = this.rng.chance(0.5) ? 'v' : 'h'; const list = axis === 'v' ? this.net.v : this.net.h; const idx = this.rng.int(0, list.length - 1);
-      const s = this.rng.range(-B, B); const cs = (axis === 'v' ? this.net.h : this.net.v).map((r) => r.c);
+      const [lo, hi] = this.span(axis); const s = this.rng.range(lo + 14, hi - 14); const cs = (axis === 'v' ? this.net.h : this.net.v).map((r) => r.c);
       if (cs.some((c) => Math.abs(c - s) < 9)) continue;
       const x = axis === 'v' ? list[idx].c : s, z = (axis === 'v' ? s : list[idx].c) + this.oz;
       if (viewer) {
@@ -84,7 +85,7 @@ export class Traffic {
   private step(a: Agent, dt: number, ctx: TrafficCtx, far: boolean): void {
     a.honk = Math.max(0, a.honk - dt);
     if (a.state === 'hit') { a.timer -= dt; a.speed = Math.max(0, a.speed - DECEL * 2 * dt); if (a.timer <= 0) a.state = 'drive'; this.place(a); return; }
-    const B = this.net.bounds; const cross = (a.axis === 'v' ? this.net.h : this.net.v);
+    const [lo, hi] = this.span(a.axis); const cross = (a.axis === 'v' ? this.net.h : this.net.v);
     let target = a.maxSpeed;
     // semáforo: próximo cruzamento à frente
     let next: { c: number; half: number; idx: number } | null = null;
@@ -97,7 +98,7 @@ export class Traffic {
       if (mustStop && dStop > -0.5) target = Math.min(target, Math.sqrt(2 * DECEL * Math.max(0, dStop - 0.3)));
     } else {
       // fim da rua (barreira): para antes
-      const dEnd = (B - 6) - a.s * a.dir; target = Math.min(target, Math.sqrt(2 * DECEL * Math.max(0, dEnd)));
+      const dEnd = a.dir > 0 ? (hi - 6) - a.s : a.s - (lo + 6); target = Math.min(target, Math.sqrt(2 * DECEL * Math.max(0, dEnd)));
       if (dEnd < 2 && a.speed < 0.5) {
         const v = ctx.viewer; const dx = a.x - v.x, dz = a.z - v.z; const dist = Math.hypot(dx, dz);
         const inView = (dx * v.fx + dz * v.fz) / Math.max(1, dist) > 0.3;

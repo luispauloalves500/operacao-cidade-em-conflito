@@ -79,7 +79,7 @@ export class WorldLayer {
     const g = this.g, p = g.mode === 'car' ? { x: g.vehicle.x, z: g.vehicle.z } : g.player.pos; const B = g.layout.bounds;
     const busy = [g.layout.incident, g.layout.stop, g.layout.galpao, g.layout.residencia].filter(Boolean) as { x: number; z: number }[];
     const cands = this.siteBuildings().map((b) => facadeOf(b, b.shop >= 0 ? SHOP_SIGNS[b.shop] : STREETS[(Math.abs(Math.round(b.x0 * 7 + b.z0 * 13))) % STREETS.length]))
-      .filter((f) => (f.w ?? 0) >= 5 && Math.abs(f.x) < B - 6 && Math.abs(f.z) < B - 6 && !busy.some((q) => Math.hypot(q.x - f.x, q.z - f.z) < 25))
+      .filter((f) => (f.w ?? 0) >= 5 && ((Math.abs(f.x) < B - 6 && Math.abs(f.z) < B - 6) || (g.porto?.inZone(f.x, f.z, -6) ?? false)) && !busy.some((q) => Math.hypot(q.x - f.x, q.z - f.z) < 25))
       .map((f) => ({ f, d: Math.hypot(f.x - p.x, f.z - p.z) })).filter((q) => q.d > 30 && q.d < 100);
     // v0.7.2: às vezes o evento acontece DENTRO de um interior visitável (roubo na loja, briga no bar, perturbação no prédio)
     const indoor = (g.interiors?.plans ?? []).map((q, i) => ({ i, d: Math.hypot((q.door.x0 + q.door.x1) / 2 - p.x, (q.door.z0 + q.door.z1) / 2 - p.z) })).filter((q) => q.d > 30 && q.d < 110);
@@ -99,16 +99,18 @@ export class WorldLayer {
     const loc = (q: { x: number; z: number }): [number, number] => { const dx = q.x - f.x, dz = q.z - f.z; return [dx * f.nx + dz * f.nz, -dx * f.nz + dz * f.nx]; };
     return { ...f, inside: [loc(pl.spots.robber), loc(pl.kind === 'predio' ? pl.spots.deep : pl.spots.clerk)] }; // v0.7.3: a vítima do roubo é o(a) atendente
   }
-  private siteBuildings() { return this.g.layout.buildings.filter((b) => !b.special); }
+  /** Prédios que podem ter evento de rua (v0.7.3: inclui os da Orla do Porto). */
+  private siteBuildings() { return [...this.g.layout.buildings.filter((b) => !b.special), ...(this.g.porto?.exp.sectors.flatMap((s) => s.buildings) ?? [])]; }
   // ---------- tela: mapa regional ----------
   mapHtml(): string {
     const c = this.g.career.c, B = this.g.layout.bounds; const S = 150 / (B * 2 + 260); // viewBox em metros
     const rect = (id: RegionId): [number, number, number, number] => id === 'centro' ? [-B, -B, 0, 0] : id === 'vila_nova' ? [0, -B, B, 0] : id === 'jardim' ? [-B, 0, 0, B] : id === 'porto' ? [0, 0, B, B] : id === 'industrial' ? [-B, B, B, B + 256] : [-60, -B - 130, 110, -B];
     const col = (cr: number) => `hsl(${Math.round(120 - cr * 1.2)},70%,${38 + (100 - cr) * 0.1}%)`;
-    const cells = REGION_IDS.map((id) => { const [x0, z0, x1, z1] = rect(id); const r = c.regions[id]; return `<rect x="${x0}" y="${z0}" width="${x1 - x0}" height="${z1 - z0}" fill="${col(r.crime)}" fill-opacity="0.75" stroke="#0b0f14" stroke-width="3"/><text x="${(x0 + x1) / 2}" y="${(z0 + z1) / 2}" font-size="15" text-anchor="middle" fill="#fff" font-weight="700">${REGION_LABEL[id].split(' (')[0]}</text><text x="${(x0 + x1) / 2}" y="${(z0 + z1) / 2 + 17}" font-size="12" text-anchor="middle" fill="#fff">C${Math.round(r.crime)} · F${Math.round(r.trust)} · P${Math.round(r.presence)}</text>`; }).join('');
+    let cells = REGION_IDS.map((id) => { const [x0, z0, x1, z1] = rect(id); const r = c.regions[id]; return `<rect x="${x0}" y="${z0}" width="${x1 - x0}" height="${z1 - z0}" fill="${col(r.crime)}" fill-opacity="0.75" stroke="#0b0f14" stroke-width="3"/><text x="${(x0 + x1) / 2}" y="${(z0 + z1) / 2}" font-size="15" text-anchor="middle" fill="#fff" font-weight="700">${REGION_LABEL[id].split(' (')[0]}</text><text x="${(x0 + x1) / 2}" y="${(z0 + z1) / 2 + 17}" font-size="12" text-anchor="middle" fill="#fff">C${Math.round(r.crime)} · F${Math.round(r.trust)} · P${Math.round(r.presence)}</text>`; }).join('');
     const p = this.g.player.pos; void S;
+    { const r = c.regions.porto; cells += (`<rect x="${B}" y="${-B}" width="160" height="${2 * B}" fill="${col(r.crime)}" fill-opacity="0.6" stroke="#0b0f14" stroke-width="3"/><rect x="${B + 160}" y="${-B}" width="40" height="${2 * B}" fill="#1d4a5e"/><text x="${B + 80}" y="0" font-size="15" text-anchor="middle" fill="#fff" font-weight="700">Orla</text>`); } // v0.7.3
     const rows = REGION_IDS.map((id) => { const r = c.regions[id]; const bar = (v: number, cl: string) => `<i class="rb" style="width:${Math.round(v)}%;background:${cl}"></i>`; return `<tr><td>${REGION_LABEL[id]}</td><td>${bar(r.crime, '#e0573a')}${Math.round(r.crime)}</td><td>${bar(r.trust, '#4fb36a')}${Math.round(r.trust)}</td><td>${bar(r.presence, '#4a8fe0')}${Math.round(r.presence)}</td></tr>`; }).join('');
-    return `<div class="regions"><svg viewBox="${-B - 10} ${-B - 140} ${B * 2 + 20} ${B * 2 + 410}" width="210"><rect x="${-B - 10}" y="${-B - 140}" width="${B * 2 + 20}" height="${B * 2 + 410}" fill="#11161c"/>${cells}<circle cx="${p.x}" cy="${p.z}" r="7" fill="#ffd34a" stroke="#000" stroke-width="2"/></svg>
+    return `<div class="regions"><svg viewBox="${-B - 10} ${-B - 140} ${B * 2 + 220} ${B * 2 + 410}" width="250"><rect x="${-B - 10}" y="${-B - 140}" width="${B * 2 + 220}" height="${B * 2 + 410}" fill="#11161c"/>${cells}<circle cx="${p.x}" cy="${p.z}" r="7" fill="#ffd34a" stroke="#000" stroke-width="2"/></svg>
       <div><b>Índices regionais</b> · ${clock(this.hour)} · dia ${c.world.day}<table class="reg"><tr><th>Área</th><th>Crime</th><th>Confiança</th><th>Presença</th></tr>${rows}</table>
       <small>Boas notas e prisões reduzem o crime e aumentam a confiança; civis feridos e força injustificada derrubam a confiança. Crime alto = mais chamados e eventos de rua; confiança baixa = pedestres fogem antes; crime do morro define o efetivo de bandidos.${this.lastDelta ? `<br>Último efeito: ${REGION_LABEL[this.lastDelta.region]} crime ${this.lastDelta.crime >= 0 ? '+' : ''}${this.lastDelta.crime.toFixed(1)} · confiança ${this.lastDelta.trust >= 0 ? '+' : ''}${this.lastDelta.trust.toFixed(1)}` : ''}</small></div></div>`;
   }
