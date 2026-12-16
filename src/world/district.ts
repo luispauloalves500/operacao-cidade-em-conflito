@@ -9,11 +9,14 @@ import type { CityTextures } from './textures';
 import type { GraphicsPreset } from '../core/settings';
 import * as P from './props';
 import { Rng } from '../util/rng';
+import { LodManager } from './lod';
 
 export const FLOOR_H = 3;
 const CHUNK = 56;
 
-export interface Chunk { center: THREE.Vector3; radius: number; base: THREE.Mesh[]; detail: THREE.Mesh[]; detailOn: boolean; baseOn: boolean; }
+export interface Chunk { center: THREE.Vector3; radius: number; base: THREE.Mesh[]; detail: THREE.Mesh[]; detailOn: boolean; baseOn: boolean; /** v0.7.4: impostor mesclado (1 draw call) */ far: THREE.Mesh | null; level: number; }
+/** v0.7.4: camada só do mapa de sombras (proxy de sombra dos prédios: 1 draw call no passe de sombra, 0 no passe principal). */
+export const SHADOW_LAYER = 1;
 interface PropItem { m: THREE.Matrix4; c?: THREE.Color; x: number; y: number; z: number; r: number; }
 export interface PropSet { name: string; mesh: THREE.InstancedMesh; items: PropItem[]; visibleCount: number; distMul: number; }
 
@@ -30,6 +33,11 @@ export class District {
   /** Faixa x [a,b] aberta no limite norte (estrada do morro). */
   northGap: [number, number] = [0, 0];
   private wires!: THREE.LineSegments;
+  /** v0.7.4: LOD unificado dos setores (completo → sem detalhes → impostor → fora) */
+  readonly lod = new LodManager();
+  /** v0.7.4: proxy de sombra (caixas dos prédios e muros, camada SHADOW_LAYER) */
+  shadowProxy!: THREE.Mesh;
+  farMat!: THREE.MeshStandardMaterial;
 
   constructor(readonly layout: Layout, private tex: CityTextures, preset: GraphicsPreset, opts: { openSouth?: boolean; openEast?: boolean } = {}) {
     const std = (o: THREE.MeshStandardMaterialParameters) => { const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o }); this.materials.push(m); return m; };
@@ -52,22 +60,24 @@ export class District {
     for (const m of [M.facade, M.brick, M.shop] as THREE.MeshStandardMaterial[]) { m.emissive.setHex(0x000000); m.emissiveIntensity = 0; m.onBeforeCompile = nightWindows; m.customProgramCacheKey = () => 'occ-night-windows'; }
     const rng = new Rng(layout.seed ^ 0x5eed);
     const B = layout.bounds; const nC = Math.ceil((2 * B) / CHUNK);
-    type CB = Record<'facade' | 'brick' | 'shop' | 'roof' | 'sidewalk' | 'sign' | 'detail', GeoBuilder>;
+    type CB = Record<'facade' | 'brick' | 'shop' | 'roof' | 'sidewalk' | 'sign' | 'detail' | 'far', GeoBuilder>;
     const cbs: CB[] = [];
     const chunkOf = (x: number, z: number): CB => {
       const i = Math.min(nC - 1, Math.max(0, Math.floor((x + B) / CHUNK))), j = Math.min(nC - 1, Math.max(0, Math.floor((z + B) / CHUNK)));
       const k = j * nC + i;
-      if (!cbs[k]) cbs[k] = { facade: new GeoBuilder(), brick: new GeoBuilder(), shop: new GeoBuilder(), roof: new GeoBuilder(), sidewalk: new GeoBuilder(), sign: new GeoBuilder(), detail: new GeoBuilder() };
+      if (!cbs[k]) cbs[k] = { facade: new GeoBuilder(), brick: new GeoBuilder(), shop: new GeoBuilder(), roof: new GeoBuilder(), sidewalk: new GeoBuilder(), sign: new GeoBuilder(), detail: new GeoBuilder(), far: new GeoBuilder() };
       return cbs[k];
     };
     const tanks: PropItem[] = [];
     const col = this.collision;
+    const shadowB = new GeoBuilder();
 
     // calçadas (quarteirões elevados)
     for (const b of layout.blocks) {
       const cb = chunkOf((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2);
       cb.sidewalk.box(b.x0, 0, b.z0, b.x1, SIDEWALK_H, b.z1, b.kind === 'praca' ? 0xe0dccf : 0xffffff, 4, 4, 'NSEWT');
       col.addRect(b.x0, b.z0, b.x1, b.z1, 0, SIDEWALK_H, 'calcada');
+      cb.far.box(b.x0, 0, b.z0, b.x1, SIDEWALK_H, b.z1, b.kind === 'praca' ? 0x8f9a7a : 0x8e8a80, 1, 1, 'NSEWT', 0, 0); farFlat(cb.far);
       if (b.kind === 'praca') this.buildPraca(b, chunkOf((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2).detail);
     }
     // prédios
@@ -75,6 +85,7 @@ export class District {
       if (bd.special === 'galpao' || bd.special === 'residencia') continue; // interior oco montado em world/galpao.ts
       const cb = chunkOf((bd.x0 + bd.x1) / 2, (bd.z0 + bd.z1) / 2);
       this.buildBuilding(bd, cb, rng, tanks);
+      farBuilding(bd, cb.far, shadowB);
     }
     // muros
     for (const w of layout.walls) {
@@ -83,6 +94,7 @@ export class District {
       cb.facade.box(w.x0, SIDEWALK_H, w.z0, w.x1, SIDEWALK_H + w.h, w.z1, 0xd6cfc0, 6.4, 45, 'NSEW', 0, 0.93);
       cb.roof.box(w.x0 - 0.03, SIDEWALK_H + w.h, w.z0 - 0.03, w.x1 + 0.03, SIDEWALK_H + w.h + 0.06, w.z1 + 0.03, 0xbdb6a8, 3, 3, 'NSEWT');
       col.addRect(w.x0, w.z0, w.x1, w.z1, 0, SIDEWALK_H + w.h, 'muro');
+      cb.far.box(w.x0, SIDEWALK_H, w.z0, w.x1, SIDEWALK_H + w.h, w.z1, 0xb8b0a0, 1, 1, 'NSEWT'); farFlat(cb.far); shadowB.box(w.x0, SIDEWALK_H, w.z0, w.x1, SIDEWALK_H + w.h, w.z1, 0xffffff, 1, 1, 'NSEWT');
     }
     // limites invisíveis do mapa de teste
     const E = B - 0.5;
@@ -93,14 +105,17 @@ export class District {
     col.addRect(-B - 5, -B - 5, -E, B + 5, 0, 30, 'limite'); if (!opts.openEast) col.addRect(E, -B - 5, B + 5, B + 5, 0, 30, 'limite'); // v0.7.3: leste aberto para a Orla do Porto
 
     // malhas por setor
+    const farMat = this.farMat = std({ ...farTexture(), vertexColors: true, roughness: 0.95 }) as THREE.MeshStandardMaterial; farMat.name = 'impostor';
     for (let k = 0; k < cbs.length; k++) {
       const cb = cbs[k]; if (!cb) continue;
-      const chunk: Chunk = { center: new THREE.Vector3(), radius: 0, base: [], detail: [], detailOn: true, baseOn: true };
-      const add = (b: GeoBuilder, mat: THREE.Material, list: THREE.Mesh[], shadow: boolean) => {
+      const chunk: Chunk = { center: new THREE.Vector3(), radius: 0, base: [], detail: [], detailOn: true, baseOn: true, far: null, level: 0 };
+      // v0.7.4: as malhas do setor não projetam sombra — quem projeta é o proxy único (SHADOW_LAYER)
+      const add = (b: GeoBuilder, mat: THREE.Material, list: THREE.Mesh[], _shadow: boolean) => {
         const g = b.build(); if (!g) return;
-        const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; m.castShadow = shadow; m.receiveShadow = true;
+        const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; m.castShadow = false; m.receiveShadow = true;
         this.geometries.push(g); this.group.add(m); list.push(m); this.triangles += g.index!.count / 3;
       };
+      { const g = cb.far.build(); if (g) { const m = new THREE.Mesh(g, farMat); m.matrixAutoUpdate = false; m.visible = false; this.geometries.push(g); this.group.add(m); chunk.far = m; } }
       add(cb.facade, M.facade, chunk.base, true); add(cb.brick, M.brick, chunk.base, true); add(cb.shop, M.shop, chunk.base, true);
       add(cb.roof, M.roof, chunk.base, true); add(cb.sidewalk, M.sidewalk, chunk.base, false); add(cb.sign, M.sign, chunk.base, false);
       add(cb.detail, M.detail, chunk.detail, true);
@@ -108,6 +123,7 @@ export class District {
       box.getCenter(chunk.center); chunk.radius = box.getSize(new THREE.Vector3()).length() / 2;
       this.chunks.push(chunk);
     }
+    { const g = shadowB.build()!; const m = new THREE.Mesh(g, M.detail); m.matrixAutoUpdate = false; m.castShadow = true; m.receiveShadow = false; m.layers.set(SHADOW_LAYER); m.name = 'proxy de sombra'; this.geometries.push(g); this.group.add(m); this.shadowProxy = m; }
 
     // chão (asfalto) + marcações viárias
     const ground = new GeoBuilder();
@@ -164,6 +180,7 @@ export class District {
   nightLevel = 0;
   setNight(level: number): void {
     this.nightLevel = level; const M = this.mats;
+    if (this.farMat) { this.farMat.emissive.setHex(level > 0.01 ? 0xffc27a : 0x000000); this.farMat.emissiveIntensity = level * 0.9; }
     for (const [m, k] of [[M.facade, 1.7], [M.brick, 1.7], [M.shop, 1.1]] as [THREE.MeshStandardMaterial, number][]) { m.emissive.setHex(level > 0.01 ? 0xffc27a : 0x000000); m.emissiveIntensity = level * k; }
   }
   /** Público no CP07: os setores do streaming montam prédios com o mesmo gerador. */
@@ -363,21 +380,26 @@ export class District {
   }
 
   private preset!: GraphicsPreset;
-  applyPreset(p: GraphicsPreset): void { this.preset = p; this.lastCull.set(1e9, 0, 0); }
+  applyPreset(p: GraphicsPreset): void {
+    this.preset = p; this.lastCull.set(1e9, 0, 0);
+    if (!this.lod.items.length) this.chunks.forEach((c, i) => this.lod.add({ id: 'setor' + i, kind: 'setor', center: c.center, radius: c.radius, dist: [], apply: (l) => this.applyChunk(c, l) }, 0));
+    const far = lodFarDistance(p); for (const it of this.lod.items) it.dist = [p.detailDistance, far, p.viewDistance];
+    for (const it of this.lod.items) { it.level = 99; }
+  }
+  /** v0.7.4: nível do setor — 0 completo, 1 sem detalhes, 2 impostor (1 draw call), −1 fora */
+  private applyChunk(c: Chunk, l: number): void {
+    c.level = l; const base = l === 0 || l === 1, det = l === 0, far = l === 2 && !!c.far;
+    c.baseOn = base || (l === 2 && !c.far); c.detailOn = det;
+    c.base.forEach((m) => (m.visible = c.baseOn)); c.detail.forEach((m) => (m.visible = det)); if (c.far) c.far.visible = far;
+  }
   private lastCull = new THREE.Vector3(1e9, 0, 0); private lastDir = new THREE.Vector3(); private _sphere = new THREE.Sphere();
   /** LOD de setores + corte por instância (distância e frustum). Barato: roda a cada ~0,15 s ou quando a câmera se move/gira. */
   updateCulling(cam: THREE.Camera, frustum: THREE.Frustum, force = false): void {
     const p = cam.position; const dir = new THREE.Vector3(); cam.getWorldDirection(dir);
+    this.lod.update(p, force); // v0.7.4: LOD dos setores todo quadro (orçamento de trocas por quadro + histerese)
     if (!force && p.distanceToSquared(this.lastCull) < 4 && dir.dot(this.lastDir) > 0.985) return;
     this.lastCull.copy(p); this.lastDir.copy(dir);
-    const pr = this.preset; const H = 6; // histerese
-    for (const c of this.chunks) {
-      const d = Math.max(0, p.distanceTo(c.center) - c.radius);
-      const baseOn = d < pr.viewDistance + (c.baseOn ? H : -H);
-      const detOn = baseOn && d < pr.detailDistance + (c.detailOn ? H : -H);
-      if (baseOn !== c.baseOn) { c.baseOn = baseOn; c.base.forEach((m) => (m.visible = baseOn)); }
-      if (detOn !== c.detailOn) { c.detailOn = detOn; c.detail.forEach((m) => (m.visible = detOn)); }
-    }
+    const pr = this.preset;
     this.wires.visible = true;
     for (const ps of this.props) {
       const maxD = pr.propDistance * ps.distMul; let n = 0;
@@ -448,4 +470,36 @@ function nightWindows(sh: { vertexShader: string; fragmentShader: string }): voi
   { vec2 cellW = floor(vEmissiveMapUv * vec2(2.0, 2.0)); float hw = fract(sin(dot(vec3(cellW, floor(vWinPlane * 2.0)), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
     totalEmissiveRadiance *= step(0.55, hw) * (0.75 + 0.5 * fract(hw * 7.31)); }
   #endif`);
+}
+
+/** v0.7.4: distância do impostor (entre o fim dos detalhes e o fim da visão). */
+export function lodFarDistance(p: GraphicsPreset): number { return Math.round(p.detailDistance + (p.viewDistance - p.detailDistance) * 0.4); }
+/** impostor: UV das faces planas (laje, calçada) no canto liso da textura (sem janela) */
+function farFlat(b: GeoBuilder): void { const n = b.vertexCount; for (let i = Math.max(0, n - 24); i < n; i++) { b.uv[i * 2] = 0.04; b.uv[i * 2 + 1] = 0.04; } }
+/** v0.7.4 — impostor do prédio: caixa única com textura de janelas (1 vão de 3,2 m × 1 andar por repetição) tingida por vértice,
+ *  laje mais escura; + caixa no proxy de sombra. ~12 triângulos por prédio (o completo tem centenas). */
+function farBuilding(bd: Building, far: GeoBuilder, sh: GeoBuilder): void {
+  const y0 = SIDEWALK_H, top = y0 + bd.floors * FLOOR_H;
+  const c = new THREE.Color(bd.style === 'tijolo' ? 0xa86a4a : bd.color).multiplyScalar(0.92);
+  const w = bd.x1 - bd.x0, d = bd.z1 - bd.z0; const nu = (L: number) => Math.max(1, Math.round(L / 3.2));
+  far.wall('S', bd.x0, bd.z0, bd.x1, bd.z1, y0, top, [0, 0, nu(w), bd.floors], c, 0.75);
+  far.wall('N', bd.x0, bd.z0, bd.x1, bd.z1, y0, top, [0, 0, nu(w), bd.floors], c, 0.75);
+  far.wall('E', bd.x0, bd.z0, bd.x1, bd.z1, y0, top, [0, 0, nu(d), bd.floors], c, 0.75);
+  far.wall('W', bd.x0, bd.z0, bd.x1, bd.z1, y0, top, [0, 0, nu(d), bd.floors], c, 0.75);
+  far.box(bd.x0, top - 0.01, bd.z0, bd.x1, top + 0.5, bd.z1, 0x8d8a84, 1, 1, 'T'); farFlat(far);
+  sh.box(bd.x0, y0, bd.z0, bd.x1, top + 0.6, bd.z1, 0xffffff, 1, 1, 'NSEWT');
+}
+let _farTex: { map: THREE.Texture; emissiveMap: THREE.Texture } | null = null;
+/** textura procedural do impostor (64×64): reboco claro, janela com moldura e vidro escuro; máscara emissiva das janelas à noite */
+function farTexture(): { map: THREE.Texture; emissiveMap: THREE.Texture } {
+  if (_farTex) return _farTex;
+  const mk = (night: boolean) => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d')!;
+    x.fillStyle = night ? '#000' : '#f2efe8'; x.fillRect(0, 0, 64, 64);
+    if (!night) { x.fillStyle = '#d8d3c8'; x.fillRect(0, 54, 64, 10); x.fillStyle = '#e6e1d6'; x.fillRect(16, 14, 32, 32); }
+    x.fillStyle = night ? '#c9a060' : '#3a4450'; x.fillRect(20, 18, 24, 26);
+    if (!night) { x.fillStyle = '#56616e'; x.fillRect(20, 18, 24, 6); x.fillStyle = '#e6e1d6'; x.fillRect(31, 18, 2, 26); }
+    const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; return t;
+  };
+  _farTex = { map: mk(false), emissiveMap: mk(true) }; return _farTex;
 }

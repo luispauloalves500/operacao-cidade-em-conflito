@@ -6,7 +6,7 @@ import { PRESETS, saveSettings, type Settings, type GraphicsPreset } from '../co
 import { FrameStats } from '../perf/stats';
 import { generateLayout, type Layout } from '../world/layout';
 import { makeCityTextures, type CityTextures } from '../world/textures';
-import { District } from '../world/district';
+import { District, SHADOW_LAYER } from '../world/district';
 import { MorroWorld } from '../world/morro';
 import { generateMorro, type MorroLayout } from '../world/morroGen';
 import { makeSky, makeEnvironment, makeBackdrop, SUN_DIR } from '../world/sky';
@@ -126,7 +126,7 @@ export class Game {
     this.scene.environment = makeEnvironment(this.renderer);
     this.scene.fog = new THREE.Fog(FOG_COLOR, 100, 200);
     this.hemi = new THREE.HemisphereLight(0xbfd4ff, 0x6b5a48, 0.85); this.scene.add(this.hemi);
-    this.sun = new THREE.DirectionalLight(0xffe0b0, 2.7); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.035;
+    this.sun = new THREE.DirectionalLight(0xffe0b0, 2.7); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.035; this.sun.shadow.camera.layers.enable(SHADOW_LAYER); // v0.7.4: proxy de sombra dos prédios
     this.scene.add(this.sun, this.sun.target);
     progress(0.72, 'Equipamento da UOE'); await yieldFrame();
     this.weapons = [new WeaponState(weaponById('pt9'))];
