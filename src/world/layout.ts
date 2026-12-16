@@ -30,15 +30,20 @@ export const BATTALION_SIGN = SHOP_SIGNS.length;
 const PALETTE = [0xe8d3a0, 0xd9a47a, 0xb9cfa4, 0x9fc0c8, 0xe6b8b0, 0xf1e6cf, 0xc7b6d6, 0xd6c27a, 0xa9b8a0, 0xe3c9a8, 0x8fb3b0, 0xf0cfa0];
 const CAR_COLORS = [0xd9d9d9, 0x1d1f22, 0x8a1c1c, 0x2c4a7a, 0xe2e2e2, 0x6b6f72, 0x35553a, 0xb8a46a, 0xf2f2f2, 0x3a3a46];
 export const SIDEWALK_H = 0.15;
+/** v0.7.2 — larguras: ruas locais (mão única) 9–10,5 m, avenidas 12,5–14 m, calçadas 3,3 m (antes 6–8 m e 2,2 m). */
+export const STREET_W = [9, 9.5, 10, 10.5], AVENUE_W = [12.5, 13, 13.5, 14], SIDEWALK_W = 3.3;
+/** Índices das avenidas: 2ª rua norte–sul (x ≈ −22) e 2ª rua leste–oeste (z ≈ −18). */
+export const AVENUE_X = 1, AVENUE_Z = 1;
 
 export function generateLayout(seed = 1408): Layout {
   const rng = new Rng(seed);
   const B = 112;
   const L: Layout = { seed, bounds: B, roads: [], blocks: [], buildings: [], walls: [], lamps: [], poles: [], wires: [], bins: [], cars: [], trees: [], benches: [], targets: [], barriers: [], spawn: { x: 0, z: 0, rot: 0 }, carSpawn: { x: 0, z: 0, rot: 0 }, pois: [], incident: { name: '', x: 0, z: 0, nx: 0, nz: 1 }, stop: { name: '', x: 0, z: 0, nx: 0, nz: 1 }, galpao: { name: '', x: 0, z: 0, nx: 0, nz: 1, w: 10, d: 9 }, residencia: { name: '', x: 0, z: 0, nx: 0, nz: 1, w: 8, d: 8 } };
-  // eixos de ruas com irregularidade (ruas estreitas: 6–8 m de asfalto)
+  // eixos de ruas com irregularidade. v0.7.2: ruas 1,5× mais largas — locais 9–10,5 m, avenidas 12,5–14 m
+  // (antes: 6–8 m). A mesma quantidade de sorteios do Rng mantém o resto do bairro determinístico.
   const xs = [-70, -22, 26, 72].map((v) => v + rng.range(-4, 4));
   const zs = [-66, -18, 30, 76].map((v) => v + rng.range(-4, 4));
-  const wx = xs.map(() => rng.pick([6, 6.5, 7, 8])), wz = zs.map(() => rng.pick([6, 6.5, 7, 8]));
+  const wx = xs.map((_, i) => rng.pick(i === AVENUE_X ? AVENUE_W : STREET_W)), wz = zs.map((_, i) => rng.pick(i === AVENUE_Z ? AVENUE_W : STREET_W));
   xs.forEach((x, i) => L.roads.push({ axis: 'z', dir: i % 2 === 0 ? 1 : -1, x0: x - wx[i] / 2, x1: x + wx[i] / 2, z0: -B, z1: B }));
   zs.forEach((z, i) => L.roads.push({ axis: 'x', dir: i % 2 === 0 ? -1 : 1, z0: z - wz[i] / 2, z1: z + wz[i] / 2, x0: -B, x1: B }));
   const xEdges = [-B, ...xs.flatMap((x, i) => [x - wx[i] / 2, x + wx[i] / 2]), B];
@@ -51,9 +56,8 @@ export function generateLayout(seed = 1408): Layout {
   const inner = L.blocks.filter((b) => b.x0 > -B && b.x1 < B && b.z0 > -B && b.z1 < B);
   const praca = inner[Math.floor(inner.length / 2)]; praca.kind = 'praca';
   const base = inner.find((b) => b !== praca && Math.abs(b.x0 - praca.x0) < 1)!; base.kind = 'base';
-  const SW = 2.2; // largura da calçada
   for (const b of L.blocks) {
-    const r = { x0: b.x0 + SW, z0: b.z0 + SW, x1: b.x1 - SW, z1: b.z1 - SW };
+    const r = { x0: b.x0 + SIDEWALK_W, z0: b.z0 + SIDEWALK_W, x1: b.x1 - SIDEWALK_W, z1: b.z1 - SIDEWALK_W };
     if (b.kind === 'casas') fillBlock(rng, r, b, B, L);
     else if (b.kind === 'praca') fillPraca(rng, r, L);
     else fillBase(rng, r, L);

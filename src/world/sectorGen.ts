@@ -1,7 +1,7 @@
 /** CP07 — expansão do bairro por setores (puro, determinístico). Setor Industrial ao sul: as avenidas norte–sul do
  *  bairro continuam além do limite (z > B), cruzadas por duas ruas leste–oeste. 4 setores de 112 × 128 m. */
 import { Rng } from '../util/rng';
-import { type Layout, type Building, type Rect, type Road, type PropXZ, fillBlock } from './layout';
+import { type Layout, type Building, type Rect, type Road, type PropXZ, fillBlock, SIDEWALK_W } from './layout';
 
 export const EXP_DEPTH = 256;
 export interface Sector {
@@ -17,7 +17,7 @@ const inside = (x: number, z: number, r: Rect) => x >= r.x0 && x < r.x1 && z >= 
 export function generateExpansion(L: Layout, seed = 7707): Expansion {
   const B = L.bounds, z0 = B, z1 = B + EXP_DEPTH; const rng = new Rng(seed);
   const zRoads = L.roads.filter((r) => r.axis === 'z').sort((a, b) => a.x0 - b.x0);
-  const cross = [z0 + 62 + rng.range(-3, 3), z0 + 190 + rng.range(-3, 3)]; const wc = cross.map(() => rng.pick([7, 8]));
+  const cross = [z0 + 62 + rng.range(-3, 3), z0 + 190 + rng.range(-3, 3)]; const wc = cross.map((_, i) => rng.pick(i === 0 ? [12.5, 13] : [10, 10.5])); // v0.7.2: 1ª transversal é avenida (antes 7–8 m)
   const roads: Road[] = [
     ...zRoads.map((r) => ({ axis: 'z' as const, dir: r.dir, x0: r.x0, x1: r.x1, z0, z1 })),
     ...cross.map((c, i) => ({ axis: 'x' as const, dir: (i % 2 ? 1 : -1) as 1 | -1, x0: -B, x1: B, z0: c - wc[i] / 2, z1: c + wc[i] / 2 })),
@@ -26,7 +26,7 @@ export function generateExpansion(L: Layout, seed = 7707): Expansion {
   const zEdges = [z0, ...cross.flatMap((c, i) => [c - wc[i] / 2, c + wc[i] / 2]), z1];
   const blocks: Rect[] = []; for (let i = 0; i < xEdges.length; i += 2) for (let j = 0; j < zEdges.length; j += 2) blocks.push({ x0: xEdges[i], x1: xEdges[i + 1], z0: zEdges[j], z1: zEdges[j + 1] });
   // prédios: quarteirões de casas/comércio (fillBlock do bairro) e galpões industriais largos
-  const tmp = { buildings: [] as Building[] } as unknown as Layout; const SW = 2.2;
+  const tmp = { buildings: [] as Building[] } as unknown as Layout; const SW = SIDEWALK_W;
   for (const b of blocks) {
     const r = { x0: b.x0 + SW, z0: b.z0 + SW, x1: b.x1 - SW, z1: b.z1 - SW }; if (r.x1 - r.x0 < 8 || r.z1 - r.z0 < 8) continue;
     const industrial = b.z0 > z0 + 40 && rng.chance(0.55);

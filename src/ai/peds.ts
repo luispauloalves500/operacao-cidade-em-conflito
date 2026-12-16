@@ -33,7 +33,7 @@ export function buildPedGraph(L: Layout): PedNode[] {
   for (let a = 0; a < nodes.length; a++) for (let b = a + 1; b < nodes.length; b++) {
     const A = nodes[a], Bn = nodes[b]; const dx = Math.abs(A.x - Bn.x), dz = Math.abs(A.z - Bn.z);
     let cross: Axis | null = null;
-    if (dz < 0.6 && dx > 2 && dx < 14) cross = 'v'; else if (dx < 0.6 && dz > 2 && dz < 14) cross = 'h'; else continue;
+    if (dz < 0.6 && dx > 2 && dx < 20) cross = 'v'; else if (dx < 0.6 && dz > 2 && dz < 20) cross = 'h'; else continue;
     // precisa haver uma rua entre eles (não um quarteirão)
     const mx = (A.x + Bn.x) / 2, mz = (A.z + Bn.z) / 2;
     if (L.blocks.some((k) => mx > k.x0 && mx < k.x1 && mz > k.z0 && mz < k.z1)) continue;
