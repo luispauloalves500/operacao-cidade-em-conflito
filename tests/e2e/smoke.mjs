@@ -848,6 +848,15 @@ try {
       const sub = k === 'oficina' ? 'briga' : 'roubo'; const ok = g.tac.startEvent(sub, g.world.interiorSite(i)); const o = g.tac.occ; out.push({ k, ok, sub: o.sub, inS: o.suspects.every((s) => it.at(s.x, s.z) === i) }); }
     g.tac.occ.phase = 'done'; g.tac.backToPatrol(8); return out; });
   check('v0.7.3: eventos de rua usam os novos interiores (roubo na barbearia/lanchonete, briga na oficina)', ev3.every((e) => e.ok && e.inS), JSON.stringify(ev3));
+  // Setor Industrial: trânsito e pedestres, densidade pela hora do dia
+  const ind = await E3(() => { const g = window.__occ, ex = g.sectors.exp; const av = g.net.v.find((q) => q.two); g.world.setHour(12); g.setIndustrialDensity();
+    Object.assign(g.player.pos, { x: av.c + av.half + 1.5, y: 0.15, z: ex.z0 + 40 }); g.lookAtPoint(av.c, 1.2, ex.z0 + 120); g.world.paused = false; g.stepSim(8);
+    const inZ = (a) => a.z > ex.z0 && a.z < ex.z1; const day = { cars: g.indTraffic.active.length, moving: g.indTraffic.active.filter((a) => a.speed > 1 && inZ(a)).length, peds: g.indPeds.active.filter(inZ).length,
+      onRoad: g.indTraffic.active.every((a) => ex.roads.some((q) => a.x >= q.x0 - 0.5 && a.x <= q.x1 + 0.5 && a.z >= q.z0 - 0.5 && a.z <= q.z1 + 0.5)), pedsOff: g.indPeds.active.filter((p) => ex.roads.some((q) => p.x > q.x0 + 1 && p.x < q.x1 - 1 && p.z > q.z0 + 1 && p.z < q.z1 - 1)).length };
+    g.world.paused = true; return day; });
+  await frames(10); await page.screenshot({ path: SHOTS + '52-setor-industrial-transito.png' });
+  const indN = await E3(() => { const g = window.__occ; g.world.setHour(3); g.setIndustrialDensity(); const n = { cars: g.indTraffic.active.length, peds: g.indPeds.active.length }; g.world.setHour(15); g.setIndustrialDensity(); return n; });
+  check('v0.7.3: Setor Industrial com trânsito e pedestres — carros andando nas ruas do setor, densidade cai de madrugada', ind.cars >= 3 && ind.moving >= 2 && ind.peds >= 4 && ind.onRoad && indN.cars < ind.cars && indN.peds < ind.peds, JSON.stringify({ day: ind, night: indN }));
   // NPCs do interior reagem a tiros; no roubo a vítima é o atendente
   const npc = await E3(() => { const g = window.__occ, it = g.interiors; const i = it.plans.findIndex((p) => p.kind === 'mercadinho'), p = it.plans[i]; const s = p.spots.inside; Object.assign(g.player.pos, { x: s.x, y: s.y, z: s.z }); g.stepSim(0.3);
     const before = it.npcDebug()[i].map((n) => n.state); const n = it.alarm(s.x, s.z, 30); g.stepSim(5); const after = it.npcDebug()[i]; return { before, n, after }; });
@@ -858,7 +867,7 @@ try {
   check('v0.7.3: roubo na loja — a vítima é o(a) atendente (no lugar do caixa; o NPC some para dar lugar à vítima)', rv.dv < 0.6 && rv.clerkHidden, JSON.stringify(rv));
   await E3(() => { const g = window.__occ; g.tac.occ.phase = 'done'; g.tac.backToPatrol(8); g.world.events = false; g.world.eventT = -1; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); });
   await frames(5);
-  playInfo.v073 = { lanes, mr, tx, sq, npc, rv, nw3, maxDc3, maxTri3, ev3 };
+  playInfo.v073 = { lanes, mr, tx, sq, npc, rv, nw3, maxDc3, maxTri3, ev3, ind, indN };
   console.log('V073', JSON.stringify(playInfo.v073));
   }
   // pausa

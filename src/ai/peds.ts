@@ -46,6 +46,8 @@ export interface PedCtx { time: number; cars: { x: number; z: number; vx: number
 
 export class Peds {
   peds: Ped[] = []; private rng: Rng; private frame = 0; events: { type: 'hit-car' | 'hit-shot'; ped: Ped }[] = [];
+  /** v0.7.3: limite retangular (Setor Industrial); sem ele, ±bounds da malha */
+  clamp: { x0: number; z0: number; x1: number; z1: number } | null = null;
   constructor(readonly nodes: PedNode[], readonly world: CollisionWorld, readonly net: RoadNet, count: number, seed = 7) {
     this.rng = new Rng(seed); this.setCount(count);
   }
@@ -165,7 +167,7 @@ export class Peds {
     const pos = { x: p.x, y: p.y, z: p.z }; const vel = { x: vx, y: p.vy - 17 * dt, z: vz };
     const g = this.world.moveCapsule(pos, vel, dt, 0.3, 1.7, 0.42, true);
     p.vy = g ? 0 : vel.y; p.x = pos.x; p.y = pos.y; p.z = pos.z;
-    const B = this.net.bounds - 3; p.x = Math.max(-B, Math.min(B, p.x)); p.z = Math.max(-B, Math.min(B, p.z));
+    if (this.clamp) { const c = this.clamp; p.x = Math.max(c.x0, Math.min(c.x1, p.x)); p.z = Math.max(c.z0, Math.min(c.z1, p.z)); } else { const B = this.net.bounds - 3; p.x = Math.max(-B, Math.min(B, p.x)); p.z = Math.max(-B, Math.min(B, p.z)); }
     p.speed = Math.hypot(vel.x, vel.z); if (p.speed > 0.1) p.yaw = Math.atan2(-vel.x, -vel.z); p.phase += dt * p.speed * 3.4;
   }
   private snapBack(p: Ped): void { p.state = 'return'; p.timer = 0; }

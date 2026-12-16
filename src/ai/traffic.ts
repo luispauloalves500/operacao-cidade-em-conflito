@@ -27,7 +27,8 @@ const ACCEL = 3, DECEL = 7, GAP = 7;
 
 export class Traffic {
   agents: Agent[] = []; private rng: Rng; private frame = 0;
-  constructor(readonly net: RoadNet, count: number, seed = 99) {
+  /** oz: deslocamento em z da malha (v0.7.3: Setor Industrial usa uma malha local centrada, posta em z + oz) */
+  constructor(readonly net: RoadNet, count: number, seed = 99, readonly oz = 0) {
     this.rng = new Rng(seed);
     for (let i = 0; i < count; i++) { const a = this.blank(i); this.agents.push(a); this.spawn(a, null); }
   }
@@ -45,7 +46,7 @@ export class Traffic {
     const r = this.road(a.axis, a.idx);
     const rx = a.axis === 'v' ? Math.cos(a.yaw) : Math.cos(a.yaw), rz = -Math.sin(a.yaw);
     const cx = a.axis === 'v' ? r.c : a.s, cz = a.axis === 'v' ? a.s : r.c;
-    a.x = cx + rx * a.lateral; a.z = cz + rz * a.lateral;
+    a.x = cx + rx * a.lateral; a.z = cz + this.oz + rz * a.lateral;
   }
   /** Reposiciona longe do observador (ou em qualquer lugar livre na inicialização). */
   spawn(a: Agent, viewer: { x: number; z: number; fx?: number; fz?: number } | null, maxDist = Infinity): boolean {
@@ -54,7 +55,7 @@ export class Traffic {
       const axis: Axis = this.rng.chance(0.5) ? 'v' : 'h'; const list = axis === 'v' ? this.net.v : this.net.h; const idx = this.rng.int(0, list.length - 1);
       const s = this.rng.range(-B, B); const cs = (axis === 'v' ? this.net.h : this.net.v).map((r) => r.c);
       if (cs.some((c) => Math.abs(c - s) < 9)) continue;
-      const x = axis === 'v' ? list[idx].c : s, z = axis === 'v' ? s : list[idx].c;
+      const x = axis === 'v' ? list[idx].c : s, z = (axis === 'v' ? s : list[idx].c) + this.oz;
       if (viewer) {
         const dx = x - viewer.x, dz = z - viewer.z, d = Math.hypot(dx, dz);
         if (d < 45 || d > maxDist) continue;
