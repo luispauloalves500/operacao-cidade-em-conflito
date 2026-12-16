@@ -26,3 +26,46 @@ describe('v0.7.3 · avenidas com 2 faixas por sentido', () => {
     const straight = Math.abs(h1 - h0) - 10; expect(a.length).toBeLessThan(straight + 1); expect(b.length).toBeLessThan(straight + 1);
   });
 });
+
+import { generateExpansion } from '../../src/world/sectorGen';
+import { CollisionWorld } from '../../src/world/collision';
+import { Interiors, tileFor, TILE } from '../../src/world/interiors';
+import { generateMorro, MORRO } from '../../src/world/morroGen';
+
+describe('v0.7.3 · interiores', () => {
+  const mk = () => new Interiors([...L.interiors, ...generateExpansion(L).interiors], new CollisionWorld());
+  it('estrada do morro com a largura da 3ª rua (10 m, antes 7 m)', () => {
+    const r = L.roads.filter((q) => q.axis === 'z')[2]; const m = generateMorro(2026, (r.x0 + r.x1) / 2, r.x1 - r.x0);
+    expect(MORRO.roadW).toBe(10); expect(m.roadW).toBeCloseTo(r.x1 - r.x0); expect(m.road[0].c).toBeCloseTo((r.x0 + r.x1) / 2);
+  });
+  it('texturas por caixa: piso, parede, madeira', () => {
+    expect(tileFor('mercadinho', { x0: 0, y0: 0, z0: 0, x1: 1, y1: 1, z1: 1, c: 0xbfb8a6, tag: 'piso' })).toBe(TILE.floor);
+    expect(tileFor('bar', { x0: 0, y0: 0, z0: 0, x1: 1, y1: 1, z1: 1, c: 0x9a7a58, tag: 'piso' })).toBe(TILE.wood);
+    expect(tileFor('farmacia', { x0: 0, y0: 0, z0: 0, x1: 1, y1: 1, z1: 1, c: 0xcfdcd6, tag: 'parede' })).toBe(TILE.tile);
+    expect(tileFor('predio', { x0: 0, y0: 0, z0: 0, x1: 1, y1: 1, z1: 1, c: 0xe6dfcf, tag: 'parede' })).toBe(TILE.plaster);
+    expect(tileFor('bar', { x0: 0, y0: 0, z0: 0, x1: 1, y1: 1, z1: 1, c: 0x6e4b2a, tag: 'balcao' })).toBe(TILE.wood);
+  });
+  it('NPCs: atendente se abaixa e cliente foge ou se esconde com tiro perto', () => {
+    const it = mk(); const i = it.plans.findIndex((p) => p.kind === 'mercadinho'); const p = it.plans[i];
+    expect(it.npcs[i].map((n) => n.def.role)).toEqual(['clerk', 'customer']);
+    (it as unknown as { loaded: Map<number, unknown> }).loaded.set(i, { mesh: null, emi: null, npcs: [] }); // simula montado (sem malha)
+    (it as unknown as { syncNpcs: () => void }).syncNpcs = () => {};
+    expect(it.alarm(p.spots.inside.x, p.spots.inside.z, 30)).toBeGreaterThanOrEqual(2);
+    for (let k = 0; k < 120; k++) it.updateNpcs(0.05, []);
+    const [c, cu] = it.npcs[i]; expect(c.state).toBe('duck'); expect(c.crouch).toBe(1); expect(['gone', 'hide', 'flee']).toContain(cu.state);
+    expect(Math.hypot(cu.x - cu.def.x, cu.z - cu.def.z)).toBeGreaterThan(1);
+  });
+  it('vítima no lugar do atendente esconde o NPC (roubo: a vítima é o atendente)', () => {
+    const it = mk(); const i = it.plans.findIndex((p) => p.kind === 'mercadinho');
+    (it as unknown as { loaded: Map<number, unknown> }).loaded.set(i, {}); (it as unknown as { syncNpcs: () => void }).syncNpcs = () => {};
+    it.updateNpcs(0.1, [{ x: it.plans[i].spots.clerk.x, z: it.plans[i].spots.clerk.z }]); expect(it.npcs[i][0].hidden).toBe(true);
+  });
+  it('ligação de escada: térreo → pé da escada (pela grade) → topo (direto) → porta do apto', () => {
+    const it = mk(); const p = it.plans.find((q) => q.kind === 'predio')!; const st = p.stair!; const a = p.spots.apt![1];
+    const l0 = it.stairLink(p.spots.inside.x, 0.15, p.spots.inside.z, a.x, a.y, a.z)!; expect(l0.direct).toBe(false); expect(l0.x).toBeCloseTo(st.bottom.x);
+    const l1 = it.stairLink(st.bottom.x, 0.15, st.bottom.z, a.x, a.y, a.z)!; expect(l1.direct).toBe(true); expect(l1.x).toBeCloseTo(st.top.x);
+    const l2 = it.stairLink(st.top.x, st.yF, st.top.z, a.x, a.y, a.z)!; expect(l2.x).toBeCloseTo(st.door.x);
+    expect(it.stairLink(p.spots.inside.x, 0.15, p.spots.inside.z, p.spots.deep.x, 0.15, p.spots.deep.z)).toBeNull();
+    const d = it.stairLink(a.x, a.y, a.z, p.spots.inside.x, 0.15, p.spots.inside.z)!; expect(d.x).toBeCloseTo(st.door.x); // descer: porta → topo → pé
+  });
+});

@@ -173,12 +173,18 @@ export class Interiors {
       const onStair = bx > st.band.x0 && bx < st.band.x1 && bz > st.band.z0 && bz < st.band.z1 && by < st.yF - 0.1;
       const ft = tIn ? up(ty, tx, tz) : 0;
       if (onStair) return ft ? { x: st.top.x, z: st.top.z, direct: true } : { x: st.bottom.x + (st.bottom.x - st.top.x) * 0.15, z: st.bottom.z + (st.bottom.z - st.top.z) * 0.15, direct: true };
-      const fb = up(by, bx, bz); if (fb === ft) { if (fb === 1) return { x: tx, z: tz, direct: true }; continue; }
+      const fb = up(by, bx, bz);
+      const inBand = (x: number, z: number) => x > st.band.x0 && x < st.band.x1 && z > st.band.z0 && z < st.band.z1;
+      if (fb === ft) { // mesmo andar: no 1º andar, do patamar para o apartamento passa pela porta (e vice-versa)
+        if (fb === 1) { if (inBand(bx, bz) !== inBand(tx, tz) && Math.hypot(bx - st.door.x, bz - st.door.z) > 0.5) return { x: st.door.x, z: st.door.z, direct: true }; return { x: tx, z: tz, direct: true }; }
+        continue;
+      }
       if (ft > fb) { // subir
         if (onStair || Math.hypot(bx - st.bottom.x, bz - st.bottom.z) < 0.6) return { x: st.top.x, z: st.top.z, direct: true };
         return { x: st.bottom.x, z: st.bottom.z, direct: false };
       }
-      // descer
+      // descer (do apartamento, primeiro até a porta do patamar)
+      if (!inBand(bx, bz) && Math.hypot(bx - st.door.x, bz - st.door.z) > 0.5) return { x: st.door.x, z: st.door.z, direct: true };
       if (onStair || Math.hypot(bx - st.top.x, bz - st.top.z) < 0.6) return { x: st.bottom.x + (st.bottom.x - st.top.x) * 0.15, z: st.bottom.z + (st.bottom.z - st.top.z) * 0.15, direct: true };
       return { x: st.top.x, z: st.top.z, direct: true };
     }

@@ -16,7 +16,7 @@ export interface InteriorPlan {
   /** altura útil oca (andares ocos × pé-direito) */
   hollow: number; boxes: IBox[]; lights: P3[]; npcs: INpc[];
   /** v0.7.3: ligação de navegação entre andares (pé e topo da escada, faixa da escada em mundo, altura do 1º andar) */
-  stair?: { bottom: P3; top: P3; band: Rect; yF: number };
+  stair?: { bottom: P3; top: P3; band: Rect; yF: number; /** porta do apto 102 no patamar */ door: P3 };
   spots: { outside: P3; inside: P3; counter: P3; clerk: P3; robber: P3; victim: P3; deep: P3; up?: P3; apt?: P3[] };
 }
 export const IN_H = 3, WALL_T = 0.25;
@@ -138,7 +138,7 @@ export function planInterior(b: Building, kind: InteriorKind, name: string): Int
     person(1.9, L - 0.6 - sw, 0x566573); spots.clerk = p3(1.9, L - 0.6 - sw); spots.victim = spots.clerk; spots.counter = p3(1.9, 0);
     spots.up = p3(Dd - land / 2, t0 + sw / 2, yF); spots.apt = [p3(T + 1.0, (-L + cw) / 2, yF), p3(Dd - 1.0, (-L + cw) / 2 + 0.6, yF)];
     spots.robber = p3(D * 0.5, -0.4); spots.deep = p3(sStart - 0.6, 0);
-    { const a = at(sStart - 0.9, t0 + 0.05), q = at(Dd, L - 0.05); stair = { bottom: p3(sStart - 0.6, t0 + sw / 2), top: p3(Dd - land / 2, t0 + sw / 2, yF), band: { x0: Math.min(a.x, q.x), z0: Math.min(a.z, q.z), x1: Math.max(a.x, q.x), z1: Math.max(a.z, q.z) }, yF }; }
+    { const a = at(sStart - 0.9, t0 + 0.05), q = at(Dd, L - 0.05); stair = { bottom: p3(sStart - 0.6, t0 + sw / 2), top: p3(Dd - land / 2, t0 + sw / 2, yF), band: { x0: Math.min(a.x, q.x), z0: Math.min(a.z, q.z), x1: Math.max(a.x, q.x), z1: Math.max(a.z, q.z) }, yF, door: p3(db0 + 0.47, cw - 0.06, yF) }; }
     lamp(D * 0.35, -0.3, yF - 0.18); lamp((T + mid) / 2, (-L + cw) / 2, y0 + 2 * IN_H); lamp((mid + Dd) / 2, (-L + cw) / 2, y0 + 2 * IN_H);
     lights.push(p3(D * 0.4, 0, yF - 0.5), p3(mid, -0.5, y0 + 2 * IN_H - 0.4));
   } else {
