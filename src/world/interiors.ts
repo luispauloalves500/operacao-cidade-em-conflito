@@ -170,8 +170,10 @@ export class Interiors {
       const st = p.stair; if (!st) continue;
       const tIn = insideOf(p, tx, tz, 0.2), bIn = insideOf(p, bx, bz, 0.2); if (!tIn && !bIn) continue;
       const up = (y: number, x: number, z: number) => (insideOf(p, x, z, 0.2) && y > st.yF - 1.2 ? 1 : 0);
-      const fb = up(by, bx, bz), ft = tIn ? up(ty, tx, tz) : 0; if (fb === ft) { if (fb === 1) return { x: tx, z: tz, direct: true }; continue; }
-      const onStair = bx > st.band.x0 && bx < st.band.x1 && bz > st.band.z0 && bz < st.band.z1;
+      const onStair = bx > st.band.x0 && bx < st.band.x1 && bz > st.band.z0 && bz < st.band.z1 && by < st.yF - 0.1;
+      const ft = tIn ? up(ty, tx, tz) : 0;
+      if (onStair) return ft ? { x: st.top.x, z: st.top.z, direct: true } : { x: st.bottom.x + (st.bottom.x - st.top.x) * 0.15, z: st.bottom.z + (st.bottom.z - st.top.z) * 0.15, direct: true };
+      const fb = up(by, bx, bz); if (fb === ft) { if (fb === 1) return { x: tx, z: tz, direct: true }; continue; }
       if (ft > fb) { // subir
         if (onStair || Math.hypot(bx - st.bottom.x, bz - st.bottom.z) < 0.6) return { x: st.top.x, z: st.top.z, direct: true };
         return { x: st.bottom.x, z: st.bottom.z, direct: false };

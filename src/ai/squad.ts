@@ -94,7 +94,8 @@ export class Squad {
   }
   private goTo(b: Bot, tx: number, tz: number, ctx: SquadCtx, out: SquadEvent[], arrive = 0.6): boolean {
     const d = Math.hypot(tx - b.x, tz - b.z); const dt = ctx.dt ?? 0.016;
-    if (d < arrive) { b.speed = 0; b.stuckT = 0; b.useTrail = false; return true; }
+    const otherFloor = b.order === 'follow' && Math.abs(ctx.player.y - b.y) > 0.3 && !!ctx.levels?.(b.x, b.y, b.z, ctx.player.x, ctx.player.y, ctx.player.z); // v0.7.3
+    if (d < arrive && !otherFloor) { b.speed = 0; b.stuckT = 0; b.useTrail = false; return true; }
     // progresso medido a cada 1 s
     b.progT += dt;
     if (b.progT >= 1) { const m = Math.hypot(b.x - b.progX, b.z - b.progZ); b.stuckT = m < 0.35 ? b.stuckT + b.progT : Math.max(0, b.stuckT - 1); b.progT = 0; b.progX = b.x; b.progZ = b.z; }
@@ -180,6 +181,8 @@ export class Squad {
         const q = this.trailPoint(p.x, p.z, 2.2 + b.slot * 1.5);
         goal = dp < 2.6 + b.slot * 1.5 && !b.useTrail ? null : q;
         if (goal && dp < 1.2) goal = null;
+        // v0.7.3: jogador em outro andar do prédio — segue até ele pela escada (não para só por estar perto na planta)
+        if (Math.abs(p.y - b.y) > 0.3 && ctx.levels?.(b.x, b.y, b.z, p.x, p.y, p.z)) goal = { x: p.x, z: p.z };
       } else goal = b.goal;
       if (goal) {
         const arrived = this.goTo(b, goal.x, goal.z, ctx, out, b.order === 'follow' ? 0.9 : 0.5);
