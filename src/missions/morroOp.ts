@@ -1,3 +1,4 @@
+import { bits } from '../ai/pedView';
 /** CP05 · Operação especial "Morro do Cruzeiro" (fictícia): capturar ou neutralizar o dono do morro.
  *  Etapas: briefing (embarque no blindado) → comboio pela estrada de acesso (emboscada, barricadas) → subida a pé
  *  com ondas de bandidos e checkpoints → casa fortificada (seguranças + dono) → relatório.
@@ -41,7 +42,8 @@ export class MorroOp extends Occurrence {
     this.gang = []; let id = 0;
     const mk = (d: SpawnDef, wave: number) => {
       const a = makeActor(400 + id++, 'suspect', d.name, d.x, d.z, d.role === 'boss' ? { skin: 0x8d5524, shirt: 0xf0f0f0, pants: 0x1c1c1c, hair: 0x111111, height: 1.04 } : look(GANG_CLOTH), d.hp ?? 80, 0);
-      a.y = d.y; a.yaw = 0; const g = makeGangster(a, d.role, wave, d.hp ?? 80); this.gang.push(g); return g;
+      a.y = d.y; a.yaw = 0; a.look = d.role === 'boss' ? bits('hairShort', 'shortSleeve') : [bits('bandana', 'cap', 'shortSleeve'), bits('hairShort', 'shorts', 'shortSleeve'), bits('cap', 'hairShort'), bits('bandana', 'hairShort', 'stripes')][id % 4]; a.gear = [0x1c1c1c, 0x8a1c1c, 0x2c4a7a][id % 3]; // v0.7.4: visual de bandido (bandana, boné)
+      const g = makeGangster(a, d.role, wave, d.hp ?? 80); this.gang.push(g); return g;
     };
     for (const d of L.ambush) mk(d, -1);
     for (const w of L.waves) for (const d of w.spawns) mk(d, w.id);

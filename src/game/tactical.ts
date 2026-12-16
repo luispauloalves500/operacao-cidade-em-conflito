@@ -21,7 +21,7 @@ import { OrderWheel, type WheelId } from '../ui/wheel';
 import { carGeo } from '../world/props';
 import type { Incident } from '../world/layout';
 import { roadYaw } from '../ai/traffic';
-import { PedView, POSES } from '../ai/pedView';
+import { PedView, POSES, OUTFIT, type PersonLike } from '../ai/pedView';
 import { rayCircles } from '../world/collision';
 import { SIDEWALK_H } from '../world/layout';
 import { MorroOp } from '../missions/morroOp';
@@ -36,7 +36,7 @@ interface Grenade { mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; t:
 export class Tactical {
   loadout: Loadout; vitals = new Vitals(100, 50, true); flashbangs = 2; medkits = 1; cuffs = HANDCUFFS;
   squad!: Squad; occ!: Occurrence; rng = new Rng(4242);
-  private actorView!: PedView; private gunView!: THREE.InstancedMesh; private evView!: THREE.InstancedMesh; private armory!: THREE.Group; armoryPos = { x: 0, z: 0 };
+  private actorView!: PedView; pmGuards: PersonLike[] = []; private gunView!: THREE.InstancedMesh; private evView!: THREE.InstancedMesh; private armory!: THREE.Group; armoryPos = { x: 0, z: 0 };
   private grenades: Grenade[] = []; private white = 0; private hurt = 0; private yellCd = 0; private noise: { x: number; z: number; r: number } | null = null;
   private hold: { ref: unknown; t: number } | null = null; private frustum = new THREE.Frustum(); private pv = new THREE.Matrix4();
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(0, 0, 0, 'YXZ'); private v = new THREE.Vector3(); private s1 = new THREE.Vector3(1, 1, 1);
@@ -72,8 +72,12 @@ export class Tactical {
     this.armoryPos = ap; this.armory = this.makeArmory(); this.armory.position.set(ap.x, col.groundAt(ap.x, ap.z, 0.3, 1), ap.z); this.armory.rotation.y = Math.atan2(sp.x - ap.x, sp.z - ap.z); g.scene.add(this.armory);
     col.addRect(ap.x - 0.45, ap.z - 0.45, ap.x + 0.45, ap.z + 0.45, 0, 2, 'armario');
     // equipe
-    const bots = SQUAD_LOOK.map((l, i) => { const a = makeActor(10 + i, 'officer', l.name, sp.x + (i - 1) * 1.2, sp.z + 2.5 + i * 0.8, { skin: l.skin, shirt: 0x1f3a44, pants: 0x1d2328, hair: 0x2b3034 }, 100, 50); return Squad.makeBot(a, i); });
+    const bots = SQUAD_LOOK.map((l, i) => { const a = makeActor(10 + i, 'officer', l.name, sp.x + (i - 1) * 1.2, sp.z + 2.5 + i * 0.8, { skin: l.skin, shirt: OUTFIT.uoe.shirt, pants: OUTFIT.uoe.pants, hair: OUTFIT.uoe.hair }, 100, 50); a.look = OUTFIT.uoe.look; a.gear = OUTFIT.uoe.gear; a.build = 1.02 + i * 0.03; return Squad.makeBot(a, i); }); // v0.7.4: farda tática da UOE
     this.squad = new Squad(bots); this.squad.resetTrail(sp.x, sp.z);
+    // v0.7.4: dois PMs de farda azul na guarita do batalhão (mostram a diferença PM × UOE)
+    { const gate = L.buildings.find((b) => b.special === 'batalhao'); const gx = sp.x + 3.2, gz = sp.z - 3.5; void gate;
+      this.pmGuards = [0, 1].map((k) => ({ id: 900 + k, active: true, x: gx + k * 1.3, y: col.groundAt(gx + k * 1.3, gz, 0.3, 1), z: gz, yaw: Math.PI * (k ? 0.85 : 1.15), speed: 0, phase: k * 2, height: 0.98 + k * 0.05, skin: k ? 0x8d5524 : 0xe0ac69, shirt: OUTFIT.pm.shirt, pants: OUTFIT.pm.pants, hair: OUTFIT.pm.hair, look: OUTFIT.pm.look, gear: OUTFIT.pm.gear, build: 1 + k * 0.1, pose: 'walk' as const }));
+    }
     g.career.buildWorld(); // CP06: residência (interior) antes da grade
     // grade de navegação (depois de toda a colisão estática); porta do galpão começa fechada
     if (this.galpao) openGalpao(this.galpao); // células da porta entram na grade; o bloqueio é dinâmico
@@ -580,7 +584,7 @@ export class Tactical {
   // ---------- render / HUD ----------
   render(cam: THREE.Camera, frustum: THREE.Frustum, maxDist: number): number {
     const all: Actor[] = [...this.occ.suspects, ...this.squad.bots, ...this.occ.victims];
-    const n = this.actorView.update(all, cam, frustum, maxDist);
+    const n = this.actorView.update([...all, ...this.pmGuards] as PersonLike[], cam, frustum, maxDist);
     let k = 0; const gm = this.gunView;
     for (const a of all) {
       if (!a.active || a.pose === 'down' || k >= 40) continue;
