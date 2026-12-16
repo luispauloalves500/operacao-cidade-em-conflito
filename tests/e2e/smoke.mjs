@@ -387,7 +387,8 @@ try {
   await pick('cont');
   check('“Voltar à patrulha” → próximo chamado agendado pelo rádio', await page.evaluate(() => window.__occ.state === 'playing' && window.__occ.tac.nextDispatchT > 0 && !window.__occ.tac.active));
   await page.evaluate(() => { window.__occ.tac.nextDispatchT = 0.05; });
-  check('Rádio despacha a próxima ocorrência da rotação (perseguição)', await wait(() => window.__occ.tac.occ.kind === 'perseguicao' && window.__occ.tac.occ.phase === 'dispatch', null, 15000));
+  const radioOk = await wait(() => window.__occ.tac.occ.kind === 'perseguicao' && ['dispatch', 'onsite'].includes(window.__occ.tac.occ.phase), null, 15000) /* v0.7.4: a fase pode virar 'onsite' no quadro seguinte se o jogador já está perto do início — no site publicado o polling às vezes perdia o 'dispatch' */;
+  check('Rádio despacha a próxima ocorrência da rotação (perseguição)', radioOk, await page.evaluate(() => { const t = window.__occ.tac; return JSON.stringify({ kind: t.occ.kind, phase: t.occ.phase, next: t.nextDispatchT, duty: window.__occ.career.onDuty, state: window.__occ.state }); }));
   // --- (b) perseguição ---
   await page.evaluate(() => { const g = window.__occ; const f = g.tac.flee.v; g.tac.squad.order('follow'); g.enterCar(); g.vehicle.recover({ x: f.x - f.fwdX * 30, z: f.z - f.fwdZ * 30, yaw: f.yaw }); g.siren = false; });
   await key('KeyF'); // sirene

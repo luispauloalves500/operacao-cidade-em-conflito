@@ -27,6 +27,8 @@ const ACCEL = 3, DECEL = 7, GAP = 7;
 
 export class Traffic {
   agents: Agent[] = []; private rng: Rng; private frame = 0;
+  /** v0.7.4: trânsitos vizinhos (bairro ↔ Setor Industrial ↔ Orla): o carro que chega à emenda passa para o outro trânsito */
+  links: Traffic[] = []; handoffs = 0;
   /** oz: deslocamento em z da malha (v0.7.3: Setor Industrial usa uma malha local centrada, posta em z + oz) */
   constructor(readonly net: RoadNet, count: number, seed = 99, readonly oz = 0) {
     this.rng = new Rng(seed);
@@ -96,6 +98,10 @@ export class Traffic {
       const light = lightFor(a.axis, ctx.time);
       const mustStop = light === 'red' || (light === 'yellow' && dStop > a.speed * a.speed / (2 * DECEL) * 0.8);
       if (mustStop && dStop > -0.5) target = Math.min(target, Math.sqrt(2 * DECEL * Math.max(0, dStop - 0.3)));
+    } else if (this.exitLink(a)) {
+      // v0.7.4: a rua continua no setor vizinho — segue até a emenda e passa para o outro trânsito
+      const [lo2, hi2] = this.span(a.axis); const end = a.dir > 0 ? hi2 : lo2;
+      if ((a.s - end) * a.dir > -0.5 && this.handoff(a, ctx.viewer)) return;
     } else {
       // fim da rua (barreira): para antes
       const dEnd = a.dir > 0 ? (hi - 6) - a.s : a.s - (lo + 6); target = Math.min(target, Math.sqrt(2 * DECEL * Math.max(0, dEnd)));
@@ -150,7 +156,7 @@ export class Traffic {
       if ((prevS - c) * (a.s - c) <= 0 && prevS !== a.s && a.lastCross !== c) {
         a.lastCross = c;
         const tr = cross[i]; const mine = this.road(a.axis, a.idx);
-        const aheadLeft = cross.some((r) => (r.c - c) * a.dir > 1);
+        const aheadLeft = cross.some((r) => (r.c - c) * a.dir > 1) || !!this.exitLink(a);
         const par = a.axis === 'v' ? this.net.v : this.net.h;
         const dirs = roadDirs(tr).filter((d) => par.some((r) => (r.c - mine.c) * d > 1));
         const turn = dirs.length > 0 && (!aheadLeft || this.rng.chance(0.35));
@@ -169,6 +175,41 @@ export class Traffic {
     let dy = a.yaw - a.visYaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
     a.visYaw += dy * Math.min(1, dt * 6);
     this.place(a);
+  }
+  /** posição no mundo de um ponto s da rua (axis, idx) */
+  private world(axis: Axis, idx: number, s: number): [number, number] { const r = this.road(axis, idx); return axis === 'v' ? [r.c, s + this.oz] : [s, r.c + this.oz]; }
+  /** v0.7.4: trânsito vizinho onde a rua do agente continua (mesmo eixo e alinhamento, sentido permitido, ponto além da emenda dentro do trecho dele) */
+  exitLink(a: Agent): { t: Traffic; idx: number; s: number } | null {
+    if (!this.links.length) return null;
+    const [lo, hi] = this.span(a.axis); const end = a.dir > 0 ? hi : lo; const [wx, wz] = this.world(a.axis, a.idx, end + a.dir * 3);
+    for (const t of this.links) {
+      const list = a.axis === 'v' ? t.net.v : t.net.h; const [tlo, thi] = t.span(a.axis);
+      for (let i = 0; i < list.length; i++) {
+        const r = list[i]; const along = a.axis === 'v' ? Math.abs(r.c - wx) : Math.abs(r.c + t.oz - wz); if (along > 0.6) continue;
+        if (!roadDirs(r).includes(a.dir)) continue;
+        const ts = a.axis === 'v' ? wz - t.oz : wx; if (ts < tlo - 0.5 || ts > thi + 0.5) continue;
+        return { t, idx: i, s: Math.min(thi - 0.5, Math.max(tlo + 0.5, ts - a.dir * 2.5)) };
+      }
+    }
+    return null;
+  }
+  /** v0.7.4: passa o carro para o trânsito vizinho — um carro de lá, longe do jogador e fora da vista, assume a posição/cor/velocidade
+   *  deste, e este é reposto longe (as frotas mantêm o tamanho). */
+  private handoff(a: Agent, viewer: { x: number; z: number; fx: number; fz: number }): boolean {
+    const L = this.exitLink(a); if (!L) return false; const t = L.t;
+    let best: Agent | null = null, bd = -1;
+    for (const o of t.agents) {
+      if (!o.active || o.state !== 'drive') continue; const dx = o.x - viewer.x, dz = o.z - viewer.z, d = Math.hypot(dx, dz);
+      if (d < 50 || ((dx * viewer.fx + dz * viewer.fz) / Math.max(1, d) > 0.3 && d < 120)) continue;
+      if (d > bd) { bd = d; best = o; }
+    }
+    if (!best) return false;
+    const r = (a.axis === 'v' ? t.net.v : t.net.h)[L.idx]; const mine = this.road(a.axis, a.idx);
+    Object.assign(best, { axis: a.axis, idx: L.idx, s: L.s, dir: a.dir, speed: a.speed, maxSpeed: a.maxSpeed, color: a.color, lane: r.two && mine.two ? a.lane : 0, laneCd: 2, state: 'drive', timer: 0, lastCross: NaN, yaw: a.yaw, visYaw: a.visYaw, acc: 0 });
+    best.lateral = laneOffset(r, best.lane); (t as unknown as { place(o: Agent): void }).place(best);
+    t.handoffs++; this.handoffs++;
+    if (!this.spawn(a, viewer)) this.spawn(a, null);
+    return true;
   }
   /** Colisão com a viatura: o carro para e buzina. */
   bump(a: Agent): void { if (a.state !== 'hit') { a.state = 'hit'; a.timer = 2.5; a.honk = 4; a.honkEvent = true; } }

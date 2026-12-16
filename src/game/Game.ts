@@ -154,11 +154,13 @@ export class Game {
     this.hud.bakeMap(this.layout, this.morroL, this.sectors.exp, this.porto.exp);
     { // v0.7.3: Setor Industrial com trânsito (malha local centrada em zc) e pedestres nas calçadas dos quarteirões
       const ex = this.sectors.exp, zc = (ex.z0 + ex.z1) / 2; const sh = ex.roads.map((r) => ({ ...r, z0: r.z0 - zc, z1: r.z1 - zc }));
-      this.indTraffic = new Traffic(buildRoadNetFrom(sh, ex.B), IND_MAX.cars, 313, zc);
+      const inet = buildRoadNetFrom(sh, ex.B); inet.ext = { x0: -ex.B, x1: ex.B, z0: ex.z0 - zc, z1: ex.z1 - zc }; // v0.7.4: trecho exato (emenda com o bairro em z0)
+      this.indTraffic = new Traffic(inet, IND_MAX.cars, 313, zc);
       this.indPeds = new Peds(buildPedGraph({ blocks: ex.sectors.flatMap((s) => s.blocks).map((b) => ({ ...b, kind: 'casas' })) } as unknown as Layout), this.district.collision, this.net, IND_MAX.peds, 31);
       this.indPeds.clamp = { x0: -ex.B + 2, x1: ex.B - 2, z0: ex.z0 + 2, z1: ex.z1 - 2 };
       const po = this.porto.exp, pr = po.rect!; const pn = buildRoadNetFrom(po.roads, po.B); pn.ext = { x0: pr.x0, x1: pr.x1 - PORTO_PROM, z0: pr.z0, z1: pr.z1 };
       this.portoTraffic = new Traffic(pn, IND_MAX.cars, 515);
+      this.traffic.links = [this.indTraffic, this.portoTraffic]; this.indTraffic.links = [this.traffic]; this.portoTraffic.links = [this.traffic]; // v0.7.4: carros atravessam as emendas
       this.portoPeds = new Peds(buildPedGraph({ blocks: po.sectors.flatMap((s) => s.blocks).map((b) => ({ ...b, kind: 'casas' })) } as unknown as Layout), this.district.collision, this.net, IND_MAX.peds, 51);
       this.portoPeds.clamp = { x0: pr.x0 + 1, x1: pr.x1 - 1, z0: pr.z0 + 2, z1: pr.z1 - 2 }; this.setIndustrialDensity();
     }
