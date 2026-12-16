@@ -10,6 +10,7 @@ export type Order = 'follow' | 'hold' | 'stack' | 'breach' | 'cover' | 'regroup'
 export type BotState = 'move' | 'idle' | 'combat' | 'cuff' | 'attend' | 'revive' | 'down' | 'riding';
 export interface Victim extends Actor { attended: boolean; claimed: number; hurtByPolice?: boolean; }
 export interface Bot extends Actor {
+  /** v0.7.3: tempo usando a ligação de escada (diagnóstico) */ stairs?: number;
   slot: number; order: Order; state: BotState; goal: { x: number; z: number } | null; face: number | null;
   stuckT: number; progT: number; progX: number; progZ: number; useTrail: boolean; teleports: number;
   shotCd: number; cover: { x: number; z: number } | null; coverT: number; taskT: number; taskRef: Actor | null; yellCd: number; holdFire: number;
@@ -24,6 +25,8 @@ export interface SquadCtx {
   inView?: (x: number, z: number) => boolean;
   /** Grade de navegação (CP04). Sem ela, usa linha reta + trilha (modo CP03). */
   nav?: NavGrid | null;
+  /** v0.7.3: ligação entre andares (escada do prédio) — próximo ponto, direto ou pela grade */
+  levels?: (bx: number, by: number, bz: number, tx: number, ty: number, tz: number) => { x: number; z: number; direct: boolean } | null;
 }
 export type SquadEvent =
   | { type: 'shot'; bot: Bot; s: Suspect; hit: boolean; dmg: number }
@@ -96,6 +99,8 @@ export class Squad {
     b.progT += dt;
     if (b.progT >= 1) { const m = Math.hypot(b.x - b.progX, b.z - b.progZ); b.stuckT = m < 0.35 ? b.stuckT + b.progT : Math.max(0, b.stuckT - 1); b.progT = 0; b.progX = b.x; b.progZ = b.z; }
     const farFromPlayer = Math.hypot(b.x - ctx.player.x, b.z - ctx.player.z);
+    const lk = ctx.levels?.(b.x, b.y, b.z, tx, b.order === 'follow' ? ctx.player.y : b.y, tz);
+    if (lk) { b.stairs = (b.stairs ?? 0) + dt; if (lk.direct) { this.steer(b, lk.x, lk.z, false, ctx); return false; } tx = lk.x; tz = lk.z; }
     if (ctx.nav) return this.goNav(b, tx, tz, d, farFromPlayer, ctx, out);
     if (b.stuckT >= 5 || (b.order === 'follow' && farFromPlayer > 38)) {
       if (b.order === 'follow' || !ctx.inView || !ctx.inView(tx, tz) || b.stuckT >= 9) {

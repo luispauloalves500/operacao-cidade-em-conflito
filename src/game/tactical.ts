@@ -170,7 +170,7 @@ export class Tactical {
     const civ: { x: number; z: number }[] = []; for (const pd of g.peds.active) if (pd.state !== 'down' && Math.abs(pd.x - pl.pos.x) < 40 && Math.abs(pd.z - pl.pos.z) < 40) civ.push(pd);
     this.qevents.length = 0;
     this.squad.update(dt, { world: g.district.collision, rng: this.rng, bounds: this.bounds, player: { x: inCar ? g.vehicle.x : pl.pos.x, y: inCar ? g.vehicle.y : pl.pos.y, z: inCar ? g.vehicle.z : pl.pos.z, yaw: inCar ? g.vehicle.yaw : pl.yaw, alive: this.vitals.alive, inCar },
-      suspects: occ.suspects, victims: occ.victims, civilians: civ, suspectCtx: sctx, profile: this.loadout.profile, inView: this.inView, nav: this.navFor(inCar ? g.vehicle.x : pl.pos.x, inCar ? g.vehicle.z : pl.pos.z) }, this.qevents);
+      suspects: occ.suspects, victims: occ.victims, civilians: civ, suspectCtx: sctx, profile: this.loadout.profile, inView: this.inView, nav: this.navFor(inCar ? g.vehicle.x : pl.pos.x, inCar ? g.vehicle.z : pl.pos.z), levels: g.interiors ? (bx, by, bz, tx, ty, tz) => g.interiors.stairLink(bx, by, bz, tx, ty, tz) : undefined }, this.qevents);
     for (const e of this.qevents) this.onSquadEvent(e);
     this.updateGrenades(dt);
     // ocorrência

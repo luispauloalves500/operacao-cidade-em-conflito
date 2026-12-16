@@ -15,6 +15,8 @@ export interface InteriorPlan {
   door: { x0: number; z0: number; x1: number; z1: number; w: number; h: number };
   /** altura útil oca (andares ocos × pé-direito) */
   hollow: number; boxes: IBox[]; lights: P3[]; npcs: INpc[];
+  /** v0.7.3: ligação de navegação entre andares (pé e topo da escada, faixa da escada em mundo, altura do 1º andar) */
+  stair?: { bottom: P3; top: P3; band: Rect; yF: number };
   spots: { outside: P3; inside: P3; counter: P3; clerk: P3; robber: P3; victim: P3; deep: P3; up?: P3; apt?: P3[] };
 }
 export const IN_H = 3, WALL_T = 0.25;
@@ -69,6 +71,7 @@ export function planInterior(b: Building, kind: InteriorKind, name: string): Int
       else { const a = t0 + (k / n) * (t1 - t0); lb(o0 - 0.04, o1 + 0.04, a + 0.04, a + (t1 - t0) / n - 0.04, y, y + hh, c); }
     }
   };
+  let stair: InteriorPlan['stair'];
   const spots: InteriorPlan['spots'] = { outside: p3(-1.6, 0), inside: p3(1.4, 0), counter: p3(2, 0), clerk: p3(2.5, 0), robber: p3(D * 0.5, 0), victim: p3(2.5, 0), deep: p3(D - 1.5, 0) };
   if (kind === 'mercadinho') {
     // caixa (balcão) à direita da entrada, freezers na parede esquerda, 2 gôndolas, prateleira no fundo
@@ -135,6 +138,7 @@ export function planInterior(b: Building, kind: InteriorKind, name: string): Int
     person(1.9, L - 0.6 - sw, 0x566573); spots.clerk = p3(1.9, L - 0.6 - sw); spots.victim = spots.clerk; spots.counter = p3(1.9, 0);
     spots.up = p3(Dd - land / 2, t0 + sw / 2, yF); spots.apt = [p3(T + 1.0, (-L + cw) / 2, yF), p3(Dd - 1.0, (-L + cw) / 2 + 0.6, yF)];
     spots.robber = p3(D * 0.5, -0.4); spots.deep = p3(sStart - 0.6, 0);
+    { const a = at(sStart - 0.9, t0 + 0.05), q = at(Dd, L - 0.05); stair = { bottom: p3(sStart - 0.6, t0 + sw / 2), top: p3(Dd - land / 2, t0 + sw / 2, yF), band: { x0: Math.min(a.x, q.x), z0: Math.min(a.z, q.z), x1: Math.max(a.x, q.x), z1: Math.max(a.z, q.z) }, yF }; }
     lamp(D * 0.35, -0.3, yF - 0.18); lamp((T + mid) / 2, (-L + cw) / 2, y0 + 2 * IN_H); lamp((mid + Dd) / 2, (-L + cw) / 2, y0 + 2 * IN_H);
     lights.push(p3(D * 0.4, 0, yF - 0.5), p3(mid, -0.5, y0 + 2 * IN_H - 0.4));
   } else {
@@ -157,7 +161,7 @@ export function planInterior(b: Building, kind: InteriorKind, name: string): Int
   }
   const dA = at(0, -dw / 2), dB = at(0, dw / 2);
   const inner = (() => { const a = at(T, -L), q = at(Dd, L); return { x0: Math.min(a.x, q.x), z0: Math.min(a.z, q.z), x1: Math.max(a.x, q.x), z1: Math.max(a.z, q.z) }; })();
-  return { kind, name, b, rect: { x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1 }, inner, door: { x0: dA.x, z0: dA.z, x1: dB.x, z1: dB.z, w: dw, h: dh }, hollow: HH, boxes, lights, spots, npcs };
+  return { kind, name, b, rect: { x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1 }, inner, door: { x0: dA.x, z0: dA.z, x1: dB.x, z1: dB.z, w: dw, h: dh }, hollow: HH, boxes, lights, spots, npcs, stair };
 }
 export const fits = interiorFits;
 /** Ponto dentro do vão útil de um interior (para o jogo saber "dentro de onde" o jogador está). */

@@ -56,7 +56,7 @@ export class Interiors {
     this.mat.onBeforeCompile = (sh) => {
       sh.vertexShader = 'attribute float tile;\nvarying float vTile;\n' + sh.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvTile = tile;');
       sh.fragmentShader = 'varying float vTile;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#ifdef USE_MAP
-        vec2 tl = vec2(mod(vTile, 2.0), floor(vTile / 2.0)); vec2 lu = fract(vMapUv);
+        vec2 tl = vec2(mod(vTile, 2.0), 1.0 - floor(vTile / 2.0)); /* flipY: linha 0 do canvas fica no alto */ vec2 lu = fract(vMapUv);
         diffuseColor *= texture2D(map, (tl + 0.01 + lu * 0.98) * 0.5);
       #endif`);
     };
@@ -161,6 +161,26 @@ export class Interiors {
       }
       this.syncNpcs(i);
     }
+  }
+  /** v0.7.3 — navegação multiandar (ligação pela escada): se o agente (bx,by,bz) e o alvo (tx,ty,tz) estão em andares
+   *  diferentes do mesmo prédio, devolve o próximo ponto: o pé da escada (via grade do térreo) ou, já na escada/no andar
+   *  de cima, um ponto para seguir em linha reta (direct). null = mesmo andar, segue normal. */
+  stairLink(bx: number, by: number, bz: number, tx: number, ty: number, tz: number): { x: number; z: number; direct: boolean } | null {
+    for (const p of this.plans) {
+      const st = p.stair; if (!st) continue;
+      const tIn = insideOf(p, tx, tz, 0.2), bIn = insideOf(p, bx, bz, 0.2); if (!tIn && !bIn) continue;
+      const up = (y: number, x: number, z: number) => (insideOf(p, x, z, 0.2) && y > st.yF - 1.2 ? 1 : 0);
+      const fb = up(by, bx, bz), ft = tIn ? up(ty, tx, tz) : 0; if (fb === ft) { if (fb === 1) return { x: tx, z: tz, direct: true }; continue; }
+      const onStair = bx > st.band.x0 && bx < st.band.x1 && bz > st.band.z0 && bz < st.band.z1;
+      if (ft > fb) { // subir
+        if (onStair || Math.hypot(bx - st.bottom.x, bz - st.bottom.z) < 0.6) return { x: st.top.x, z: st.top.z, direct: true };
+        return { x: st.bottom.x, z: st.bottom.z, direct: false };
+      }
+      // descer
+      if (onStair || Math.hypot(bx - st.top.x, bz - st.top.z) < 0.6) return { x: st.bottom.x + (st.bottom.x - st.top.x) * 0.15, z: st.bottom.z + (st.bottom.z - st.top.z) * 0.15, direct: true };
+      return { x: st.top.x, z: st.top.z, direct: true };
+    }
+    return null;
   }
   npcDebug(): { kind: string; role: string; state: string; hidden: boolean; x: number; z: number; crouch: number }[][] {
     return this.npcs.map((l, i) => l.map((s) => ({ kind: this.plans[i].kind, role: s.def.role, state: s.state, hidden: s.hidden, x: +s.x.toFixed(2), z: +s.z.toFixed(2), crouch: +s.crouch.toFixed(2) })));
