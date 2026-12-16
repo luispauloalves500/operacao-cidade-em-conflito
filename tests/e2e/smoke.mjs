@@ -726,10 +726,12 @@ try {
   void gps;
   // interiores: entrar andando em ≥ 3 (W), colisão, equipe junto, orçamento de draw calls
   const list = await E2(() => window.__occ.interiors.debug());
-  check('v0.7.2: 5 prédios com interior (mercadinho, padaria/bar, farmácia, prédio residencial, depósito industrial)', list.length === 5 && new Set(list.map((q) => q.kind)).size === 5, JSON.stringify(list.map((q) => q.kind + ':' + q.name)));
+  const K072 = ['mercadinho', 'bar', 'farmacia', 'predio', 'deposito']; /* v0.7.3: +3 interiores — esta seção cobre os 5 da v0.7.2 */
+  check('v0.7.2: 5 prédios com interior (mercadinho, padaria/bar, farmácia, prédio residencial, depósito industrial)', K072.every((k) => list.filter((q) => q.kind === k).length === 1), JSON.stringify(list.map((q) => q.kind + ':' + q.name)));
   const inside = []; let maxDcIn = 0, maxTriIn = 0; let sumDcIn = 0, nIn = 0;
   const shotName = { mercadinho: '35-interior-mercadinho', bar: '36-interior-bar', farmacia: '37-interior-farmacia', predio: '38-interior-predio', deposito: '39-interior-deposito' };
   for (let i = 0; i < list.length; i++) {
+    if (!K072.includes(list[i].kind)) { inside.push({ kind: list[i].kind, skip: true }); continue; }
     await E2((i) => { const g = window.__occ, p = g.interiors.plans[i]; if (g.mode === 'car') g.exitCar(true); const o = p.spots.outside; Object.assign(g.player.pos, { x: o.x, y: g.district.collision.groundAt(o.x, o.z, 0.35, 1), z: o.z }); g.player.vel = { x: 0, y: 0, z: 0 };
       g.lookAtPoint(p.spots.inside.x, 1.5, p.spots.inside.z); g.tac.squad.resetTrail(o.x, o.z); g.tac.squad.bots.forEach((b, k) => { b.x = o.x + p.b.face.length * 0 - (k - 1) * 0.9; b.z = o.z; b.state = 'idle'; b.goal = null; b.path = null; }); g.tac.squad.order('follow'); g.stepSim(0.3); }, i);
     await E2(() => window.__occ.input.simKey('KeyW', true)); await E2(() => window.__occ.stepSim(1.6)); await E2(() => window.__occ.input.simKey('KeyW', false));
@@ -742,9 +744,9 @@ try {
     for (const q of [r, fi]) { maxDcIn = Math.max(maxDcIn, q.calls); maxTriIn = Math.max(maxTriIn, q.tri); sumDcIn += q.calls; nIn++; }
     inside.push(r);
   }
-  const entered = inside.filter((r, i) => r.at === i && r.loaded);
+  const entered = inside.filter((r, i) => !r.skip && r.at === i && r.loaded);
   check('v0.7.2: jogador entra andando (W) pela porta em ≥ 3 interiores — interior montado e iluminado', entered.length >= 3 && entered.every((r) => r.light > 0), JSON.stringify(inside));
-  check('v0.7.2: equipe acompanha o jogador para dentro (navegação pela porta)', inside.filter((r) => r.bots >= 1).length >= 2, JSON.stringify(inside.map((r) => r.kind + ':' + r.bots)));
+  check('v0.7.2: equipe acompanha o jogador para dentro (navegação pela porta)', inside.filter((r) => r.bots >= 1).length >= 2, JSON.stringify(inside.filter((r) => !r.skip).map((r) => r.kind + ':' + r.bots)));
   check('v0.7.2: dentro dos interiores ≤ 250 draw calls e ≤ 350 mil triângulos', maxDcIn <= 250 && maxTriIn <= 350000, JSON.stringify({ maxDcIn, maxTriIn, avg: Math.round(sumDcIn / nIn) }));
   // colisão interna: andar contra balcão/gôndola e contra a parede do fundo não atravessa
   const colIn = await E2(() => { const g = window.__occ, it = g.interiors; const out = [];
@@ -829,6 +831,23 @@ try {
   await E3(() => { const g = window.__occ, p = g.interiors.plans.find((q) => q.kind === 'predio'); g.lookAtPoint(p.stair.top.x, 3.8, p.stair.top.z); });
   await frames(8); await page.screenshot({ path: SHOTS + '47-equipe-no-1o-andar.png' });
   check('v0.7.3: equipe sobe a escada até o 1º andar do Edifício Esperança (A* do térreo + ligação de escada, sem teleporte)', sq.up >= 2 && sq.tp === 0, JSON.stringify(sq));
+  // novos interiores: barbearia, lanchonete e oficina (Setor Industrial) — entrar andando, orçamento, evento de rua dentro
+  const nw3 = []; let maxDc3 = 0, maxTri3 = 0;
+  const shot3 = { barbearia: '49-interior-barbearia', lanchonete: '50-interior-lanchonete', oficina: '51-interior-oficina' };
+  const list3 = await E3(() => window.__occ.interiors.debug().map((q, i) => ({ ...q, i })).filter((q) => ['barbearia', 'lanchonete', 'oficina'].includes(q.kind)));
+  for (const q of list3) {
+    const r = await E3((i) => { const g = window.__occ, it = g.interiors, p = it.plans[i]; if (g.mode === 'car') g.exitCar(true); const o = p.spots.outside; Object.assign(g.player.pos, { x: o.x, y: g.district.collision.groundAt(o.x, o.z, 0.35, 1), z: o.z }); g.player.vel = { x: 0, y: 0, z: 0 };
+      g.lookAtPoint(p.spots.inside.x, 1.4, p.spots.inside.z); g.stepSim(0.3); g.input.simKey('KeyW', true); g.stepSim(1.8); g.input.simKey('KeyW', false); g.stepSim(0.3); const pp = g.player.pos; return { kind: p.kind, name: p.name, at: it.at(pp.x, pp.z), loaded: it.isLoaded(i), npcs: p.npcs.length }; }, q.i);
+    await E3((i) => { const g = window.__occ, p = g.interiors.plans[i]; const s = p.spots.inside; Object.assign(g.player.pos, { x: s.x, y: s.y, z: s.z }); g.lookAtPoint(p.spots.deep.x, 1.0, p.spots.deep.z); g.stepSim(0.3); }, q.i);
+    await frames(8); await page.screenshot({ path: SHOTS + shot3[q.kind] + '.png' });
+    const fi = await E3(() => ({ calls: window.__occ.renderer.info.render.calls, tri: window.__occ.renderer.info.render.triangles })); maxDc3 = Math.max(maxDc3, fi.calls); maxTri3 = Math.max(maxTri3, fi.tri);
+    nw3.push({ ...r, ok: r.at === q.i && r.loaded, calls: fi.calls, tri: fi.tri });
+  }
+  check('v0.7.3: 3 novos interiores (Salão Bela Vista, Lanchonete Guanabara, Oficina Dois Irmãos no Setor Industrial) — entra andando pela porta, ≤ 250 draw calls / 350 mil triângulos', nw3.length === 3 && new Set(nw3.map((r) => r.kind)).size === 3 && nw3.every((r) => r.ok && r.npcs >= 2) && maxDc3 <= 250 && maxTri3 <= 350000, JSON.stringify({ nw3, maxDc3, maxTri3 }));
+  const ev3 = await E3(() => { const g = window.__occ, it = g.interiors; const out = []; for (const k of ['barbearia', 'lanchonete', 'oficina']) { const i = it.plans.findIndex((p) => p.kind === k); g.tac.occ.phase = 'done'; g.tac.backToPatrol(8);
+      const sub = k === 'oficina' ? 'briga' : 'roubo'; const ok = g.tac.startEvent(sub, g.world.interiorSite(i)); const o = g.tac.occ; out.push({ k, ok, sub: o.sub, inS: o.suspects.every((s) => it.at(s.x, s.z) === i) }); }
+    g.tac.occ.phase = 'done'; g.tac.backToPatrol(8); return out; });
+  check('v0.7.3: eventos de rua usam os novos interiores (roubo na barbearia/lanchonete, briga na oficina)', ev3.every((e) => e.ok && e.inS), JSON.stringify(ev3));
   // NPCs do interior reagem a tiros; no roubo a vítima é o atendente
   const npc = await E3(() => { const g = window.__occ, it = g.interiors; const i = it.plans.findIndex((p) => p.kind === 'mercadinho'), p = it.plans[i]; const s = p.spots.inside; Object.assign(g.player.pos, { x: s.x, y: s.y, z: s.z }); g.stepSim(0.3);
     const before = it.npcDebug()[i].map((n) => n.state); const n = it.alarm(s.x, s.z, 30); g.stepSim(5); const after = it.npcDebug()[i]; return { before, n, after }; });
@@ -839,7 +858,7 @@ try {
   check('v0.7.3: roubo na loja — a vítima é o(a) atendente (no lugar do caixa; o NPC some para dar lugar à vítima)', rv.dv < 0.6 && rv.clerkHidden, JSON.stringify(rv));
   await E3(() => { const g = window.__occ; g.tac.occ.phase = 'done'; g.tac.backToPatrol(8); g.world.events = false; g.world.eventT = -1; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); });
   await frames(5);
-  playInfo.v073 = { lanes, mr, tx, sq, npc, rv };
+  playInfo.v073 = { lanes, mr, tx, sq, npc, rv, nw3, maxDc3, maxTri3, ev3 };
   console.log('V073', JSON.stringify(playInfo.v073));
   }
   // pausa
