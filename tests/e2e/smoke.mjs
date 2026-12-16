@@ -884,6 +884,53 @@ try {
   playInfo.v073 = { lanes, mr, tx, sq, npc, rv, nw3, maxDc3, maxTri3, ev3, ind, indN, po, poFi };
   console.log('V073', JSON.stringify(playInfo.v073));
   }
+  // ===== v0.7.4: LOD unificado, pessoas e carros novos, trânsito atravessando as emendas =====
+  {
+  const E4 = (fn, a) => page.evaluate(fn, a);
+  await E4(() => { const g = window.__occ; const w = g.world; w.events = false; w.paused = true; w.setHour(11); if (g.mode === 'car') g.exitCar(true); g.tac.occ.phase = 'done'; });
+  // LOD dos setores: perto completo, longe impostor; trocas com histerese e orçamento; proxy de sombra
+  const sw0 = await E4(() => { const g = window.__occ, B = g.layout.bounds; const xs = g.layout.roads.filter((r) => r.axis === 'z').map((r) => (r.x0 + r.x1) / 2); Object.assign(g.player.pos, { x: xs[0], y: 0.15, z: B - 8 }); g.lookAtPoint(xs[0] + 30, 6, -B); g.stepSim(0.3); return g.district.lod.swapsTotal; });
+  await frames(8);
+  const lodFar = await E4(() => window.__occ.district.lod.stats().levels.setor);
+  await E4(() => { const g = window.__occ, B = g.layout.bounds; const xs = g.layout.roads.filter((r) => r.axis === 'z').map((r) => (r.x0 + r.x1) / 2); Object.assign(g.player.pos, { x: xs[3], y: 0.15, z: -B + 8 }); g.lookAtPoint(xs[3] - 30, 6, B); g.stepSim(0.3); });
+  await frames(8);
+  const lod = await E4(({ sw0, far }) => { const D = window.__occ.district; return { far, back: D.lod.stats().levels.setor, swaps: D.lod.swapsTotal - sw0, budget: D.lod.budget, proxyLayer: D.shadowProxy.layers.mask, proxyCast: D.shadowProxy.castShadow, chunkCast: D.chunks.some((c) => c.base.some((m) => m.castShadow)), farMeshes: D.chunks.filter((c) => c.far).length }; }, { sw0, far: lodFar });
+  await E4(() => { const g = window.__occ, B = g.layout.bounds; const xs = g.layout.roads.filter((r) => r.axis === 'z').map((r) => (r.x0 + r.x1) / 2); Object.assign(g.player.pos, { x: xs[0], y: 0.15, z: B - 8 }); g.lookAtPoint(xs[0] + 30, 6, -B); g.stepSim(0.3); });
+  await frames(10); await page.screenshot({ path: SHOTS + '58-lod-vista-longe.png' });
+  const lodFi = await E4(() => ({ calls: window.__occ.renderer.info.render.calls, tri: window.__occ.renderer.info.render.triangles }));
+  check('v0.7.4: LOD unificado dos setores — completo perto, impostor mesclado longe, trocas com histerese/orçamento, sombra por proxy único', lod.far[0] >= 1 && lod.far[2] >= 1 && lod.back[0] >= 1 && lod.swaps >= 4 && lod.budget > 0 && lod.proxyCast && !lod.chunkCast && (lod.proxyLayer & 2) === 2 && lod.farMeshes >= 8 && lodFi.calls <= 250, JSON.stringify({ ...lod, ...lodFi }));
+  // pessoas: modelo articulado com peças, farda UOE × PM, billboard longe
+  await E4(() => { const g = window.__occ; const av = g.net.v[1]; const x = av.c + av.half + 1.6; Object.assign(g.player.pos, { x, y: 0.15, z: 0 });
+    const ps = g.peds.peds.filter((q) => q.active); ps.slice(0, 6).forEach((q, i) => { q.x = x + (i % 2 ? 0.8 : -0.4); q.z = -2.2 - i * 0.9; q.y = 0.15; q.yaw = i * 0.9; q.speed = i % 3 ? 1.3 : 0; q.state = 'walk'; });
+    const fp = ps[7]; fp.x = x; fp.z = -70; fp.y = 0.15; fp.state = 'walk'; g.lookAtPoint(x, 1.0, -4); g.stepSim(0.02); });
+  await frames(4); const pNear = await E4(() => window.__occ.pedView.lastNear);
+  await E4(() => { const g = window.__occ; const av = g.net.v[1]; const x = av.c + av.half + 1.6; const fp = g.peds.peds.filter((q) => q.active)[7]; fp.x = x; fp.z = -70; g.lookAtPoint(x, 1.0, -70); g.stepSim(0.02); });
+  await frames(4);
+  const ppl = await E4((near) => { const g = window.__occ; const pv = g.pedView; const sq = g.tac.squad.bots.map((b) => b.look), pm = g.tac.pmGuards.map((q) => q.look);
+    return { tri: pv.triPerPerson, near, far: pv.lastFar, uoeHelmet: sq.every((l) => (l >> 3) & 1), uoeVest: sq.every((l) => (l >> 6) & 1), uoePatch: sq.every((l) => (l >> 9) & 1), pm: pm.length, pmCap: pm.every((l) => (l >> 2) & 1), pmPatch: pm.every((l) => (l >> 8) & 1) }; }, pNear);
+  await E4(() => { const g = window.__occ; const av = g.net.v[1]; g.lookAtPoint(av.c + av.half + 1.6, 1.0, -4); g.stepSim(0.02); }); await frames(8); await page.screenshot({ path: SHOTS + '54-pedestres-perto.png' });
+  await E4(() => { const g = window.__occ; const b = g.tac.squad.bots; const p = g.player.pos; b.forEach((o, i) => { o.x = p.x + (i - 1) * 0.9; o.z = p.z - 2.6; o.y = 0.15; o.yaw = Math.PI; o.state = 'hold'; }); g.lookAtPoint(p.x, 1.2, p.z - 2.6); g.stepSim(0.02); });
+  await frames(8); await page.screenshot({ path: SHOTS + '55-equipe-uoe-perto.png' });
+  check('v0.7.4: pessoas novas — modelo articulado (cabeça, cabelo, tronco, braços, mãos, pernas) com peças por pessoa, farda UOE (capacete, colete POLÍCIA, brasão) × PM (boné, brasão PM), billboard ao longe', ppl.tri >= 1200 && ppl.near >= 4 && ppl.far >= 1 && ppl.uoeHelmet && ppl.uoeVest && ppl.uoePatch && ppl.pm === 2 && ppl.pmCap && ppl.pmPatch, JSON.stringify(ppl));
+  // carros: tipos de carroceria, setas planejadas, luz de freio, faróis à noite, LOD
+  const cars = await E4(() => { const g = window.__occ; g.world.paused = false; for (let k = 0; k < 20; k++) g.stepSim(1); g.world.paused = true;
+    const all = [...g.traffic.agents, ...g.indTraffic.agents, ...g.portoTraffic.agents].filter((a) => a.active); const tv = g.trafficView; const types = Object.keys(tv.meshes);
+    let sig = 0; for (let k = 0; k < 40; k++) { g.stepSim(0.25); sig = Math.max(sig, all.filter((a) => a.signal).length); }
+    return { types, meshes: types.length, sig, counts: tv.lastCounts, mat: tv.material.customProgramCacheKey() }; });
+  await E4(() => { const g = window.__occ; const T = g.traffic; const av = g.net.v.find((r) => r.two); const x = av.c + av.half + 1.2; Object.assign(g.player.pos, { x, y: 0.15, z: 6 }); g.lookAtPoint(av.c, 0.8, -14); g.stepSim(0.05); });
+  await frames(8); await page.screenshot({ path: SHOTS + '56-carros-dia.png' });
+  const night4 = await E4(() => { const g = window.__occ; g.world.setHour(21.5); g.stepSim(0.1); return { hl: g.trafficView.lights.visible }; });
+  await frames(10); await page.screenshot({ path: SHOTS + '57-carros-noite.png' });
+  await E4(() => { const g = window.__occ; g.world.setHour(11); g.stepSim(0.05); });
+  check('v0.7.4: carros novos — 6 carrocerias (hatch, sedã, picape, van, caminhão baú, moto) + LOD, setas antes de virar, faróis à noite', cars.meshes === 6 && cars.sig >= 1 && night4.hl && cars.mat === 'occ-car-v074', JSON.stringify({ ...cars, ...night4 }));
+  // trânsito atravessa as emendas (bairro ↔ Setor Industrial ↔ Orla do Porto)
+  const seam = await E4(() => { const g = window.__occ; const h0 = g.traffic.handoffs + g.indTraffic.handoffs + g.portoTraffic.handoffs; Object.assign(g.player.pos, { x: 0, y: 0.15, z: 0 }); g.world.paused = false;
+    for (let k = 0; k < 150; k++) g.stepSim(1); g.world.paused = true; return { core: g.traffic.handoffs, ind: g.indTraffic.handoffs, porto: g.portoTraffic.handoffs, total: g.traffic.handoffs + g.indTraffic.handoffs + g.portoTraffic.handoffs - h0, links: g.traffic.links.length }; });
+  check('v0.7.4: trânsito atravessa as emendas — carros passam do bairro para o Setor Industrial e a Orla (e voltam) em vez de parar na divisa', seam.links === 2 && seam.total >= 2, JSON.stringify(seam));
+  await E4(() => { const g = window.__occ; g.world.events = false; g.world.eventT = -1; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); });
+  playInfo.v074 = { lod, lodFi, ppl, cars, seam };
+  console.log('V074', JSON.stringify(playInfo.v074));
+  }
   // pausa
   await page.keyboard.press('Escape'); await frames(3);
   check('Esc pausa o jogo (pausa real)', await page.evaluate(() => window.__occ.state === 'paused' && window.__occ.menu.screen === 'pause'));
