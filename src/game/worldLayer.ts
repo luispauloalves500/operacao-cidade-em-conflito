@@ -97,7 +97,7 @@ export class WorldLayer {
   interiorSite(i: number): Incident {
     const pl = this.g.interiors.plans[i]; const f = facadeOf(pl.b, pl.name);
     const loc = (q: { x: number; z: number }): [number, number] => { const dx = q.x - f.x, dz = q.z - f.z; return [dx * f.nx + dz * f.nz, -dx * f.nz + dz * f.nx]; };
-    return { ...f, inside: [loc(pl.spots.robber), loc(pl.kind === 'predio' ? pl.spots.deep : pl.spots.counter)] };
+    return { ...f, inside: [loc(pl.spots.robber), loc(pl.kind === 'predio' ? pl.spots.deep : pl.spots.clerk)] }; // v0.7.3: a vítima do roubo é o(a) atendente
   }
   private siteBuildings() { return this.g.layout.buildings.filter((b) => !b.special); }
   // ---------- tela: mapa regional ----------

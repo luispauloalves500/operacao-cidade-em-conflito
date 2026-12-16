@@ -206,7 +206,7 @@ export class Tactical {
     if (e.type === 'shot') {
       const tp = new THREE.Vector3(e.target.x, e.target.y + (e.target.crouch ? 0.9 : 1.3), e.target.z);
       const hit = this.npcShot(this.shooterPos(e.s), tp, e.hit, 'cr5', e.dmg);
-      g.peds.alarm(e.s.x, e.s.z, 40);
+      g.peds.alarm(e.s.x, e.s.z, 40); g.interiors?.alarm(e.s.x, e.s.z, 30);
       if (!hit) return;
       if (e.target.isPlayer && (g.mode === 'foot' || g.seat === 'gunner')) { this.vitals.damage(e.dmg * (g.mode === 'car' ? 0.4 : 1)); /* escotilha: escudo protege o atirador */ this.hurt = Math.min(1, this.hurt + 0.55); g.sfx.hurt(); if (!this.vitals.alive) this.playerDown(); }
       else { const b = this.squad.bots[e.target.id - 1]; if (b) { b.vitals.damage(e.dmg); if (!b.vitals.alive) { occ.conduct.botsDown++; g.hud.toast(`${b.name.toUpperCase()} FERIDO<br><small>Segure E perto dele para socorrer</small>`, 2.5); } } }
@@ -338,7 +338,7 @@ export class Tactical {
     }
   }
   detonate(p: THREE.Vector3): void {
-    const g = this.g, col = g.district.collision; g.fx.burst(p, 80, 0.22); g.sfx.bang(); g.peds.alarm(p.x, p.z, 30);
+    const g = this.g, col = g.district.collision; g.fx.burst(p, 80, 0.22); g.sfx.bang(); g.peds.alarm(p.x, p.z, 30); g.interiors?.alarm(p.x, p.z, 20);
     for (const s of this.occ.suspects) { if (!s.active) continue; const d = Math.hypot(s.x - p.x, s.z - p.z); if (d < 9 && los(col, p.x, p.y + 0.3, p.z, s.x, s.y + EYE, s.z)) stun(s, 4.5 - d * 0.2); }
     const c = g.camera.position; const d = c.distanceTo(p);
     if (g.mode === 'foot' && d < 14 && los(col, p.x, p.y + 0.3, p.z, c.x, c.y, c.z)) { const f = g.camera.getWorldDirection(new THREE.Vector3()).dot(this.v.copy(p).sub(c).normalize()); this.white = Math.min(1.6, (1 - d / 14) * (f > 0.3 ? 2 : 0.8)); }

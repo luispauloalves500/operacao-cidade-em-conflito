@@ -7,12 +7,14 @@ export type { InteriorKind };
 export const INTERIOR_LABEL: Record<InteriorKind, string> = { bar: 'Padaria / bar', farmacia: 'Farmácia', mercadinho: 'Mercadinho', predio: 'Prédio residencial (portaria + 2 apartamentos)', deposito: 'Escritório do depósito industrial' };
 export interface IBox { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; c: number; col?: boolean; tag?: string; f?: string; emi?: boolean; }
 export interface P3 { x: number; y: number; z: number; }
+/** v0.7.3: pessoas do interior (atendente/cliente) são NPCs com reação a tiros — não fazem parte da malha estática. */
+export interface INpc { x: number; y: number; z: number; yaw: number; shirt: number; seated: boolean; role: 'clerk' | 'customer'; }
 export interface InteriorPlan {
   kind: InteriorKind; name: string; b: Building; rect: Rect; inner: Rect;
   /** vão da porta (pontos na fachada), largura e altura */
   door: { x0: number; z0: number; x1: number; z1: number; w: number; h: number };
   /** altura útil oca (andares ocos × pé-direito) */
-  hollow: number; boxes: IBox[]; lights: P3[];
+  hollow: number; boxes: IBox[]; lights: P3[]; npcs: INpc[];
   spots: { outside: P3; inside: P3; counter: P3; clerk: P3; robber: P3; victim: P3; deep: P3; up?: P3; apt?: P3[] };
 }
 export const IN_H = 3, WALL_T = 0.25;
@@ -35,7 +37,7 @@ export function planInterior(b: Building, kind: InteriorKind, name: string): Int
   const HH = hollowFloors * IN_H; const top = y0 + HH; const dw = DOOR_W[kind]; const dh = kind === 'deposito' ? 3.2 : 2.35;
   const L = W / 2 - T, Dd = D - T; // faces internas
   const palette: Record<InteriorKind, { wall: number; floor: number; ceil: number }> = {
-    bar: { wall: 0xe9dcc0, floor: 0x9a7a58, ceil: 0xf2eee6 }, farmacia: { wall: 0xf1f4f2, floor: 0xd8dcd6, ceil: 0xffffff },
+    bar: { wall: 0xe9dcc0, floor: 0x9a7a58, ceil: 0xf2eee6 }, farmacia: { wall: 0xcfdcd6, floor: 0xa9b3ad, ceil: 0xe2e6e3 } /* v0.7.3: menos estourada */,
     mercadinho: { wall: 0xe8e4d2, floor: 0xbfb8a6, ceil: 0xf4f2ec }, predio: { wall: 0xe6dfcf, floor: 0x8e8a80, ceil: 0xf2efe8 }, deposito: { wall: 0xb9b6ad, floor: 0x7c7a74, ceil: 0x9a978e },
   };
   const P = palette[kind];
@@ -53,8 +55,9 @@ export function planInterior(b: Building, kind: InteriorKind, name: string): Int
   lb(T, Dd, -L, -L + 0.02, y0, y0 + 0.12, 0x6d655b); lb(T, Dd, L - 0.02, L, y0, y0 + 0.12, 0x6d655b); lb(Dd - 0.02, Dd, -L, L, y0, y0 + 0.12, 0x6d655b); // rodapé
   const lights: P3[] = [];
   const lamp = (o: number, t: number, y: number) => { lb(o - 0.5, o + 0.5, t - 0.12, t + 0.12, y - 0.06, y - 0.01, 0xfff4d8, false, 'luz', { emi: true, f: 'B' }); };
-  const person = (o: number, t: number, shirt: number, seated = false, yy = y0) => { // pessoa estática (atendente/cliente) em caixas
-    const h = seated ? -0.45 : 0; lb(o - 0.12, o + 0.12, t - 0.2, t + 0.2, yy, yy + 0.85 + h, 0x2e3440, !seated, 'pessoa'); lb(o - 0.14, o + 0.14, t - 0.24, t + 0.24, yy + 0.85 + h, yy + 1.45 + h, shirt); lb(o - 0.11, o + 0.11, t - 0.1, t + 0.1, yy + 1.47 + h, yy + 1.72 + h, 0xc69a74);
+  const npcs: INpc[] = []; const npcYaw = Math.atan2(s.nx, s.nz);
+  const person = (o: number, t: number, shirt: number, seated = false, yy = y0, role: INpc['role'] = npcs.length ? 'customer' : 'clerk') => { // v0.7.3: NPC (atendente/cliente)
+    npcs.push({ ...at(o, t), y: yy, yaw: npcYaw, shirt, seated, role });
   };
   const shelf = (o0: number, o1: number, t0: number, t1: number, h: number, body: number, levels: number, seed: number) => { // gôndola com produtos coloridos
     lb(o0, o1, t0, t1, y0, y0 + h, body, true, 'prateleira');
@@ -76,6 +79,7 @@ export function planInterior(b: Building, kind: InteriorKind, name: string): Int
     if (g2 + 0.7 < L - 0.9) { shelf(3.0, Dd - 1.6, g1 - 0.35, g1 + 0.35, 1.6, 0x9aa3ab, 3, 1); shelf(3.0, Dd - 1.6, g2 - 0.35, g2 + 0.35, 1.6, 0x9aa3ab, 3, 4); }
     else shelf(3.0, Dd - 1.6, -0.35, 0.35, 1.6, 0x9aa3ab, 3, 2);
     shelf(Dd - 0.5, Dd, -L + 1.0, L - 0.2, 2.0, 0x8a8f94, 4, 6);
+    person(Math.min(Dd - 1.4, 3.6), (g1 + g2) / 2 > L - 1 ? 0.9 : (g1 + g2) / 2, 0x7d3c98); // cliente entre as gôndolas
     spots.robber = p3(Math.min(2.3, D * 0.4), L - 2.6); spots.deep = p3(Dd - 1.1, (g1 + g2) / 2 > L - 1 ? 0 : g1 + 0.95);
     lamp(D * 0.33, 0, top); lamp(D * 0.7, 0, top); lights.push(p3(D * 0.5, 0, top - 0.4));
   } else if (kind === 'farmacia') {
@@ -86,6 +90,7 @@ export function planInterior(b: Building, kind: InteriorKind, name: string): Int
     shelf(2.4, Math.max(3.2, cb - 1.3), -L + 0.35, -L + 1.0, 1.4, 0xd0d3d4, 3, 7); shelf(2.4, Math.max(3.2, cb - 1.3), 0.6, 1.25, 1.2, 0xd0d3d4, 3, 2);
     lb(1.0, 1.5, L - 0.6, L - 0.1, y0, y0 + 0.45, 0x2471a3, true); lb(1.0, 1.5, L - 0.15, L - 0.1, y0 + 0.45, y0 + 0.9, 0x2471a3);
     lb(0.9, 1.6, -L, -L + 0.04, y0 + 1.3, y0 + 2.0, 0x27ae60, false, 'cruz', { emi: true }); // cruz verde interna
+    person(cb - 0.7, -1.6, 0xb03a2e); // cliente no balcão
     spots.robber = p3(cb - 1.0, 0.2); spots.deep = p3(cb - 0.8, L - 0.6);
     lamp(D * 0.3, 0, top); lamp(D * 0.66, 0, top); lights.push(p3(D * 0.5, 0, top - 0.4));
   } else if (kind === 'bar') {
@@ -98,6 +103,7 @@ export function planInterior(b: Building, kind: InteriorKind, name: string): Int
     const tables = [[2.6, -L + 1.0], [Math.min(D - 2.0, 5.2), -L + 1.0]];
     tables.forEach(([o, t], i) => { lb(o - 0.4, o + 0.4, t - 0.4, t + 0.4, y0, y0 + 0.75, 0xd9d2c3, true, 'mesa'); for (const dt of [-0.65, 0.65]) lb(o - 0.2, o + 0.2, t + dt - 0.2, t + dt + 0.2, y0, y0 + 0.45, 0xa04020, false); if (i === 0) person(o, t - 0.65, 0x2e86c1, true); });
     lb(Dd - 0.4, Dd, -L + 0.3, -L + 1.6, y0 + 1.3, y0 + 2.0, 0x1b1b1b, false, 'tv'); lb(Dd - 0.42, Dd - 0.4, -L + 0.35, -L + 1.55, y0 + 1.35, y0 + 1.95, 0x5dade2, false, 'tela', { emi: true });
+    person(2.4, c0 - 0.9, 0x1e8449); // cliente no balcão
     spots.robber = p3(2.4, -0.2); spots.deep = p3(Dd - 1.2, -0.5);
     lamp(D * 0.3, -0.5, top); lamp(D * 0.68, -0.5, top); lights.push(p3(D * 0.5, 0, top - 0.4));
   } else if (kind === 'predio') {
@@ -151,7 +157,7 @@ export function planInterior(b: Building, kind: InteriorKind, name: string): Int
   }
   const dA = at(0, -dw / 2), dB = at(0, dw / 2);
   const inner = (() => { const a = at(T, -L), q = at(Dd, L); return { x0: Math.min(a.x, q.x), z0: Math.min(a.z, q.z), x1: Math.max(a.x, q.x), z1: Math.max(a.z, q.z) }; })();
-  return { kind, name, b, rect: { x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1 }, inner, door: { x0: dA.x, z0: dA.z, x1: dB.x, z1: dB.z, w: dw, h: dh }, hollow: HH, boxes, lights, spots };
+  return { kind, name, b, rect: { x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1 }, inner, door: { x0: dA.x, z0: dA.z, x1: dB.x, z1: dB.z, w: dw, h: dh }, hollow: HH, boxes, lights, spots, npcs };
 }
 export const fits = interiorFits;
 /** Ponto dentro do vão útil de um interior (para o jogo saber "dentro de onde" o jogador está). */

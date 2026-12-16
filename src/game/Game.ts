@@ -367,7 +367,7 @@ export class Game {
     // posição aproximada do cano em coordenadas de mundo
     this._muzzle.copy(this.camera.position).addScaledVector(this._dir, 0.6).addScaledVector(right, 0.14 * (1 - this.aim)).addScaledVector(up, -0.1 * (1 - this.aim) - 0.03);
     let hitTarget = false;
-    this.peds.alarm(pl.pos.x, pl.pos.z, this.world.alarmRadius(pl.pos.x, pl.pos.z, 35)); this.tac.onPlayerShotNoise();
+    this.peds.alarm(pl.pos.x, pl.pos.z, this.world.alarmRadius(pl.pos.x, pl.pos.z, 35)); this.interiors.alarm(pl.pos.x, pl.pos.z, 30); this.tac.onPlayerShotNoise();
     let maxT = hit ? hit.t : w.def.range;
     // CP03: a viatura bloqueia balas (antes atravessavam) e atores táticos podem ser atingidos
     const vt = this.mode === 'car' ? null : rayCircles(this._o, this._dir, maxT, this.vehicle.circles(), this.vehicle.y + 0.15); if (vt !== null) maxT = vt;
@@ -500,6 +500,7 @@ export class Game {
   updateWorld(dt: number, vx: number, vz: number, fx: number, fz: number): void {
     this.sectors?.update(vx, vz);
     this.interiors?.update(vx, this.player ? this.player.pos.y : 0, vz);
+    if (this.interiors && this.tac?.occ) { const o = this.tac.occ; this.interiors.updateNpcs(dt, [...o.suspects, ...o.victims].filter((a) => a.active)); }
     if (this.state !== 'playing') this.simTime += dt;
     const p = this.preset; const v = this.vehicle; const inCar = this.mode === 'car';
     const obstacles: { x: number; z: number; r: number }[] = [];
