@@ -7,7 +7,7 @@ export interface Rect { x0: number; z0: number; x1: number; z1: number; }
 export type InteriorKind = 'bar' | 'farmacia' | 'mercadinho' | 'predio' | 'deposito';
 export interface Building extends Rect { special?: 'batalhao' | 'garagem' | 'galpao' | 'residencia'; /** v0.7.2: prédio com interior visitável */ interior?: InteriorKind; floors: number; style: 'reboco' | 'tijolo'; color: number; face: Face; shop: number; tank: boolean; rebar: boolean; balcony: boolean; ac: number; }
 /** dir: mão única (+1 = sentido crescente do eixo da rua). Ruas estreitas da Vila são de mão única. */
-export interface Road extends Rect { axis: 'x' | 'z'; dir: 1 | -1; }
+export interface Road extends Rect { axis: 'x' | 'z'; dir: 1 | -1; /** v0.7.3: avenidas de mão dupla com 2 faixas por sentido (dir = sentido de referência) */ lanes?: 2; }
 export interface Poi { name: string; x: number; z: number; }
 /** Local da ocorrência de teste: fachada (x,z na parede) e normal para fora. */
 export interface Incident extends Poi { nx: number; nz: number; w?: number; d?: number; /** v0.7.2: pontos livres DENTRO do prédio (o local negativo = para dentro, t) — evento no interior */ inside?: [number, number][]; }
@@ -47,8 +47,8 @@ export function generateLayout(seed = 1408): Layout {
   const xs = [-70, -22, 26, 72].map((v) => v + rng.range(-4, 4));
   const zs = [-66, -18, 30, 76].map((v) => v + rng.range(-4, 4));
   const wx = xs.map((_, i) => rng.pick(i === AVENUE_X ? AVENUE_W : STREET_W)), wz = zs.map((_, i) => rng.pick(i === AVENUE_Z ? AVENUE_W : STREET_W));
-  xs.forEach((x, i) => L.roads.push({ axis: 'z', dir: i % 2 === 0 ? 1 : -1, x0: x - wx[i] / 2, x1: x + wx[i] / 2, z0: -B, z1: B }));
-  zs.forEach((z, i) => L.roads.push({ axis: 'x', dir: i % 2 === 0 ? -1 : 1, z0: z - wz[i] / 2, z1: z + wz[i] / 2, x0: -B, x1: B }));
+  xs.forEach((x, i) => L.roads.push({ axis: 'z', dir: i % 2 === 0 ? 1 : -1, x0: x - wx[i] / 2, x1: x + wx[i] / 2, z0: -B, z1: B, ...(i === AVENUE_X ? { lanes: 2 as const } : {}) }));
+  zs.forEach((z, i) => L.roads.push({ axis: 'x', dir: i % 2 === 0 ? -1 : 1, z0: z - wz[i] / 2, z1: z + wz[i] / 2, x0: -B, x1: B, ...(i === AVENUE_Z ? { lanes: 2 as const } : {}) }));
   const xEdges = [-B, ...xs.flatMap((x, i) => [x - wx[i] / 2, x + wx[i] / 2]), B];
   const zEdges = [-B, ...zs.flatMap((z, i) => [z - wz[i] / 2, z + wz[i] / 2]), B];
   // quarteirões (calçada elevada = retângulo inteiro do quarteirão)

@@ -315,8 +315,18 @@ export class District {
       else { rectXZ(Math.min(x, x + L2), z - 0.12, Math.max(x, x + L2), z + 0.12, white); tri([[x + L2, z - W], [x + L2, z + W], [x + L2 + 1.1 * dir, z]]); }
     };
     const free = (blocked: number[][]) => { const out: [number, number][] = []; let a = -B; for (const [b0, b1] of [...blocked].sort((p, q) => p[0] - q[0])) { if (b0 > a) out.push([a, b0]); a = Math.max(a, b1); } if (a < B) out.push([a, B]); return out; };
-    for (const r of xsC) { const cx = (r.x0 + r.x1) / 2; for (const e of [r.x0 + 0.25, r.x1 - 0.35]) for (const [a, b] of free(zsC.map((q) => [q.z0 - 3.8, q.z1 + 3.8]))) rectXZ(e, a, e + 0.1, b, yellow); for (let z = -B + 10; z < B - 10; z += 22) if (!inCross(z, zsC, 'z', 6)) arrow(cx, z, 'z', r.dir); }
-    for (const r of zsC) { const cz = (r.z0 + r.z1) / 2; for (const e of [r.z0 + 0.25, r.z1 - 0.35]) for (const [a, b] of free(xsC.map((q) => [q.x0 - 3.8, q.x1 + 3.8]))) rectXZ(a, e, b, e + 0.1, yellow); for (let x = -B + 10; x < B - 10; x += 22) if (!inCross(x, xsC, 'x', 6)) arrow(x, cz, 'x', r.dir); }
+    for (const r of xsC) { const cx = (r.x0 + r.x1) / 2; const fr = free(zsC.map((q) => [q.z0 - 3.8, q.z1 + 3.8])); for (const e of [r.x0 + 0.25, r.x1 - 0.35]) for (const [a, b] of fr) rectXZ(e, a, e + 0.1, b, yellow);
+      if (r.lanes === 2) { // v0.7.3: avenida de mão dupla — eixo amarelo duplo, faixas brancas tracejadas, setas por faixa
+        const hw = (r.x1 - r.x0) / 2, m = (hw - 0.4) * 0.5;
+        for (const [a, b] of fr) { rectXZ(cx - 0.2, a, cx - 0.08, b, yellow); rectXZ(cx + 0.08, a, cx + 0.2, b, yellow); for (let z = a + 1; z < b - 3; z += 6) for (const sx of [-m, m]) rectXZ(cx + sx - 0.06, z, cx + sx + 0.06, z + 3, white); }
+        for (let z = -B + 10; z < B - 10; z += 22) if (!inCross(z, zsC, 'z', 6)) for (const d of [1, -1]) { const rx = d > 0 ? -1 : 1; for (const lo of [0.27, 0.73]) arrow(cx + rx * (hw - 0.4) * lo, z + d * 5, 'z', d); }
+      } else for (let z = -B + 10; z < B - 10; z += 22) if (!inCross(z, zsC, 'z', 6)) arrow(cx, z, 'z', r.dir); }
+    for (const r of zsC) { const cz = (r.z0 + r.z1) / 2; const fr = free(xsC.map((q) => [q.x0 - 3.8, q.x1 + 3.8])); for (const e of [r.z0 + 0.25, r.z1 - 0.35]) for (const [a, b] of fr) rectXZ(a, e, b, e + 0.1, yellow);
+      if (r.lanes === 2) {
+        const hw = (r.z1 - r.z0) / 2, m = (hw - 0.4) * 0.5;
+        for (const [a, b] of fr) { rectXZ(a, cz - 0.2, b, cz - 0.08, yellow); rectXZ(a, cz + 0.08, b, cz + 0.2, yellow); for (let x = a + 1; x < b - 3; x += 6) for (const sz of [-m, m]) rectXZ(x, cz + sz - 0.06, x + 3, cz + sz + 0.06, white); }
+        for (let x = -B + 10; x < B - 10; x += 22) if (!inCross(x, xsC, 'x', 6)) for (const d of [1, -1]) { const rz = d > 0 ? 1 : -1; for (const lo of [0.27, 0.73]) arrow(x + d * 5, cz + rz * (hw - 0.4) * lo, 'x', d); }
+      } else for (let x = -B + 10; x < B - 10; x += 22) if (!inCross(x, xsC, 'x', 6)) arrow(x, cz, 'x', r.dir); }
     // faixas de pedestres nos cruzamentos
     for (const rx of xsC) for (const rz of zsC) {
       for (const zEdge of [rz.z0 - 3.6, rz.z1 + 0.6]) for (let x = rx.x0 + 0.3; x < rx.x1 - 0.4; x += 0.9) rectXZ(x, zEdge, x + 0.5, zEdge + 3, white);

@@ -4,16 +4,23 @@ import type { Layout, Road } from './layout';
 export type Axis = 'v' | 'h'; // v = rua ao longo de Z (x fixo), h = rua ao longo de X (z fixo)
 export interface RoadNet {
   bounds: number;
-  v: { c: number; half: number; dir: 1 | -1; road: Road }[]; // ordenadas por x
-  h: { c: number; half: number; dir: 1 | -1; road: Road }[]; // ordenadas por z
+  v: NetRoad[]; // ordenadas por x
+  h: NetRoad[]; // ordenadas por z
+}
+/** v0.7.3: two = avenida de mão dupla (2 faixas por sentido, mão direita); ruas locais seguem de mão única (1 faixa). */
+export interface NetRoad { c: number; half: number; dir: 1 | -1; road: Road; two: boolean; }
+/** Deslocamento lateral (para a direita do motorista) do centro da faixa. Mão única: eixo da rua. */
+export function laneOffset(r: NetRoad, lane: number): number { return r.two ? (r.half - 0.4) * (lane === 0 ? 0.27 : 0.73) : 0; }
+/** Sentido(s) permitidos numa rua. */
+export function roadDirs(r: NetRoad): (1 | -1)[] { return r.two ? [1, -1] : [r.dir]; }
+export function buildRoadNetFrom(roads: Road[], bounds: number): RoadNet {
+  const v = roads.filter((r) => r.axis === 'z').map((r) => ({ c: (r.x0 + r.x1) / 2, half: (r.x1 - r.x0) / 2, dir: r.dir, road: r, two: r.lanes === 2 })).sort((a, b) => a.c - b.c);
+  const h = roads.filter((r) => r.axis === 'x').map((r) => ({ c: (r.z0 + r.z1) / 2, half: (r.z1 - r.z0) / 2, dir: r.dir, road: r, two: r.lanes === 2 })).sort((a, b) => a.c - b.c);
+  return { bounds, v, h };
 }
 export interface RoadPoint { axis: Axis; idx: number; s: number; x: number; z: number; dist: number; }
 
-export function buildRoadNet(L: Layout): RoadNet {
-  const v = L.roads.filter((r) => r.axis === 'z').map((r) => ({ c: (r.x0 + r.x1) / 2, half: (r.x1 - r.x0) / 2, dir: r.dir, road: r })).sort((a, b) => a.c - b.c);
-  const h = L.roads.filter((r) => r.axis === 'x').map((r) => ({ c: (r.z0 + r.z1) / 2, half: (r.z1 - r.z0) / 2, dir: r.dir, road: r })).sort((a, b) => a.c - b.c);
-  return { bounds: L.bounds, v, h };
-}
+export function buildRoadNet(L: Layout): RoadNet { return buildRoadNetFrom(L.roads, L.bounds); }
 /** Ponto mais próximo no eixo de alguma rua. */
 export function nearestRoadPoint(n: RoadNet, x: number, z: number): RoadPoint {
   let best: RoadPoint | null = null; const B = n.bounds - 2;
@@ -41,8 +48,8 @@ function routeImpl(n: RoadNet, fx: number, fz: number, tx: number, tz: number, o
     if (!oneWay || dir >= 0) adj[i].push([j, w]); if (!oneWay || dir <= 0) adj[j].push([i, w]);
   };
   const sgn = (x: number) => (x > 0 ? 1 : x < 0 ? -1 : 0);
-  for (let i = 0; i < nv; i++) for (let j = 0; j < nh; j++) { const id = i * nh + j; if (j + 1 < nh) link(id, id + 1, n.v[i].dir); if (i + 1 < nv) link(id, id + nh, n.h[j].dir); }
-  const roadDir = (p: RoadPoint) => (p.axis === 'v' ? n.v[p.idx].dir : n.h[p.idx].dir);
+  for (let i = 0; i < nv; i++) for (let j = 0; j < nh; j++) { const id = i * nh + j; if (j + 1 < nh) link(id, id + 1, n.v[i].two ? 0 : n.v[i].dir); if (i + 1 < nv) link(id, id + nh, n.h[j].two ? 0 : n.h[j].dir); }
+  const roadDir = (p: RoadPoint) => { const r = p.axis === 'v' ? n.v[p.idx] : n.h[p.idx]; return r.two ? 0 : r.dir; };
   const attach = (p: RoadPoint, id: number) => {
     const cs = crossings(n, p.axis); let lo = -1, hi = -1;
     cs.forEach((c, k) => { if (c <= p.s && (lo < 0 || c > cs[lo])) lo = k; if (c >= p.s && (hi < 0 || c < cs[hi])) hi = k; });

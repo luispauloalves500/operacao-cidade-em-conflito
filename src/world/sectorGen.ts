@@ -19,8 +19,8 @@ export function generateExpansion(L: Layout, seed = 7707): Expansion {
   const zRoads = L.roads.filter((r) => r.axis === 'z').sort((a, b) => a.x0 - b.x0);
   const cross = [z0 + 62 + rng.range(-3, 3), z0 + 190 + rng.range(-3, 3)]; const wc = cross.map((_, i) => rng.pick(i === 0 ? [12.5, 13] : [10, 10.5])); // v0.7.2: 1ª transversal é avenida (antes 7–8 m)
   const roads: Road[] = [
-    ...zRoads.map((r) => ({ axis: 'z' as const, dir: r.dir, x0: r.x0, x1: r.x1, z0, z1 })),
-    ...cross.map((c, i) => ({ axis: 'x' as const, dir: (i % 2 ? 1 : -1) as 1 | -1, x0: -B, x1: B, z0: c - wc[i] / 2, z1: c + wc[i] / 2 })),
+    ...zRoads.map((r) => ({ axis: 'z' as const, dir: r.dir, x0: r.x0, x1: r.x1, z0, z1, ...(r.lanes ? { lanes: r.lanes } : {}) })),
+    ...cross.map((c, i) => ({ axis: 'x' as const, dir: (i % 2 ? 1 : -1) as 1 | -1, x0: -B, x1: B, z0: c - wc[i] / 2, z1: c + wc[i] / 2, ...(i === 0 ? { lanes: 2 as const } : {}) })),
   ];
   const xEdges = [-B, ...zRoads.flatMap((r) => [r.x0, r.x1]), B];
   const zEdges = [z0, ...cross.flatMap((c, i) => [c - wc[i] / 2, c + wc[i] / 2]), z1];

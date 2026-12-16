@@ -6,7 +6,7 @@ import { headlightGeo, headlightMaterial } from '../world/nightLights';
 import type { Vehicle } from './vehicle';
 import type { Agent } from '../ai/traffic';
 import { lightFor } from '../ai/traffic';
-import type { RoadNet, Axis } from '../world/roadnet';
+import { type RoadNet, type Axis, roadDirs } from '../world/roadnet';
 import type { CollisionWorld } from '../world/collision';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -125,13 +125,14 @@ export class SignalView {
     const poleG = mergeGeometries([box(0.12, 3.2, 0.12, 0, 1.6, 0), box(0.12, 0.12, 1.6, 0, 3.1, -0.8), box(0.3, 0.95, 0.34, 0, 2.7, -1.5), box(0.04, 1.1, 0.5, 0.17, 2.7, -1.5)]);
     const lampG = new THREE.CircleGeometry(0.1, 12);
     const spots: { x: number; z: number; yaw: number; axis: Axis }[] = [];
-    for (const r of net.v) for (const h of net.h) {
-      const yaw = r.dir > 0 ? Math.PI : 0; const rx = Math.cos(yaw); // poste à direita do motorista, antes do cruzamento
-      spots.push({ x: r.c + rx * (r.half + 0.7), z: h.c - r.dir * (h.half + 1.2), yaw, axis: 'v' });
+    // v0.7.3: avenidas de mão dupla têm um semáforo por sentido
+    for (const r of net.v) for (const h of net.h) for (const dir of roadDirs(r)) {
+      const yaw = dir > 0 ? Math.PI : 0; const rx = Math.cos(yaw); // poste à direita do motorista, antes do cruzamento
+      spots.push({ x: r.c + rx * (r.half + 0.7), z: h.c - dir * (h.half + 1.2), yaw, axis: 'v' });
     }
-    for (const h of net.h) for (const r of net.v) {
-      const yaw = h.dir > 0 ? -Math.PI / 2 : Math.PI / 2; const rz = -Math.sin(yaw);
-      spots.push({ x: r.c - h.dir * (r.half + 1.2), z: h.c + rz * (h.half + 0.7), yaw, axis: 'h' });
+    for (const h of net.h) for (const r of net.v) for (const dir of roadDirs(h)) {
+      const yaw = dir > 0 ? -Math.PI / 2 : Math.PI / 2; const rz = -Math.sin(yaw);
+      spots.push({ x: r.c - dir * (r.half + 1.2), z: h.c + rz * (h.half + 0.7), yaw, axis: 'h' });
     }
     const poles = new THREE.InstancedMesh(poleG, new THREE.MeshStandardMaterial({ color: 0x2c3034, roughness: 0.6, metalness: 0.5 }), spots.length);
     poles.castShadow = true; poles.receiveShadow = true;

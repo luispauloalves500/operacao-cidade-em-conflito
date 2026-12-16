@@ -166,7 +166,7 @@ describe('CP04 · GPS respeita mão única', () => {
       const r = route(net, a.x, a.z, b.x, b.z, true); const pts = r.points;
       for (let i = 2; i < pts.length - 1; i++) { // ignora o trecho de saída e o de chegada (fora da rua)
         const [x0, z0] = pts[i - 1], [x1, z1] = pts[i]; const v = net.v.find((q) => Math.abs(q.c - x0) < 0.1 && Math.abs(q.c - x1) < 0.1), h = net.h.find((q) => Math.abs(q.c - z0) < 0.1 && Math.abs(q.c - z1) < 0.1);
-        if (v && Math.abs(z1 - z0) > 0.5) expect(Math.sign(z1 - z0)).toBe(v.dir); if (h && Math.abs(x1 - x0) > 0.5) expect(Math.sign(x1 - x0)).toBe(h.dir);
+        if (v && !v.two && Math.abs(z1 - z0) > 0.5) expect(Math.sign(z1 - z0)).toBe(v.dir); if (h && !h.two && Math.abs(x1 - x0) > 0.5) expect(Math.sign(x1 - x0)).toBe(h.dir); // v0.7.3: avenidas são de mão dupla
       }
       expect(r.length).toBeGreaterThanOrEqual(route(net, a.x, a.z, b.x, b.z, false).length - 0.01);
     }

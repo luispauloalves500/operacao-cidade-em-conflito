@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { generateLayout, SIDEWALK_H, type Layout } from '../../src/world/layout';
 import { CollisionWorld } from '../../src/world/collision';
-import { buildRoadNet, route, nearestRoadPoint } from '../../src/world/roadnet';
+import { buildRoadNet, route, nearestRoadPoint, roadDirs } from '../../src/world/roadnet';
 import { Vehicle, CAR } from '../../src/vehicles/vehicle';
 import { Traffic, lightFor, roadYaw } from '../../src/ai/traffic';
 import { Peds, buildPedGraph } from '../../src/ai/peds';
@@ -91,8 +91,9 @@ describe('Trânsito', () => {
     const tr = new Traffic(net, 12); const viewer = { x: 0, z: 0, fx: 0, fz: -1 };
     for (let i = 0; i < 600; i++) tr.update(1 / 30, { time: i / 30, obstacles: [], siren: null, viewer, nearDist: 1000 });
     for (const a of tr.active) {
-      const r = tr.road(a.axis, a.idx); expect(a.dir).toBe(r.dir); expect(a.yaw).toBeCloseTo(roadYaw(a.axis, a.dir));
-      if (a.axis === 'v') expect(Math.abs(a.x - r.c)).toBeLessThan(1.4); else expect(Math.abs(a.z - r.c)).toBeLessThan(1.4);
+      const r = tr.road(a.axis, a.idx); expect(roadDirs(r)).toContain(a.dir); expect(a.yaw).toBeCloseTo(roadYaw(a.axis, a.dir));
+      // v0.7.3: mão única = eixo da rua; avenida de mão dupla = centro da faixa à direita do motorista
+      const lane = r.two ? r.half - 0.4 : 1.4; if (a.axis === 'v') expect(Math.abs(a.x - r.c)).toBeLessThan(lane); else expect(Math.abs(a.z - r.c)).toBeLessThan(lane);
       expect(Math.abs(a.x)).toBeLessThanOrEqual(L.bounds); expect(Math.abs(a.z)).toBeLessThanOrEqual(L.bounds);
     }
     expect(tr.active.some((a) => a.speed > 3)).toBe(true);

@@ -2,7 +2,7 @@
  *  freiam para obstáculos (pedestres, jogador, viatura), abrem passagem para a sirene, LOD de simulação e reposição
  *  fora da vista do jogador (não "somem" na frente dele). Puro, testável. */
 import { Rng } from '../util/rng';
-import type { RoadNet, Axis } from '../world/roadnet';
+import { type RoadNet, type Axis, laneOffset, roadDirs } from '../world/roadnet';
 
 export function roadYaw(axis: Axis, dir: number): number { return axis === 'v' ? (dir > 0 ? Math.PI : 0) : (dir > 0 ? -Math.PI / 2 : Math.PI / 2); }
 export type Light = 'green' | 'yellow' | 'red';
@@ -17,7 +17,7 @@ export function lightFor(axis: Axis, t: number): Light {
 export interface Agent {
   id: number; axis: Axis; idx: number; s: number; dir: 1 | -1; speed: number; maxSpeed: number;
   x: number; z: number; yaw: number; visYaw: number; lateral: number; color: number;
-  state: 'drive' | 'hit'; timer: number; honk: number; honkEvent: boolean; lastCross: number; active: boolean; acc: number;
+  state: 'drive' | 'hit'; timer: number; /** v0.7.3: faixa (0 = junto ao eixo, 1 = junto ao meio-fio) nas avenidas de mão dupla */ lane: number; laneCd: number; laneChanges: number; honk: number; honkEvent: boolean; lastCross: number; active: boolean; acc: number;
 }
 export interface Obstacle { x: number; z: number; r: number; }
 export interface TrafficCtx { recycle?: number; time: number; obstacles: Obstacle[]; siren: { x: number; z: number; fx: number; fz: number } | null; viewer: { x: number; z: number; fx: number; fz: number }; nearDist: number; }
@@ -32,7 +32,7 @@ export class Traffic {
     for (let i = 0; i < count; i++) { const a = this.blank(i); this.agents.push(a); this.spawn(a, null); }
   }
   private blank(id: number): Agent {
-    return { id, axis: 'v', idx: 0, s: 0, dir: 1, speed: 0, maxSpeed: this.rng.range(7.5, 10.5), x: 0, z: 0, yaw: 0, visYaw: 0, lateral: 0, color: this.rng.pick(COLORS), state: 'drive', timer: 0, honk: 0, honkEvent: false, lastCross: NaN, active: true, acc: 0 };
+    return { id, axis: 'v', idx: 0, s: 0, dir: 1, speed: 0, maxSpeed: this.rng.range(7.5, 10.5), x: 0, z: 0, yaw: 0, visYaw: 0, lateral: 0, color: this.rng.pick(COLORS), state: 'drive', timer: 0, lane: 0, laneCd: 0, laneChanges: 0, honk: 0, honkEvent: false, lastCross: NaN, active: true, acc: 0 };
   }
   /** Ajusta a quantidade ativa (perfil gráfico). */
   setCount(n: number): void {
@@ -61,7 +61,8 @@ export class Traffic {
         if (viewer.fx !== undefined && d < 110 && (dx * viewer.fx + dz * (viewer.fz ?? 0)) / d > 0.25) continue; // nunca surge à vista
       }
       if (this.agents.some((o) => o !== a && o.active && Math.hypot(o.x - x, o.z - z) < 12)) continue;
-      a.axis = axis; a.idx = idx; a.s = s; a.dir = list[idx].dir; a.speed = 0; a.lateral = 0; a.state = 'drive'; a.timer = 0; a.lastCross = NaN;
+      if (list[idx].two && cs.some((c) => Math.abs(c - s) < 14)) continue;
+      const dirs = roadDirs(list[idx]); a.axis = axis; a.idx = idx; a.s = s; a.dir = this.rng.pick(dirs); a.lane = list[idx].two ? this.rng.int(0, 1) : 0; a.speed = 0; a.lateral = laneOffset(list[idx], a.lane); a.state = 'drive'; a.timer = 0; a.lastCross = NaN;
       a.yaw = a.visYaw = roadYaw(axis, a.dir); this.place(a); return true;
     }
     return false;
@@ -103,12 +104,27 @@ export class Traffic {
       }
     }
     // carro da frente (mesma rua e sentido)
-    const fx = -Math.sin(a.yaw), fz = -Math.cos(a.yaw);
+    const fx = -Math.sin(a.yaw), fz = -Math.cos(a.yaw); const free = target; let leadV = Infinity, leadD = Infinity;
     for (const o of this.agents) {
       if (o === a || !o.active) continue;
       const dx = o.x - a.x, dz = o.z - a.z; const ahead = dx * fx + dz * fz; if (ahead <= 0 || ahead > 30) continue;
       const side = Math.abs(dx * -fz + dz * fx); if (side > 2.2) continue;
+      if (ahead < leadD) { leadD = ahead; leadV = o.speed; }
       target = Math.min(target, Math.sqrt(2 * DECEL * Math.max(0, ahead - GAP)));
+    }
+    // v0.7.3: troca de faixa na avenida (ultrapassa o lento da frente ou volta para a direita), se a outra faixa estiver livre
+    const myRoad = this.road(a.axis, a.idx); a.laneCd = Math.max(0, a.laneCd - dt);
+    if (myRoad.two && a.laneCd <= 0 && !far) {
+      const other = 1 - a.lane; const blocked = leadD < 22 && leadV < free * 0.6 && target < free * 0.8; const drift = this.rng.chance(dt * 0.04);
+      const near = cross.some((r) => Math.abs(r.c - a.s) < r.half + 9);
+      if ((blocked || drift) && !near) {
+        const want = laneOffset(myRoad, other); let clear = true;
+        for (const o of this.agents) {
+          if (o === a || !o.active || o.axis !== a.axis || o.idx !== a.idx || o.dir !== a.dir) continue;
+          const d = (o.s - a.s) * a.dir; if (d > -9 && d < 14 && Math.abs(o.lateral - want) < 1.6) { clear = false; break; }
+        }
+        if (clear) { a.lane = other; a.laneCd = 5; a.laneChanges++; } else a.laneCd = 1;
+      }
     }
     // obstáculos na faixa (pedestres, jogador a pé, viatura)
     if (!far) for (const o of ctx.obstacles) {
@@ -123,7 +139,7 @@ export class Traffic {
       const sameWay = fx * ctx.siren.fx + fz * ctx.siren.fz > 0.5; const lat = Math.abs(dx * -ctx.siren.fz + dz * ctx.siren.fx);
       if (sameWay && behind > 0 && behind < 32 && lat < 3.5) { latT = 0.7; target = Math.min(target, 2.5); }
     }
-    a.lateral += (latT - a.lateral) * Math.min(1, dt * 1.5);
+    a.lateral += (laneOffset(myRoad, a.lane) + latT - a.lateral) * Math.min(1, dt * 1.5);
     a.speed = a.speed < target ? Math.min(target, a.speed + ACCEL * dt) : Math.max(target, a.speed - DECEL * dt);
     const prevS = a.s; a.s += a.speed * a.dir * dt;
     // cruzou o centro de um cruzamento: segue ou vira para a via transversal (no sentido dela)
@@ -133,11 +149,15 @@ export class Traffic {
         a.lastCross = c;
         const tr = cross[i]; const mine = this.road(a.axis, a.idx);
         const aheadLeft = cross.some((r) => (r.c - c) * a.dir > 1);
-        const crossAhead = (a.axis === 'v' ? this.net.v : this.net.h).some((r) => (r.c - mine.c) * tr.dir > 1);
-        const turn = crossAhead && (!aheadLeft || this.rng.chance(0.35));
+        const par = a.axis === 'v' ? this.net.v : this.net.h;
+        const dirs = roadDirs(tr).filter((d) => par.some((r) => (r.c - mine.c) * d > 1));
+        const turn = dirs.length > 0 && (!aheadLeft || this.rng.chance(0.35));
         if (turn) {
-          const over = Math.abs(a.s - c);
-          a.axis = a.axis === 'v' ? 'h' : 'v'; a.idx = i; a.dir = tr.dir; a.s = mine.c + tr.dir * over; a.lastCross = mine.c;
+          const over = Math.abs(a.s - c); const nd = this.rng.pick(dirs);
+          // conversão à direita entra na faixa do meio-fio; à esquerda, na faixa do eixo
+          const fyaw = roadYaw(a.axis, a.dir), tyaw = roadYaw(a.axis === 'v' ? 'h' : 'v', nd); let dyaw = tyaw - fyaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+          a.axis = a.axis === 'v' ? 'h' : 'v'; a.idx = i; a.dir = nd; a.s = mine.c + nd * over; a.lastCross = mine.c;
+          a.lane = tr.two ? (dyaw < 0 ? 1 : 0) : 0; a.laneCd = 3;
           a.speed *= 0.7;
         }
         break;
