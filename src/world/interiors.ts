@@ -96,7 +96,7 @@ export class Interiors {
     for (const i of this.loaded.keys()) { const d = rectDist(x, z, this.plans[i].inner); if (d < bd) { bd = d; best = i; } }
     if (best < 0) { this.light.intensity = 0; return; } // nunca "visible = false": mudaria o nº de luzes e recompilaria os shaders
     const p = this.plans[best]; const up = p.lights.length > 1 && y > SIDEWALK_H + IN_H - 0.5 ? p.lights[1] : p.lights[0];
-    this.light.position.set(up.x, up.y, up.z); this.light.intensity = (p.kind === 'deposito' ? 26 : p.kind === 'farmacia' ? 8 : 12) * (bd > 0 ? Math.max(0, 1 - bd / 6) : 1);
+    this.light.position.set(up.x, up.y, up.z); this.light.intensity = (p.kind === 'deposito' ? 26 : p.kind === 'oficina' ? 18 : p.kind === 'farmacia' ? 8 : 12) * (bd > 0 ? Math.max(0, 1 - bd / 6) : 1);
   }
   private load(i: number): void {
     const p = this.plans[i]; const g = new GeoBuilder(), e = new GeoBuilder();

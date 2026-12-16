@@ -42,7 +42,7 @@ describe('v0.7.2 · ruas mais largas', () => {
 describe('v0.7.2 · interiores visitáveis', () => {
   const plans: InteriorPlan[] = [...L.interiors, ...E.interiors].map((q) => planInterior(q.b, q.kind, q.name));
   it('5 interiores: mercadinho (assalto), padaria/bar, farmácia, prédio com 2 aptos e depósito industrial', () => {
-    expect(plans.map((p) => p.kind).sort()).toEqual(['bar', 'deposito', 'farmacia', 'mercadinho', 'predio']);
+    for (const k of ['bar', 'deposito', 'farmacia', 'mercadinho', 'predio']) expect(plans.filter((p) => p.kind === k).length).toBe(1); // v0.7.3: +3 interiores (ver v073.test)
     const m = plans.find((p) => p.kind === 'mercadinho')!; const f = facadeOf(m.b, ''); expect(Math.hypot(f.x - L.incident.x, f.z - L.incident.z)).toBeLessThan(0.01);
     expect(plans.find((p) => p.kind === 'farmacia')!.b.shop).toBe(2); expect(plans.find((p) => p.kind === 'predio')!.b.floors).toBeGreaterThanOrEqual(3);
   });

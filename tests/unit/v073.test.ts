@@ -69,3 +69,21 @@ describe('v0.7.3 · interiores', () => {
     const d = it.stairLink(a.x, a.y, a.z, p.spots.inside.x, 0.15, p.spots.inside.z)!; expect(d.x).toBeCloseTo(st.door.x); // descer: porta → topo → pé
   });
 });
+
+import { planInterior } from '../../src/world/interiorPlan';
+import { facadeOf } from '../../src/world/layout';
+describe('v0.7.3 · novos interiores', () => {
+  const all = [...L.interiors, ...generateExpansion(L).interiors]; const plans = all.map((q) => planInterior(q.b, q.kind, q.name));
+  it('8 interiores: + barbearia, lanchonete e oficina (Setor Industrial), espalhados ≥ 22 m', () => {
+    expect(new Set(plans.map((p) => p.kind)).size).toBe(8);
+    for (const k of ['barbearia', 'lanchonete', 'oficina']) expect(plans.filter((p) => p.kind === k).length).toBe(1);
+    expect(plans.find((p) => p.kind === 'oficina')!.b.z0).toBeGreaterThan(L.bounds);
+    const f = plans.map((p) => facadeOf(p.b, '')); for (let i = 0; i < f.length; i++) for (let j = i + 1; j < f.length; j++) expect(Math.hypot(f[i].x - f[j].x, f[i].z - f[j].z)).toBeGreaterThan(21.9);
+  });
+  it('cada novo interior tem atendente + cliente(s), mobília com colisão e luz', () => {
+    for (const p of plans.filter((q) => ['barbearia', 'lanchonete', 'oficina'].includes(q.kind))) {
+      expect(p.npcs.filter((n) => n.role === 'clerk').length).toBe(1); expect(p.npcs.length).toBeGreaterThanOrEqual(2);
+      expect(p.boxes.filter((b) => b.col && b.tag !== 'parede').length).toBeGreaterThanOrEqual(4); expect(p.lights.length).toBeGreaterThanOrEqual(1);
+    }
+  });
+});

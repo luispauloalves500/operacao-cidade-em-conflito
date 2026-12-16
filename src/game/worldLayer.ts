@@ -85,7 +85,7 @@ export class WorldLayer {
     const indoor = (g.interiors?.plans ?? []).map((q, i) => ({ i, d: Math.hypot((q.door.x0 + q.door.x1) / 2 - p.x, (q.door.z0 + q.door.z1) / 2 - p.z) })).filter((q) => q.d > 30 && q.d < 110);
     if (indoor.length && (force === 'roubo' || (!force && this.rng.next() < 0.3))) {
       const q = indoor[this.rng.int(0, indoor.length - 1)]; const site = this.interiorSite(q.i); const region = this.regionAt(site.x, site.z);
-      const shop = g.interiors.plans[q.i].kind !== 'predio' && g.interiors.plans[q.i].kind !== 'deposito';
+      const k = g.interiors.plans[q.i].kind; const shop = k !== 'predio' && k !== 'deposito' && k !== 'oficina'; // v0.7.3: barbearia e lanchonete também têm roubo
       return { sub: force ?? pickIndoorEvent(this.rng, this.hour, g.career.c.regions[region], shop), site, region };
     }
     if (!cands.length) return null;

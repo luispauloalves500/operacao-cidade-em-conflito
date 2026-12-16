@@ -4,7 +4,7 @@
  *  Eixos locais: o = profundidade (da fachada para dentro), t = lateral (ao longo da fachada). */
 import { SIDEWALK_H, facadeOf, interiorFits, type Building, type Rect, type InteriorKind } from './layout';
 export type { InteriorKind };
-export const INTERIOR_LABEL: Record<InteriorKind, string> = { bar: 'Padaria / bar', farmacia: 'Farmácia', mercadinho: 'Mercadinho', predio: 'Prédio residencial (portaria + 2 apartamentos)', deposito: 'Escritório do depósito industrial' };
+export const INTERIOR_LABEL: Record<InteriorKind, string> = { bar: 'Padaria / bar', farmacia: 'Farmácia', mercadinho: 'Mercadinho', predio: 'Prédio residencial (portaria + 2 apartamentos)', barbearia: 'Salão / barbearia', lanchonete: 'Lanchonete', oficina: 'Oficina mecânica', deposito: 'Escritório do depósito industrial' };
 export interface IBox { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; c: number; col?: boolean; tag?: string; f?: string; emi?: boolean; }
 export interface P3 { x: number; y: number; z: number; }
 /** v0.7.3: pessoas do interior (atendente/cliente) são NPCs com reação a tiros — não fazem parte da malha estática. */
@@ -20,7 +20,8 @@ export interface InteriorPlan {
   spots: { outside: P3; inside: P3; counter: P3; clerk: P3; robber: P3; victim: P3; deep: P3; up?: P3; apt?: P3[] };
 }
 export const IN_H = 3, WALL_T = 0.25;
-const DOOR_W: Record<InteriorKind, number> = { bar: 1.8, farmacia: 1.8, mercadinho: 2.0, predio: 1.6, deposito: 2.6 };
+const DOOR_W: Record<InteriorKind, number> = { bar: 1.8, farmacia: 1.8, mercadinho: 2.0, predio: 1.6, deposito: 2.6, barbearia: 1.6, lanchonete: 2.0, oficina: 3.4 };
+const doorH = (k: InteriorKind) => (k === 'deposito' ? 3.2 : k === 'oficina' ? 2.9 : 2.35);
 
 export function planInterior(b: Building, kind: InteriorKind, name: string): InteriorPlan {
   const s = facadeOf(b, name); const W = s.w!, D = s.d!; const y0 = SIDEWALK_H; const T = WALL_T;
@@ -36,11 +37,11 @@ export function planInterior(b: Building, kind: InteriorKind, name: string): Int
   const faceOf = (dO: number, dT: number) => { const x = -s.nx * dO - s.nz * dT, z = -s.nz * dO + s.nx * dT; return Math.abs(x) > Math.abs(z) ? (x > 0 ? 'E' : 'W') : (z > 0 ? 'S' : 'N'); };
   const allBut = (dO: number, dT: number) => 'NSEWTB'.replace(faceOf(dO, dT), '');
   const hollowFloors = kind === 'predio' ? 2 : kind === 'deposito' ? b.floors : 1;
-  const HH = hollowFloors * IN_H; const top = y0 + HH; const dw = DOOR_W[kind]; const dh = kind === 'deposito' ? 3.2 : 2.35;
+  const HH = hollowFloors * IN_H; const top = y0 + HH; const dw = DOOR_W[kind]; const dh = doorH(kind);
   const L = W / 2 - T, Dd = D - T; // faces internas
   const palette: Record<InteriorKind, { wall: number; floor: number; ceil: number }> = {
     bar: { wall: 0xe9dcc0, floor: 0x9a7a58, ceil: 0xf2eee6 }, farmacia: { wall: 0xcfdcd6, floor: 0xa9b3ad, ceil: 0xe2e6e3 } /* v0.7.3: menos estourada */,
-    mercadinho: { wall: 0xe8e4d2, floor: 0xbfb8a6, ceil: 0xf4f2ec }, predio: { wall: 0xe6dfcf, floor: 0x8e8a80, ceil: 0xf2efe8 }, deposito: { wall: 0xb9b6ad, floor: 0x7c7a74, ceil: 0x9a978e },
+    mercadinho: { wall: 0xe8e4d2, floor: 0xbfb8a6, ceil: 0xf4f2ec }, barbearia: { wall: 0xd9c7a8, floor: 0xb9b2a8, ceil: 0xefe9df }, lanchonete: { wall: 0xf0d79a, floor: 0xb8574a, ceil: 0xf3efe6 }, oficina: { wall: 0xa9a49a, floor: 0x6f6d68, ceil: 0x8e8b84 }, predio: { wall: 0xe6dfcf, floor: 0x8e8a80, ceil: 0xf2efe8 }, deposito: { wall: 0xb9b6ad, floor: 0x7c7a74, ceil: 0x9a978e },
   };
   const P = palette[kind];
   // ---------- casca: paredes internas com colisão (sem a face externa: a fachada é desenhada pelo bairro) ----------
@@ -141,6 +142,45 @@ export function planInterior(b: Building, kind: InteriorKind, name: string): Int
     { const a = at(sStart - 0.9, t0 + 0.05), q = at(Dd, L - 0.05); stair = { bottom: p3(sStart - 0.6, t0 + sw / 2), top: p3(Dd - land / 2, t0 + sw / 2, yF), band: { x0: Math.min(a.x, q.x), z0: Math.min(a.z, q.z), x1: Math.max(a.x, q.x), z1: Math.max(a.z, q.z) }, yF, door: p3(db0 + 0.47, cw - 0.06, yF) }; }
     lamp(D * 0.35, -0.3, yF - 0.18); lamp((T + mid) / 2, (-L + cw) / 2, y0 + 2 * IN_H); lamp((mid + Dd) / 2, (-L + cw) / 2, y0 + 2 * IN_H);
     lights.push(p3(D * 0.4, 0, yF - 0.5), p3(mid, -0.5, y0 + 2 * IN_H - 0.4));
+  } else if (kind === 'barbearia') {
+    // v0.7.3: salão/barbearia — 2–3 cadeiras de barbeiro diante do espelho, bancada, sofá de espera, caixa na entrada
+    const nC = Math.max(2, Math.min(3, Math.floor((Dd - 2.6) / 1.6))); lb(1.8, Dd - 0.4, -L, -L + 0.5, y0 + 0.8, y0 + 0.9, 0x5d4037, true, 'balcao');
+    lb(1.8, Dd - 0.4, -L, -L + 0.03, y0 + 1.1, y0 + 2.1, 0xcfe8f5, false, 'espelho', { emi: true });
+    for (let k = 0; k < nC; k++) { const o = 2.4 + k * 1.6; lb(o - 0.3, o + 0.3, -L + 0.9, -L + 1.5, y0, y0 + 0.55, 0x222222, true, 'cadeira'); lb(o - 0.3, o + 0.3, -L + 0.85, -L + 1.55, y0 + 0.55, y0 + 0.7, 0xa93226); lb(o - 0.3, o + 0.3, -L + 1.45, -L + 1.6, y0 + 0.7, y0 + 1.4, 0xa93226); }
+    lb(Math.max(2.0, Dd - 2.6), Dd - 0.4, L - 0.7, L - 0.1, y0, y0 + 0.45, 0x2c3e50, true, 'banco'); lb(Math.max(2.0, Dd - 2.6), Dd - 0.4, L - 0.15, L - 0.1, y0 + 0.45, y0 + 0.95, 0x2c3e50);
+    lb(0.7, 1.3, L - 1.3, L - 0.3, y0, y0 + 1.0, 0x6e4b2a, true, 'balcao');
+    lb(Dd - 0.05, Dd, -1.0, 1.0, y0 + 1.2, y0 + 2.0, 0x1b4f72, false, 'quadro', { emi: true }); // poste/quadro de cortes
+    person(2.4, -L + 2.1, 0x111111); spots.clerk = p3(2.4, -L + 2.1); spots.victim = spots.clerk; spots.counter = p3(1.0, L - 1.8);
+    person(2.4, -L + 1.2, 0xecf0f1, true); person(Math.max(2.3, Dd - 1.5), L - 0.45, 0x7d6608, true);
+    spots.robber = p3(Math.min(2.6, D * 0.35), 0.4); spots.deep = p3(Dd - 0.9, 0.3);
+    lamp(D * 0.35, -0.5, top); lamp(D * 0.7, -0.5, top); lights.push(p3(D * 0.5, 0, top - 0.4));
+  } else if (kind === 'lanchonete') {
+    // v0.7.3: lanchonete — balcão comprido com banquetas, chapa e estufa atrás, cardápio luminoso, geladeira, 2 mesas
+    const c0 = -L + 1.6; lb(1.4, Dd - 1.2, c0, c0 + 0.6, y0, y0 + 1.05, 0xb03a2e, true, 'balcao'); lb(1.4, Dd - 1.2, c0 - 0.1, c0 + 0.6, y0 + 1.05, y0 + 1.1, 0xd5d8dc);
+    lb(2.0, 3.4, -L, -L + 0.6, y0, y0 + 0.9, 0x7f8c8d, true, 'chapa'); lb(2.05, 3.35, -L + 0.05, -L + 0.55, y0 + 0.9, y0 + 0.93, 0x2c2c2c);
+    lb(Math.min(Dd - 1.4, 3.8), Math.min(Dd - 0.6, 4.6), -L, -L + 0.6, y0, y0 + 1.9, 0xecf0f1, true, 'geladeira');
+    lb(1.6, Math.min(Dd - 0.4, 4.2), -L, -L + 0.03, y0 + 1.6, y0 + 2.3, 0xf7dc6f, false, 'cardapio', { emi: true });
+    lb(1.6, 2.6, c0 + 0.05, c0 + 0.5, y0 + 1.1, y0 + 1.5, 0xfdebd0, false, 'estufa', { emi: true });
+    for (let k = 0; k < 4; k++) { const o = 1.9 + k * 0.9; if (o > Dd - 1.5) break; lb(o - 0.17, o + 0.17, c0 + 0.85, c0 + 1.19, y0, y0 + 0.72, 0xd4ac0d, true, 'banco'); }
+    const tabs = [[2.4, L - 1.0], [Math.min(Dd - 1.2, 4.6), L - 1.0]];
+    tabs.forEach(([o, t], i) => { lb(o - 0.4, o + 0.4, t - 0.4, t + 0.4, y0, y0 + 0.75, 0xfdfefe, true, 'mesa'); for (const d of [-0.65, 0.65]) lb(o + d - 0.2, o + d + 0.2, t - 0.2, t + 0.2, y0, y0 + 0.45, 0xc0392b, false); if (i === 0) person(o - 0.65, t, 0x5b2c6f, true); });
+    person(2.6, -L + 1.0, 0xfdfefe); spots.clerk = p3(2.6, -L + 1.0); spots.victim = spots.clerk; spots.counter = p3(2.6, c0 + 1.6);
+    person(3.0, c0 + 1.5, 0x117a65);
+    spots.robber = p3(Math.min(2.2, D * 0.35), 0.3); spots.deep = p3(Dd - 0.9, 0.2);
+    lamp(D * 0.3, 0, top); lamp(D * 0.68, 0, top); lights.push(p3(D * 0.5, 0, top - 0.4));
+  } else if (kind === 'oficina') {
+    // v0.7.3: oficina mecânica — porta larga, elevador com carro, bancada de ferramentas, pneus, tambores de óleo, balcão
+    const cx = Math.min(D * 0.55, Dd - 3.2); lb(cx - 2.2, cx + 2.2, -1.6, -1.4, y0, y0 + 0.12, 0xf1c40f, false); lb(cx - 2.2, cx + 2.2, 1.4, 1.6, y0, y0 + 0.12, 0xf1c40f, false);
+    lb(cx - 2.0, cx + 2.0, -0.9, 0.9, y0 + 1.1, y0 + 1.75, 0x2471a3, true, 'carro'); lb(cx - 1.0, cx + 1.1, -0.8, 0.8, y0 + 1.75, y0 + 2.25, 0x1b4f72, true, 'carro');
+    for (const t of [-1.25, 1.25]) lb(cx - 0.12, cx + 0.12, t - 0.12, t + 0.12, y0, y0 + 1.1, 0xc0392b, true, 'elevador');
+    for (const [o, t] of [[cx - 1.3, -0.95], [cx + 1.3, -0.95], [cx - 1.3, 0.75], [cx + 1.3, 0.75]]) lb(o - 0.33, o + 0.33, t, t + 0.2, y0 + 0.85, y0 + 1.5, 0x111111);
+    lb(Dd - 0.7, Dd, -L + 0.3, L - 2.4, y0, y0 + 0.9, 0x7b241c, true, 'bancada'); lb(Dd - 0.05, Dd, -L + 0.3, L - 2.4, y0 + 1.1, y0 + 2.2, 0x515a5a, false, 'painel');
+    for (let k = 0; k < 4; k++) lb(1.2, 1.9, L - 0.75, L - 0.05, y0 + k * 0.22, y0 + k * 0.22 + 0.2, 0x1c1c1c, k === 0, 'pneu');
+    for (let k = 0; k < 3; k++) lb(Dd - 1.3, Dd - 0.7, L - 0.7 - k * 0.65, L - 0.1 - k * 0.65, y0, y0 + 0.9, k % 2 ? 0x1e8449 : 0x2e4053, true, 'tambor');
+    lb(1.0, 1.6, -L + 0.1, -L + 1.6, y0, y0 + 1.0, 0x6e4b2a, true, 'balcao');
+    person(cx + 2.6, 1.7, 0x1f3a93); spots.clerk = p3(1.3, -L + 2.0); person(1.3, -L + 2.0, 0x6c3483); spots.victim = spots.clerk; spots.counter = p3(2.1, -L + 1.0);
+    spots.robber = p3(Math.max(2.0, cx - 2.6), -0.2); spots.deep = p3(Dd - 1.3, -L + 1.2); spots.inside = p3(1.5, 0.6);
+    lamp(D * 0.3, 0, top); lamp(D * 0.66, 0, top); lights.push(p3(D * 0.5, 0, top - 0.3));
   } else {
     // depósito industrial: porta larga, porta-paletes com caixas, empilhadeira, paletes no chão e um escritório envidraçado no fundo
     const ow = Math.min(5.0, W * 0.38), od = Math.min(4.2, D * 0.35); const oo = Dd - od, ot = -L + ow;
@@ -169,5 +209,5 @@ export function insideOf(p: InteriorPlan, x: number, z: number, m = 0): boolean 
 /** Vão da porta ao longo da fachada (coordenada de mundo x para N/S, z para L/O) — usado pelo bairro para recortar a parede. */
 export function doorSpan(b: Building): { a0: number; a1: number; h: number } {
   const k = b.interior!; const w = DOOR_W[k]; const ns = b.face === 'N' || b.face === 'S'; const mid = ns ? (b.x0 + b.x1) / 2 : (b.z0 + b.z1) / 2;
-  return { a0: mid - w / 2, a1: mid + w / 2, h: k === 'deposito' ? 3.2 : 2.35 };
+  return { a0: mid - w / 2, a1: mid + w / 2, h: doorH(k) };
 }

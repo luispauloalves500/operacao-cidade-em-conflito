@@ -4,7 +4,7 @@ import { Rng } from '../util/rng';
 
 export type Face = 'N' | 'S' | 'E' | 'W';
 export interface Rect { x0: number; z0: number; x1: number; z1: number; }
-export type InteriorKind = 'bar' | 'farmacia' | 'mercadinho' | 'predio' | 'deposito';
+export type InteriorKind = 'bar' | 'farmacia' | 'mercadinho' | 'predio' | 'deposito' | /** v0.7.3 */ 'barbearia' | 'lanchonete' | 'oficina';
 export interface Building extends Rect { special?: 'batalhao' | 'garagem' | 'galpao' | 'residencia'; /** v0.7.2: prédio com interior visitável */ interior?: InteriorKind; floors: number; style: 'reboco' | 'tijolo'; color: number; face: Face; shop: number; tank: boolean; rebar: boolean; balcony: boolean; ac: number; }
 /** dir: mão única (+1 = sentido crescente do eixo da rua). Ruas estreitas da Vila são de mão única. */
 export interface Road extends Rect { axis: 'x' | 'z'; dir: 1 | -1; /** v0.7.3: avenidas de mão dupla com 2 faixas por sentido (dir = sentido de referência) */ lanes?: 2; }
@@ -170,10 +170,13 @@ function pickInteriors(L: Layout, store: Building | null, bx: number, bz: number
   shopPick('bar', [0, 3, 7], 3); shopPick('farmacia', [2], 2);
   const res = L.buildings.filter((b) => b.shop < 0 && b.floors >= 2 && ok(b, 'predio') && dist(b) > 30 && dist(b) < 170).sort((a, b) => dist(a) - dist(b))[0];
   if (res) { res.floors = Math.max(3, res.floors); res.balcony = true; mark(res, 'predio', 'EDIFÍCIO ESPERANÇA'); }
+  // v0.7.3: mais interiores, espalhados (≥ 22 m entre si): salão/barbearia e lanchonete
+  shopPick('barbearia', [6], 6); shopPick('lanchonete', [7, 4], 7);
 }
 /** Requisitos mínimos de planta por tipo (lado da fachada W × profundidade D). */
 export function interiorFits(kind: InteriorKind, W: number, D: number): boolean {
   if (kind === 'deposito') return W >= 10 && D >= 9.5;
+  if (kind === 'oficina') return W >= 8 && D >= 8.5;
   if (kind === 'predio') return W >= 7 && W <= 13 && D >= 8.6 && D <= 15;
   if (kind === 'mercadinho') return W >= 7 && D >= 8;
   return W >= 6 && D >= 7.5;

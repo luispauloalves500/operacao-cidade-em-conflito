@@ -8,7 +8,7 @@ export interface Sector {
   id: number; name: string; rect: Rect; cx: number; cz: number;
   roads: Road[]; blocks: Rect[]; buildings: Building[]; lamps: PropXZ[]; walls: (Rect & { h: number })[]; cars: (PropXZ & { color: number })[];
 }
-export interface Expansion { B: number; z0: number; z1: number; sectors: Sector[]; roads: Road[]; /** v0.7.2: depósito com escritório visitável */ interiors: { kind: 'deposito'; name: string; b: Building }[]; }
+export interface Expansion { B: number; z0: number; z1: number; sectors: Sector[]; roads: Road[]; /** v0.7.2: depósito com escritório visitável */ interiors: { kind: 'deposito' | 'oficina'; name: string; b: Building }[]; }
 const CAR_COLORS = [0x9a9a9a, 0x1c1c1c, 0xe8e8e8, 0x7a1f1f, 0x2c3e50, 0x5d6d3a, 0x8a6d3b];
 const IND = [0x9aa0a0, 0x8a8f86, 0xa59f8c, 0x7f8a92, 0xb0a896];
 const clip = (r: Rect, c: Rect): Rect | null => { const o = { x0: Math.max(r.x0, c.x0), z0: Math.max(r.z0, c.z0), x1: Math.min(r.x1, c.x1), z1: Math.min(r.z1, c.z1) }; return o.x1 - o.x0 > 0.01 && o.z1 - o.z0 > 0.01 ? o : null; };
@@ -43,6 +43,9 @@ export function generateExpansion(L: Layout, seed = 7707): Expansion {
   const interiors: Expansion['interiors'] = [];
   const dep = tmp.buildings.filter((b) => { const f = facadeOf(b, ''); return interiorFits('deposito', f.w!, f.d!) && b.x0 > -B + 4 && b.x1 < B - 4; }).sort((a, b) => a.z0 - b.z0)[0];
   if (dep) { dep.interior = 'deposito'; dep.floors = Math.max(2, dep.floors); dep.shop = -1; dep.style = 'tijolo'; dep.balcony = false; interiors.push({ kind: 'deposito', name: 'DEPÓSITO GUANABARA', b: dep }); }
+  // v0.7.3: oficina mecânica no Setor Industrial (loja de frente para a rua, longe do depósito)
+  const ofi = tmp.buildings.filter((b) => { const f = facadeOf(b, ''); return b !== dep && !b.interior && interiorFits('oficina', f.w!, f.d!) && f.w! <= 16 && b.x0 > -B + 4 && b.x1 < B - 4 && (!dep || Math.hypot(f.x - facadeOf(dep, '').x, f.z - facadeOf(dep, '').z) > 40) && f.z < z0 + 150; }).sort((a, b) => a.z0 - b.z0)[0];
+  if (ofi) { ofi.interior = 'oficina'; ofi.shop = 5; ofi.balcony = false; interiors.push({ kind: 'oficina', name: 'OFICINA DOIS IRMÃOS', b: ofi }); }
   const lamps: PropXZ[] = []; const cars: (PropXZ & { color: number })[] = [];
   const crossAt = (a: number, list: number[], hw = 7) => list.some((c) => Math.abs(a - c) < hw);
   for (const r of roads) {
