@@ -9,7 +9,7 @@ export interface MenuCallbacks {
 type ScreenId = 'main' | 'options' | 'controls' | 'credits' | 'pause' | 'bench' | 'armory' | 'report' | 'career' | 'shop' | 'regions' | 'none';
 export interface Row { id: string; label: string; value?: () => string; confirm?: () => void; left?: () => void; right?: () => void; disabled?: () => boolean; }
 
-export const VERSION = 'v0.7.3 · mundo vivo';
+export const VERSION = 'v0.7.4 · LOD, pessoas e carros';
 export class Menu {
   readonly nav = new MenuNav();
   screen: ScreenId = 'none'; private prev: ScreenId = 'main';
@@ -73,7 +73,7 @@ export class Menu {
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'credits') {
       title = '<h2>Créditos</h2>'; onBack = back;
-      body = `<p class="text">Operação: Cidade em Conflito — versão v0.7.3 (avenidas de 2 faixas, interiores vivos e a Orla do Porto), sobre o CP07 (Mundo dinâmico).<br>Projeto e direção: Luis Paulo Alves.<br>
+      body = `<p class="text">Operação: Cidade em Conflito — versão v0.7.4 (LOD unificado, pessoas e fardas novas, carros novos e trânsito entre os setores), sobre o CP07 (Mundo dinâmico).<br>Projeto e direção: Luis Paulo Alves.<br>
         Santa Guanabara, o Morro do Cruzeiro, a UOE, personagens, marcas, letreiros e armas são fictícios. Gráficos e sons gerados proceduralmente em código, sem recursos de terceiros.<br>Feito com Three.js (licença MIT).</p>`;
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'pause') {

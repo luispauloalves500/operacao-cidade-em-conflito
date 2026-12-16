@@ -158,7 +158,7 @@ export class TrafficView {
       this.sph.set(this.p.set(a.x, 0.8, a.z), 3); if (!frustum.intersectsSphere(this.sph)) continue;
       this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, a.visYaw); this.p.set(a.x, 0, a.z);
       this.m.compose(this.p, this.q, this.s); this.c.setHex(a.color);
-      const t = carTypeFor(a.id); const brake = bt > 0 ? 1 : 0, sl = a.signal === -1 ? 1 : 0, sr = a.signal === 1 ? 1 : 0;
+      const t = carTypeFor(a.body ?? a.id); const brake = bt > 0 ? 1 : 0, sl = a.signal === -1 ? 1 : 0, sr = a.signal === 1 ? 1 : 0;
       if (d > this.nearDist && t !== 'moto') { this.far.setMatrixAt(nf, this.m); this.far.setColorAt(nf, this.c); this.farState.setXYZW(nf, head, brake, 0, 0); nf++; }
       else { const im = this.meshes[t], k = cnt[t]++; im.setMatrixAt(k, this.m); im.setColorAt(k, this.c); this.states[t].setXYZW(k, head, brake, sl, sr); }
       if (t !== 'moto') { this.p.y = 0.025; this.m.compose(this.p, this.q, this.s); this.blobs.setMatrixAt(n, this.m); this.p.y = 0; this.m.compose(this.p, this.q, this.s); this.lights.setMatrixAt(n, this.m); n++; }

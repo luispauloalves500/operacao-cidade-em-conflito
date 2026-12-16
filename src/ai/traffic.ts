@@ -18,7 +18,7 @@ export interface Agent {
   id: number; axis: Axis; idx: number; s: number; dir: 1 | -1; speed: number; maxSpeed: number;
   x: number; z: number; yaw: number; visYaw: number; lateral: number; color: number;
   state: 'drive' | 'hit'; timer: number; /** v0.7.3: faixa (0 = junto ao eixo, 1 = junto ao meio-fio) nas avenidas de mão dupla */ lane: number; laneCd: number; laneChanges: number; honk: number; honkEvent: boolean; lastCross: number; active: boolean; acc: number;
-  /** v0.7.4: conversão decidida antes do cruzamento (para dar seta) e seta acesa (−1 esquerda, 1 direita, 0 nenhuma) */ plan?: { c: number; turn: boolean; nd: 1 | -1 }; signal?: number;
+  /** v0.7.4: conversão decidida antes do cruzamento (para dar seta) e seta acesa (−1 esquerda, 1 direita, 0 nenhuma) */ plan?: { c: number; turn: boolean; nd: 1 | -1 }; signal?: number; /** v0.7.4: id que define a carroceria (passa junto na troca de trânsito) */ body?: number;
 }
 export interface Obstacle { x: number; z: number; r: number; }
 export interface TrafficCtx { recycle?: number; time: number; obstacles: Obstacle[]; siren: { x: number; z: number; fx: number; fz: number } | null; viewer: { x: number; z: number; fx: number; fz: number }; nearDist: number; }
@@ -218,7 +218,7 @@ export class Traffic {
     }
     if (!best) return false;
     const r = (a.axis === 'v' ? t.net.v : t.net.h)[L.idx]; const mine = this.road(a.axis, a.idx);
-    Object.assign(best, { axis: a.axis, idx: L.idx, s: L.s, dir: a.dir, speed: a.speed, maxSpeed: a.maxSpeed, color: a.color, lane: r.two && mine.two ? a.lane : 0, laneCd: 2, state: 'drive', timer: 0, lastCross: NaN, plan: undefined, signal: 0, yaw: a.yaw, visYaw: a.visYaw, acc: 0 });
+    Object.assign(best, { axis: a.axis, idx: L.idx, s: L.s, dir: a.dir, speed: a.speed, maxSpeed: a.maxSpeed, color: a.color, lane: r.two && mine.two ? a.lane : 0, laneCd: 2, state: 'drive', timer: 0, lastCross: NaN, plan: undefined, signal: 0, body: a.body ?? a.id, yaw: a.yaw, visYaw: a.visYaw, acc: 0 });
     best.lateral = laneOffset(r, best.lane); (t as unknown as { place(o: Agent): void }).place(best);
     t.handoffs++; this.handoffs++;
     if (!this.spawn(a, viewer)) this.spawn(a, null);

@@ -53,3 +53,22 @@ describe('v0.7.4 · LOD unificado', () => {
     expect(M.deferred).toBe(0); expect(M.items.map((i) => i.level)).toEqual([0, 0, 2, -1, -1, -1]);
   });
 });
+
+import { carTypeFor, carModel, CAR_TYPES, farCarGeo } from '../../src/vehicles/carModels';
+import { personGeo, civilianLook, OUTFIT, LOOK } from '../../src/ai/pedView';
+
+describe('v0.7.4 · carros e pessoas novos', () => {
+  it('todas as 6 carrocerias aparecem e cada modelo tem rodas, vidro e luzes', () => {
+    const seen = new Set(Array.from({ length: 200 }, (_, i) => carTypeFor(i))); expect(seen.size).toBe(6);
+    for (const t of CAR_TYPES) { const g = carModel(t); const k = new Set(Array.from(g.attributes.aKind.array as Float32Array)); for (const need of [0, 1, 2, 3, 4, 5, 6, 7]) expect(k.has(need)).toBe(true); const tri = g.attributes.position.count / 3; expect(tri).toBeLessThan(2200); }
+    expect(farCarGeo().attributes.position.count / 3).toBeLessThan(60);
+  });
+  it('pessoa: modelo articulado com peças opcionais; UOE ≠ PM; civis variados e determinísticos', () => {
+    const g = personGeo(); const info = g.attributes.aInfo.array as Float32Array; const parts = new Set<number>(), opts = new Set<number>();
+    for (let i = 0; i < info.length; i += 4) { parts.add(info[i]); opts.add(Math.abs(info[i + 3])); }
+    expect([...parts].sort()).toEqual([0, 1, 2, 3, 4]); expect(opts.size).toBeGreaterThanOrEqual(12); expect(g.attributes.position.count / 3).toBeLessThan(2400);
+    expect(OUTFIT.uoe.look).not.toBe(OUTFIT.pm.look); expect((OUTFIT.uoe.look >> LOOK.helmet) & 1).toBe(1); expect((OUTFIT.pm.look >> LOOK.cap) & 1).toBe(1);
+    const looks = new Set(Array.from({ length: 60 }, (_, i) => civilianLook(i).look)); expect(looks.size).toBeGreaterThan(12);
+    expect(civilianLook(7)).toEqual(civilianLook(7));
+  });
+});
