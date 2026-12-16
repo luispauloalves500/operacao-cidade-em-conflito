@@ -796,6 +796,52 @@ try {
   playInfo.v072 = { streets, inside, maxDcIn, maxTriIn, avgDcIn: Math.round(sumDcIn / nIn), colIn, up, unl, nw };
   console.log('V072', JSON.stringify(playInfo.v072));
   }
+  // ===== v0.7.3: mundo — avenidas de 2 faixas, estrada do morro, interiores texturizados, equipe na escada, NPCs reagem =====
+  {
+  const E3 = (fn, a) => page.evaluate(fn, a);
+  await E3(() => { const g = window.__occ; const w = g.world; w.events = false; w.paused = true; w.setHour(15); if (g.mode === 'car') g.exitCar(true); g.tac.occ.phase = 'done'; });
+  // avenidas: 2 faixas por sentido, trânsito nas duas faixas e nos dois sentidos, troca de faixa
+  const lanes = await E3(() => { const g = window.__occ, T = g.traffic; const av = [...g.net.v, ...g.net.h].filter((r) => r.two); const seen = new Set(); const ch0 = T.agents.reduce((s, a) => s + a.laneChanges, 0); let badLat = 0, n = 0;
+    const av0 = g.net.v.find((r) => r.two); Object.assign(g.player.pos, { x: av0.c + av0.half + 2, y: 0.15, z: 0 }); g.world.paused = false;
+    for (let k = 0; k < 40; k++) { g.stepSim(1); for (const a of T.active) { const r = T.road(a.axis, a.idx); if (!r.two || a.state !== 'drive') continue; n++; seen.add(a.dir + ':' + a.lane); const off = (a.axis === 'v' ? a.x - r.c : a.z - r.c); const right = a.axis === 'v' ? -a.dir : a.dir; if (Math.sign(off) !== Math.sign(right) && Math.abs(off) > 0.4) badLat++; } }
+    g.world.paused = true; return { avenues: av.length, widths: av.map((r) => +(r.half * 2).toFixed(1)), combos: [...seen].sort(), samples: n, badLat, changes: T.agents.reduce((s, a) => s + a.laneChanges, 0) - ch0, locals1: [...g.net.v, ...g.net.h].filter((r) => !r.two).length }; });
+  check('v0.7.3: avenidas com 2 faixas por sentido — trânsito usa as 2 faixas nos 2 sentidos, sempre à direita; ruas locais seguem com 1 faixa', lanes.avenues >= 2 && lanes.combos.length >= 3 && lanes.badLat <= Math.max(2, lanes.samples * 0.03) && lanes.locals1 >= 6, JSON.stringify(lanes));
+  await E3(() => { const g = window.__occ; const av = g.net.v.find((r) => r.two); Object.assign(g.player.pos, { x: av.c + av.half + 1.5, y: 0.15, z: 4 }); g.lookAtPoint(av.c - 1, 1, -60); g.tac.squad.bots.forEach((b) => { b.x = av.c + 40; b.z = 40; }); });
+  await frames(12); await page.screenshot({ path: SHOTS + '44-avenida-2-faixas.png' });
+  // estrada do morro: mesma largura da 3ª rua, sem estreitamento na divisa
+  const mr = await E3((convoy) => { const g = window.__occ, m = g.morroL, r = g.layout.roads.filter((q) => q.axis === 'z')[2]; return { roadW: +m.roadW.toFixed(2), street: +(r.x1 - r.x0).toFixed(2), gap: +(g.district.northGap[1] - g.district.northGap[0]).toFixed(2), rx: +m.rx.toFixed(2), cx: +((r.x0 + r.x1) / 2).toFixed(2), convoy }; }, playInfo.cp05?.convoy?.arrived ?? null);
+  check('v0.7.3: estrada do morro alargada (10 m, antes 7 m) — mesma largura e eixo da 3ª rua, rota do blindado continua chegando', mr.roadW >= 9.5 && Math.abs(mr.roadW - mr.street) < 0.01 && Math.abs(mr.rx - mr.cx) < 0.01 && mr.convoy !== false, JSON.stringify(mr));
+  await E3(() => { const g = window.__occ, m = g.morroL; Object.assign(g.player.pos, { x: m.rx, y: 0.15, z: -96 }); g.lookAtPoint(m.rx, 1.5, -150); g.stepSim(0.5); });
+  await frames(14); await page.screenshot({ path: SHOTS + '45-estrada-morro.png' });
+  // interiores texturizados (atlas procedural) e farmácia menos estourada
+  const tx = await E3(() => { const g = window.__occ, it = g.interiors; const i = it.plans.findIndex((p) => p.kind === 'farmacia'); const p = it.plans[i]; const s = p.spots.inside; Object.assign(g.player.pos, { x: s.x, y: s.y, z: s.z }); g.lookAtPoint(p.spots.deep.x, 1.0, p.spots.deep.z); g.stepSim(0.3);
+    const meshes = it.group.children.filter((m) => m.isMesh && m.geometry.attributes.tile); return { map: !!it.mat?.map || !!meshes[0]?.material?.map, tiled: meshes.length, tiles: [...new Set(meshes.flatMap((m) => [...m.geometry.attributes.tile.array]))].sort(), light: +it.light.intensity.toFixed(1) }; });
+  await frames(8); await page.screenshot({ path: SHOTS + '46-interior-texturizado.png' });
+  const px = await page.screenshot({ encoding: 'base64' });
+  const bright = await page.evaluate(async (b64) => { const im = new Image(); im.src = 'data:image/png;base64,' + b64; await im.decode(); const t = document.createElement('canvas'); t.width = 160; t.height = 90; const x = t.getContext('2d'); x.drawImage(im, 0, 0, 160, 90); const d = x.getImageData(0, 0, 160, 90).data; let sat = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 245 && d[i + 1] > 245 && d[i + 2] > 245) sat++; return +(sat / (160 * 90)).toFixed(3); }, px);
+  check('v0.7.3: interiores com textura procedural (piso, reboco, madeira, azulejo) e farmácia sem estourar', tx.map && tx.tiled >= 1 && tx.tiles.length >= 3 && bright < 0.25, JSON.stringify({ ...tx, saturated: bright }));
+  // equipe sobe a escada do prédio pela ligação de navegação entre andares
+  const sq = await E3(() => { const g = window.__occ, it = g.interiors, p = it.plans.find((q) => q.kind === 'predio'); const s = p.spots.inside; Object.assign(g.player.pos, { x: s.x, y: s.y, z: s.z }); g.player.vel = { x: 0, y: 0, z: 0 };
+    g.tac.squad.order('follow'); g.tac.squad.bots.forEach((b, k) => { b.x = s.x + (k - 1) * 0.6; b.z = s.z; b.y = s.y; b.state = 'idle'; b.goal = null; b.path = null; b.pathGoal = null; }); g.stepSim(1);
+    const a = p.spots.apt[1]; Object.assign(g.player.pos, { x: a.x, y: a.y + 0.05, z: a.z }); g.player.vel = { x: 0, y: 0, z: 0 }; const tp0 = g.tac.squad.bots.map((b) => b.teleports);
+    for (let k = 0; k < 20; k++) g.stepSim(1);
+    return { ys: g.tac.squad.bots.map((b) => +b.y.toFixed(2)), up: g.tac.squad.bots.filter((b) => b.y > p.stair.yF - 0.1 && it.at(b.x, b.z, 0.2) >= 0).length, tp: g.tac.squad.bots.reduce((s, b, i) => s + b.teleports - tp0[i], 0), stairs: g.tac.squad.bots.map((b) => +(b.stairs ?? 0).toFixed(1)) }; });
+  await E3(() => { const g = window.__occ, p = g.interiors.plans.find((q) => q.kind === 'predio'); g.lookAtPoint(p.stair.top.x, 3.8, p.stair.top.z); });
+  await frames(8); await page.screenshot({ path: SHOTS + '47-equipe-no-1o-andar.png' });
+  check('v0.7.3: equipe sobe a escada até o 1º andar do Edifício Esperança (A* do térreo + ligação de escada, sem teleporte)', sq.up >= 2 && sq.tp === 0, JSON.stringify(sq));
+  // NPCs do interior reagem a tiros; no roubo a vítima é o atendente
+  const npc = await E3(() => { const g = window.__occ, it = g.interiors; const i = it.plans.findIndex((p) => p.kind === 'mercadinho'), p = it.plans[i]; const s = p.spots.inside; Object.assign(g.player.pos, { x: s.x, y: s.y, z: s.z }); g.stepSim(0.3);
+    const before = it.npcDebug()[i].map((n) => n.state); const n = it.alarm(s.x, s.z, 30); g.stepSim(5); const after = it.npcDebug()[i]; return { before, n, after }; });
+  await frames(6); await page.screenshot({ path: SHOTS + '48-npc-reacao.png' });
+  check('v0.7.3: NPCs do interior reagem a tiros — atendente se abaixa, cliente foge pela porta ou se esconde', npc.before.every((s) => s === 'idle') && npc.n >= 2 && npc.after.some((q) => q.role === 'clerk' && q.state === 'duck' && q.crouch > 0.9) && npc.after.some((q) => q.role === 'customer' && q.state !== 'idle'), JSON.stringify(npc));
+  const rv = await E3(() => { const g = window.__occ, it = g.interiors; const i = it.plans.findIndex((p) => p.kind === 'farmacia'), p = it.plans[i]; g.tac.occ.phase = 'done'; g.tac.backToPatrol(8); g.tac.startEvent('roubo', g.world.interiorSite(i));
+    const s = p.spots.inside; Object.assign(g.player.pos, { x: s.x, y: s.y, z: s.z }); g.stepSim(0.5); const v = g.tac.occ.victims[0]; const c = p.spots.clerk; return { dv: +Math.hypot(v.x - c.x, v.z - c.z).toFixed(2), clerkHidden: it.npcDebug()[i].find((q) => q.role === 'clerk').hidden, name: v.name }; });
+  check('v0.7.3: roubo na loja — a vítima é o(a) atendente (no lugar do caixa; o NPC some para dar lugar à vítima)', rv.dv < 0.6 && rv.clerkHidden, JSON.stringify(rv));
+  await E3(() => { const g = window.__occ; g.tac.occ.phase = 'done'; g.tac.backToPatrol(8); g.world.events = false; g.world.eventT = -1; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); });
+  await frames(5);
+  playInfo.v073 = { lanes, mr, tx, sq, npc, rv };
+  console.log('V073', JSON.stringify(playInfo.v073));
+  }
   // pausa
   await page.keyboard.press('Escape'); await frames(3);
   check('Esc pausa o jogo (pausa real)', await page.evaluate(() => window.__occ.state === 'paused' && window.__occ.menu.screen === 'pause'));
