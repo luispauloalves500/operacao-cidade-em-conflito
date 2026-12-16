@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GeoBuilder } from './builder';
 import { CollisionWorld } from './collision';
 import { SIDEWALK_H, type Layout, type Building, type Face, type PropXZ } from './layout';
+import { doorSpan } from './interiorPlan';
 import type { CityTextures } from './textures';
 import type { GraphicsPreset } from '../core/settings';
 import * as P from './props';
@@ -47,6 +48,8 @@ export class District {
       car: std({ vertexColors: true, roughness: 0.32, metalness: 0.35, envMapIntensity: 1.2 }),
     };
     this.carMaterial = M.car; this.mats = M;
+    // v0.7.2: janelas acesas à noite — máscara (emissiveMap) × sorteio por janela (célula de UV + plano da fachada)
+    for (const m of [M.facade, M.brick, M.shop] as THREE.MeshStandardMaterial[]) { m.emissive.setHex(0x000000); m.emissiveIntensity = 0; m.onBeforeCompile = nightWindows; m.customProgramCacheKey = () => 'occ-night-windows'; }
     const rng = new Rng(layout.seed ^ 0x5eed);
     const B = layout.bounds; const nC = Math.ceil((2 * B) / CHUNK);
     type CB = Record<'facade' | 'brick' | 'shop' | 'roof' | 'sidewalk' | 'sign' | 'detail', GeoBuilder>;
@@ -156,21 +159,37 @@ export class District {
     this.triangles += ((geo.index ? geo.index.count : geo.attributes.position.count) / 3) * items.length;
   }
 
+  /** v0.7.2: nível noturno (0 dia … 1 noite) → janelas acesas (cor quente, ~45% das janelas). */
+  nightLevel = 0;
+  setNight(level: number): void {
+    this.nightLevel = level; const M = this.mats;
+    for (const [m, k] of [[M.facade, 1.7], [M.brick, 1.7], [M.shop, 1.1]] as [THREE.MeshStandardMaterial, number][]) { m.emissive.setHex(level > 0.01 ? 0xffc27a : 0x000000); m.emissiveIntensity = level * k; }
+  }
   /** Público no CP07: os setores do streaming montam prédios com o mesmo gerador. */
-  buildBuilding(bd: Building, cb: Record<string, GeoBuilder>, rng: Rng, tanks: PropItem[]): void {
+  buildBuilding(bd: Building, cb: Record<string, GeoBuilder>, rng: Rng, tanks: PropItem[], collide = true): void {
     const y0 = SIDEWALK_H, top = y0 + bd.floors * FLOOR_H;
     const wallB = bd.style === 'tijolo' ? cb.brick : cb.facade;
     const tint = new THREE.Color(bd.style === 'tijolo' ? 0xffffff : bd.color);
     if (bd.style === 'tijolo') tint.offsetHSL(0, 0, rng.range(-0.06, 0.04));
+    else tint.offsetHSL(((bd.x0 * 13 + bd.z0 * 7) % 10) / 400, 0, ((bd.x0 * 3 + bd.z0 * 11) % 10) / 160 - 0.03); // v0.7.2: mais variação de cor
     const faces: Face[] = ['N', 'S', 'E', 'W'];
+    const door = bd.interior ? doorSpan(bd) : null;
     for (const f of faces) {
       const L = f === 'N' || f === 'S' ? bd.x1 - bd.x0 : bd.z1 - bd.z0;
       const n = Math.max(1, Math.round(L / 3.2)); const u1 = n / 2;
       const isFront = f === bd.face;
+      // v0.7.2: fachada com vão de porta real (interior visitável) — a parede é desenhada em pedaços
+      const put = (b: GeoBuilder, ya: number, yb: number, uv: [number, number, number, number], c: THREE.Color, ao = 1) => {
+        if (!(isFront && door) || ya > y0 + door.h) { b.wall(f, bd.x0, bd.z0, bd.x1, bd.z1, ya, yb, uv, c, ao); return; }
+        wallPieces(b, f, bd, door, ya, yb, uv, c, ao);
+      };
       if (isFront && bd.shop >= 0 && !bd.special) {
         const ns = Math.max(1, Math.round(L / 4));
-        cb.shop.wall(f, bd.x0, bd.z0, bd.x1, bd.z1, y0, y0 + FLOOR_H, [rng.chance(0.5) ? 0 : 0.5, 0, (rng.chance(0.5) ? 0 : 0.5) + ns / 2, 1], tint.clone().lerp(new THREE.Color(0xffffff), 0.6), 0.7);
+        put(cb.shop, y0, y0 + FLOOR_H, [rng.chance(0.5) ? 0 : 0.5, 0, (rng.chance(0.5) ? 0 : 0.5) + ns / 2, 1], tint.clone().lerp(new THREE.Color(0xffffff), 0.6), 0.7);
         if (bd.floors > 1) wallB.wall(f, bd.x0, bd.z0, bd.x1, bd.z1, y0 + FLOOR_H, top, [0, 0, u1, (bd.floors - 1) / 2], tint);
+      } else if (isFront && door) {
+        put(wallB, y0, y0 + FLOOR_H, [0, 0, u1, 0.5], tint, 0.7);
+        if (bd.floors > 1) wallB.wall(f, bd.x0, bd.z0, bd.x1, bd.z1, y0 + FLOOR_H, top, [0, 0.5, u1, bd.floors / 2], tint);
       } else {
         wallB.wall(f, bd.x0, bd.z0, bd.x1, bd.z1, y0, top, [0, 0, u1, bd.floors / 2], tint, bd.floors > 2 ? 0.62 : 0.7);
       }
@@ -185,7 +204,7 @@ export class District {
     };
     parapet(bd.x0, bd.z0, bd.x1, bd.z0 + t); parapet(bd.x0, bd.z1 - t, bd.x1, bd.z1);
     parapet(bd.x0, bd.z0 + t, bd.x0 + t, bd.z1 - t); parapet(bd.x1 - t, bd.z0 + t, bd.x1, bd.z1 - t);
-    this.collision.addRect(bd.x0, bd.z0, bd.x1, bd.z1, 0, top + ph, 'predio');
+    if (collide && !bd.interior) this.collision.addRect(bd.x0, bd.z0, bd.x1, bd.z1, 0, top + ph, 'predio'); // interiores: paredes/mobília em world/interiors.ts
 
     // frente: vetor normal e eixo ao longo da fachada
     const fr = frontInfo(bd);
@@ -214,6 +233,11 @@ export class District {
       const P0 = fr.pt(flipS ? c1 : c0, out), P1 = fr.pt(flipS ? c0 : c1, out);
       cb.sign.quad([P0[0], sy0, P0[1]], [P1[0], sy0, P1[1]], [P1[0], sy1, P1[1]], [P0[0], sy1, P0[1]], fr.n3, [u0, v0 + 0.01, u1, v1 - 0.01]);
       boxAlong(d, fr, c0, c1, 0, out - 0.01, sy0 - 0.03, sy1 + 0.03, 0x222222);
+    } else if (door) {
+      // portaria/depósito: moldura do vão real, marquise e número
+      boxAlong(d, fr, door.a0 - 0.14, door.a0, 0, 0.08, y0, y0 + door.h + 0.12, 0xe9e5dc); boxAlong(d, fr, door.a1, door.a1 + 0.14, 0, 0.08, y0, y0 + door.h + 0.12, 0xe9e5dc);
+      boxAlong(d, fr, door.a0 - 0.14, door.a1 + 0.14, 0, 0.08, y0 + door.h, y0 + door.h + 0.14, 0xe9e5dc);
+      boxAlong(d, fr, door.a0 - 0.6, door.a1 + 0.6, 0, bd.interior === 'deposito' ? 1.6 : 1.0, y0 + door.h + 0.25, y0 + door.h + 0.35, 0xb8b2a6);
     } else {
       const dw = 1.0, dc = fr.len > 4 ? fr.mid + rng.range(-fr.len / 4, fr.len / 4) : fr.mid;
       boxAlong(d, fr, dc - dw / 2 - 0.08, dc + dw / 2 + 0.08, 0, 0.06, y0, y0 + 2.25, 0xe9e5dc);
@@ -370,4 +394,31 @@ function awning(g: GeoBuilder, fr: FrontInfo, w: number, y: number, depth: numbe
   const nOut = fr.n3, nIn = fr.n3.map((v) => -v) as [number, number, number];
   g.quad([D[0], yl - 0.25, D[1]], [C[0], yl - 0.25, C[1]], [C[0], yl, C[1]], [D[0], yl, D[1]], flip ? nIn : nOut, [0, 0, 1, 1], color);
   g.quad([C[0], yl - 0.25, C[1]], [D[0], yl - 0.25, D[1]], [D[0], yl, D[1]], [C[0], yl, C[1]], flip ? nOut : nIn, [0, 0, 1, 1], color);
+}
+
+/** v0.7.2 — parede da fachada com o vão da porta: pedaço esquerdo, direito e verga (UV fatiado para manter as janelas no lugar). */
+function wallPieces(b: GeoBuilder, f: Face, bd: Building, door: { a0: number; a1: number; h: number }, ya: number, yb: number, uv: [number, number, number, number], c: THREE.Color, ao: number): void {
+  const ns = f === 'N' || f === 'S'; const A0 = ns ? bd.x0 : bd.z0, A1 = ns ? bd.x1 : bd.z1; const [U0, V0, U1, V1] = uv;
+  const inc = f === 'S' || f === 'W'; // u cresce com a coordenada
+  const u = (a: number) => inc ? U0 + ((a - A0) / (A1 - A0)) * (U1 - U0) : U0 + ((A1 - a) / (A1 - A0)) * (U1 - U0);
+  const v = (y: number) => V0 + ((y - ya) / (yb - ya)) * (V1 - V0);
+  const part = (a0: number, a1: number, y0: number, y1: number, aoK: number) => {
+    if (a1 - a0 < 0.01 || y1 - y0 < 0.01) return;
+    const r = ns ? [a0, bd.z0, a1, bd.z1] : [bd.x0, a0, bd.x1, a1];
+    b.wall(f, r[0], r[1], r[2], r[3], y0, y1, inc ? [u(a0), v(y0), u(a1), v(y1)] : [u(a1), v(y0), u(a0), v(y1)], c, aoK);
+  };
+  const yd = SIDEWALK_H + door.h;
+  part(A0, door.a0, ya, yb, ao); part(door.a1, A1, ya, yb, ao); part(door.a0, door.a1, Math.max(ya, yd), yb, 1);
+}
+
+/** Shader: acende só parte das janelas (hash por janela), sem custo de draw call e sem recompilar ao trocar a hora. */
+function nightWindows(sh: { vertexShader: string; fragmentShader: string }): void {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vWinPlane;')
+    .replace('#include <project_vertex>', '#include <project_vertex>\n  { vec4 wq = modelMatrix * vec4(transformed, 1.0); vec3 wn = normalize(mat3(modelMatrix) * objectNormal); vWinPlane = dot(wq.xyz, wn) + wn.x * 17.0 + wn.z * 31.0; }');
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vWinPlane;')
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  #ifdef USE_EMISSIVEMAP
+  { vec2 cellW = floor(vEmissiveMapUv * vec2(2.0, 2.0)); float hw = fract(sin(dot(vec3(cellW, floor(vWinPlane * 2.0)), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    totalEmissiveRadiance *= step(0.55, hw) * (0.75 + 0.5 * fract(hw * 7.31)); }
+  #endif`);
 }

@@ -48,7 +48,7 @@ function tex(c: HTMLCanvasElement, srgb: boolean, aniso: number, repeat = true):
   t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
   return t;
 }
-export interface TexSet { map: THREE.Texture; normalMap?: THREE.Texture; roughnessMap?: THREE.Texture; }
+export interface TexSet { map: THREE.Texture; normalMap?: THREE.Texture; roughnessMap?: THREE.Texture; /** v0.7.2: máscara das janelas acesas à noite */ emissiveMap?: THREE.Texture; }
 export interface CityTextures {
   asphalt: TexSet; sidewalk: TexSet; plaster: TexSet; brick: TexSet; shop: TexSet; roof: TexSet; signs: THREE.Texture; hole: THREE.Texture; flash: THREE.Texture; dispose(): void;
 }
@@ -82,8 +82,8 @@ export function makeCityTextures(aniso: number, normals: boolean, S = 512): City
 
   // FACHADA REBOCADA: célula = 1 janela (3,2 m × 3 m); 2×2 variações (grade, cortina, veneziana)
   const facade = (brick: boolean): TexSet => {
-    const [c, x] = canvas(S); const [hC, hx] = canvas(S); const [rC, rx] = canvas(S);
-    const half = S / 2;
+    const [c, x] = canvas(S); const [hC, hx] = canvas(S); const [rC, rx] = canvas(S); const [eC, ex] = canvas(S);
+    const half = S / 2; ex.fillStyle = '#000'; ex.fillRect(0, 0, S, S);
     if (brick) {
       x.fillStyle = '#bdb3a8'; x.fillRect(0, 0, S, S); hx.fillStyle = '#000'; hx.fillRect(0, 0, S, S);
       const bw = S / 16, bh = S / 24;
@@ -109,9 +109,14 @@ export function makeCityTextures(aniso: number, normals: boolean, S = 512): City
       const gg = x.createLinearGradient(wx, wy, wx + ww, wy + wh); gg.addColorStop(0, '#2b3a46'); gg.addColorStop(0.5, '#4d6272'); gg.addColorStop(1, '#1b252d');
       x.fillStyle = gg; x.fillRect(wx, wy, ww, wh);
       rx.fillStyle = '#1a1a1a'; rx.fillRect(wx, wy, ww, wh);
+      // v0.7.2: janela em vão recuado (sombra no alto e na lateral), verga e peitoril salientes no tijolo
+      x.fillStyle = 'rgba(10,12,16,0.45)'; x.fillRect(wx, wy, ww, 9); x.fillRect(wx, wy, 6, wh);
+      if (brick) { x.fillStyle = '#cdc4b4'; x.fillRect(wx - 10, wy - 14, ww + 20, 10); x.fillRect(wx - 10, wy + wh + 2, ww + 20, 9); hx.fillStyle = '#ffffff'; hx.fillRect(wx - 10, wy - 14, ww + 20, 10); hx.fillRect(wx - 10, wy + wh + 2, ww + 20, 9); }
+      // máscara de luz: vidro (luz quente), cortina filtra
+      const eg = ex.createLinearGradient(0, wy, 0, wy + wh); eg.addColorStop(0, '#d8d8d8'); eg.addColorStop(1, '#ffffff'); ex.fillStyle = eg; ex.fillRect(wx + 6, wy + 9, ww - 6, wh - 9);
       const v = (i + j * 2 + (brick ? 1 : 0)) % 4;
-      if (v === 1) { x.fillStyle = rng.pick(['#b45a4a', '#d9c58a', '#7a9a6a', '#c8c0b0']); x.fillRect(wx + 3, wy + 3, ww * 0.35, wh - 6); rx.fillStyle = '#e0e0e0'; rx.fillRect(wx + 3, wy + 3, ww * 0.35, wh - 6); }
-      if (v === 2) { x.fillStyle = '#e8e2d4'; for (let k = 0; k < 9; k++) x.fillRect(wx, wy + k * (wh / 9), ww, wh / 18); rx.fillStyle = '#d0d0d0'; rx.fillRect(wx, wy, ww, wh); }
+      if (v === 1) { ex.fillStyle = 'rgba(0,0,0,0.45)'; ex.fillRect(wx + 3, wy + 3, ww * 0.35, wh - 6); x.fillStyle = rng.pick(['#b45a4a', '#d9c58a', '#7a9a6a', '#c8c0b0']); x.fillRect(wx + 3, wy + 3, ww * 0.35, wh - 6); rx.fillStyle = '#e0e0e0'; rx.fillRect(wx + 3, wy + 3, ww * 0.35, wh - 6); }
+      if (v === 2) { ex.fillStyle = 'rgba(0,0,0,0.5)'; for (let k = 0; k < 9; k++) ex.fillRect(wx, wy + k * (wh / 9), ww, wh / 18); x.fillStyle = '#e8e2d4'; for (let k = 0; k < 9; k++) x.fillRect(wx, wy + k * (wh / 9), ww, wh / 18); rx.fillStyle = '#d0d0d0'; rx.fillRect(wx, wy, ww, wh); }
       // caixilho
       x.fillStyle = brick ? '#6d6a66' : '#e9e5dc'; x.fillRect(wx + ww / 2 - 2, wy, 4, wh); x.fillRect(wx, wy + wh * 0.45 - 2, ww, 4);
       // grade de ferro
@@ -119,23 +124,24 @@ export function makeCityTextures(aniso: number, normals: boolean, S = 512): City
       // linha de laje/andar
       x.fillStyle = 'rgba(80,70,60,0.25)'; x.fillRect(ox, oy + half - 5, half, 5);
     }
-    return { map: T(c, true), normalMap: N(hC, brick ? 3.5 : 1.2), roughnessMap: T(rC, false) };
+    return { map: T(c, true), normalMap: N(hC, brick ? 3.5 : 1.2), roughnessMap: T(rC, false), emissiveMap: T(eC, true) };
   };
   const plaster = facade(false), brick = facade(true);
 
   // TÉRREO COMERCIAL: porta de aço ondulada meio aberta + vitrine (célula = 4 m × 3,5 m)
-  const [sh, shc] = canvas(S, S / 2); const [shH, shh] = canvas(S, S / 2); const [shR, shr] = canvas(S, S / 2);
+  const [sh, shc] = canvas(S, S / 2); const [shH, shh] = canvas(S, S / 2); const [shR, shr] = canvas(S, S / 2); const [shE, she] = canvas(S, S / 2); she.fillStyle = '#000'; she.fillRect(0, 0, S, S / 2);
   noise(shc, S, S / 2, rng, [222, 216, 205], 26, 4); shh.fillStyle = '#808080'; shh.fillRect(0, 0, S, S / 2); shr.fillStyle = '#eee'; shr.fillRect(0, 0, S, S / 2);
   for (let i = 0; i < 2; i++) {
     const ox = i * (S / 2), dw = S / 2 * 0.78, dx = ox + (S / 2 - dw) / 2, dy = S / 2 * 0.12, dh = S / 2 * 0.88;
     shc.fillStyle = '#1d1f20'; shc.fillRect(dx, dy, dw, dh); // interior escuro
     const open = i === 0 ? 0.45 : 1; // uma aberta parcialmente, outra fechada
+    if (open < 1) { she.fillStyle = '#c8c0b0'; she.fillRect(dx + 4, dy + dh * open, dw - 8, dh * (1 - open) - 4); } // loja aberta à noite: interior iluminado
     for (let k = 0; k < dh * open; k += 6) { const v = 150 + Math.sin(k) * 18; shc.fillStyle = rgb(v, v, v + 4); shc.fillRect(dx, dy + k, dw, 4); shh.fillStyle = '#fff'; shh.fillRect(dx, dy + k, dw, 4); shh.fillStyle = '#000'; shh.fillRect(dx, dy + k + 4, dw, 2); shr.fillStyle = '#9a9a9a'; shr.fillRect(dx, dy + k, dw, 6); }
     if (i === 1) { shc.fillStyle = 'rgba(30,30,30,0.6)'; shc.font = 'bold 22px sans-serif'; shc.fillText('ALUGA-SE', dx + 40, dy + 70); }
     if (i === 0) { shc.fillStyle = '#c9a24a'; for (let k = 0; k < 5; k++) shc.fillRect(dx + 20 + k * 36, dy + dh * 0.62, 26, 30); }
     shc.fillStyle = 'rgba(40,35,30,0.35)'; shc.fillRect(ox, S / 2 - 16, S / 2, 16);
   }
-  const shop: TexSet = { map: T(sh, true), normalMap: N(shH, 2), roughnessMap: T(shR, false) };
+  const shop: TexSet = { map: T(sh, true), normalMap: N(shH, 2), roughnessMap: T(shR, false), emissiveMap: T(shE, true) };
 
   // LAJE (cobertura)
   const [rf, rfx] = canvas(256); noise(rfx, 256, 256, rng, [146, 144, 140], 24, 5); speckle(rfx, 256, 256, rng, 1500, ['#6a6864', '#a8a49c'], 2);

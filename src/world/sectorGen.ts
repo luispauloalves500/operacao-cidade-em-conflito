@@ -1,14 +1,14 @@
 /** CP07 — expansão do bairro por setores (puro, determinístico). Setor Industrial ao sul: as avenidas norte–sul do
  *  bairro continuam além do limite (z > B), cruzadas por duas ruas leste–oeste. 4 setores de 112 × 128 m. */
 import { Rng } from '../util/rng';
-import { type Layout, type Building, type Rect, type Road, type PropXZ, fillBlock, SIDEWALK_W } from './layout';
+import { type Layout, type Building, type Rect, type Road, type PropXZ, fillBlock, SIDEWALK_W, facadeOf, interiorFits } from './layout';
 
 export const EXP_DEPTH = 256;
 export interface Sector {
   id: number; name: string; rect: Rect; cx: number; cz: number;
   roads: Road[]; blocks: Rect[]; buildings: Building[]; lamps: PropXZ[]; walls: (Rect & { h: number })[]; cars: (PropXZ & { color: number })[];
 }
-export interface Expansion { B: number; z0: number; z1: number; sectors: Sector[]; roads: Road[]; }
+export interface Expansion { B: number; z0: number; z1: number; sectors: Sector[]; roads: Road[]; /** v0.7.2: depósito com escritório visitável */ interiors: { kind: 'deposito'; name: string; b: Building }[]; }
 const CAR_COLORS = [0x9a9a9a, 0x1c1c1c, 0xe8e8e8, 0x7a1f1f, 0x2c3e50, 0x5d6d3a, 0x8a6d3b];
 const IND = [0x9aa0a0, 0x8a8f86, 0xa59f8c, 0x7f8a92, 0xb0a896];
 const clip = (r: Rect, c: Rect): Rect | null => { const o = { x0: Math.max(r.x0, c.x0), z0: Math.max(r.z0, c.z0), x1: Math.min(r.x1, c.x1), z1: Math.min(r.z1, c.z1) }; return o.x1 - o.x0 > 0.01 && o.z1 - o.z0 > 0.01 ? o : null; };
@@ -39,6 +39,10 @@ export function generateExpansion(L: Layout, seed = 7707): Expansion {
       tmp.buildings.push({ x0, x1, z0: bz0, z1: bz1, floors: rng.chance(0.4) ? 3 : 2, style: rng.chance(0.4) ? 'tijolo' : 'reboco', color: rng.pick(IND), face: faceS ? 'S' : 'N', shop: -1, tank: false, rebar: false, balcony: false, ac: rng.int(0, 2) });
     }
   }
+  // v0.7.2: o prédio largo mais perto do bairro vira o Depósito Guanabara (galpão com escritório visitável)
+  const interiors: Expansion['interiors'] = [];
+  const dep = tmp.buildings.filter((b) => { const f = facadeOf(b, ''); return interiorFits('deposito', f.w!, f.d!) && b.x0 > -B + 4 && b.x1 < B - 4; }).sort((a, b) => a.z0 - b.z0)[0];
+  if (dep) { dep.interior = 'deposito'; dep.floors = Math.max(2, dep.floors); dep.shop = -1; dep.style = 'tijolo'; dep.balcony = false; interiors.push({ kind: 'deposito', name: 'DEPÓSITO GUANABARA', b: dep }); }
   const lamps: PropXZ[] = []; const cars: (PropXZ & { color: number })[] = [];
   const crossAt = (a: number, list: number[], hw = 7) => list.some((c) => Math.abs(a - c) < hw);
   for (const r of roads) {
@@ -64,7 +68,7 @@ export function generateExpansion(L: Layout, seed = 7707): Expansion {
       buildings: tmp.buildings.filter(mid), lamps: lamps.filter((p) => inside(p.x, p.z, rect)), cars: cars.filter((p) => inside(p.x, p.z, rect)),
       walls: walls.map((w) => { const c = clip(w, { x0: rect.x0 - (i ? 0 : 1), x1: rect.x1 + (i ? 1 : 0), z0: rect.z0, z1: rect.z1 + (j ? 1 : 0) }); return c ? { ...c, h: w.h } : null; }).filter((w): w is Rect & { h: number } => !!w) });
   }
-  return { B, z0, z1, sectors, roads };
+  return { B, z0, z1, sectors, roads, interiors };
 }
 /** Distância horizontal de um ponto ao retângulo (0 dentro). */
 export function rectDist(x: number, z: number, r: Rect): number { const dx = Math.max(r.x0 - x, 0, x - r.x1), dz = Math.max(r.z0 - z, 0, z - r.z1); return Math.hypot(dx, dz); }

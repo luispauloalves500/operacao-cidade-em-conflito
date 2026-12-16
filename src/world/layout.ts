@@ -4,7 +4,8 @@ import { Rng } from '../util/rng';
 
 export type Face = 'N' | 'S' | 'E' | 'W';
 export interface Rect { x0: number; z0: number; x1: number; z1: number; }
-export interface Building extends Rect { special?: 'batalhao' | 'garagem' | 'galpao' | 'residencia'; floors: number; style: 'reboco' | 'tijolo'; color: number; face: Face; shop: number; tank: boolean; rebar: boolean; balcony: boolean; ac: number; }
+export type InteriorKind = 'bar' | 'farmacia' | 'mercadinho' | 'predio' | 'deposito';
+export interface Building extends Rect { special?: 'batalhao' | 'garagem' | 'galpao' | 'residencia'; /** v0.7.2: prédio com interior visitável */ interior?: InteriorKind; floors: number; style: 'reboco' | 'tijolo'; color: number; face: Face; shop: number; tank: boolean; rebar: boolean; balcony: boolean; ac: number; }
 /** dir: mão única (+1 = sentido crescente do eixo da rua). Ruas estreitas da Vila são de mão única. */
 export interface Road extends Rect { axis: 'x' | 'z'; dir: 1 | -1; }
 export interface Poi { name: string; x: number; z: number; }
@@ -21,6 +22,8 @@ export interface Layout {
   stop: Incident; galpao: Incident;
   /** CP06: residência do jogador (apartamento térreo com interior). */
   residencia: Incident;
+  /** v0.7.2: prédios com interior visitável (porta real, mobília, luz e colisão; montados sob demanda). */
+  interiors: { kind: InteriorKind; name: string; b: Building }[];
 }
 
 export const SHOP_SIGNS = ['PADARIA ESPERANÇA', 'MERCADINHO DO ZÉ', 'FARMÁCIA BEM-ESTAR', 'BAR DO TONHÃO', 'AÇAÍ DA VILA', 'OFICINA DOIS IRMÃOS', 'SALÃO BELA VISTA', 'LANCHONETE GUANABARA', 'ARMARINHO CRUZEIRO', 'CHAVEIRO 24H', 'PAPELARIA ESTRELA', 'LAN HOUSE CONECTA'] as const;
@@ -38,7 +41,7 @@ export const AVENUE_X = 1, AVENUE_Z = 1;
 export function generateLayout(seed = 1408): Layout {
   const rng = new Rng(seed);
   const B = 112;
-  const L: Layout = { seed, bounds: B, roads: [], blocks: [], buildings: [], walls: [], lamps: [], poles: [], wires: [], bins: [], cars: [], trees: [], benches: [], targets: [], barriers: [], spawn: { x: 0, z: 0, rot: 0 }, carSpawn: { x: 0, z: 0, rot: 0 }, pois: [], incident: { name: '', x: 0, z: 0, nx: 0, nz: 1 }, stop: { name: '', x: 0, z: 0, nx: 0, nz: 1 }, galpao: { name: '', x: 0, z: 0, nx: 0, nz: 1, w: 10, d: 9 }, residencia: { name: '', x: 0, z: 0, nx: 0, nz: 1, w: 8, d: 8 } };
+  const L: Layout = { seed, bounds: B, roads: [], blocks: [], buildings: [], walls: [], lamps: [], poles: [], wires: [], bins: [], cars: [], trees: [], benches: [], targets: [], barriers: [], spawn: { x: 0, z: 0, rot: 0 }, carSpawn: { x: 0, z: 0, rot: 0 }, pois: [], incident: { name: '', x: 0, z: 0, nx: 0, nz: 1 }, stop: { name: '', x: 0, z: 0, nx: 0, nz: 1 }, galpao: { name: '', x: 0, z: 0, nx: 0, nz: 1, w: 10, d: 9 }, residencia: { name: '', x: 0, z: 0, nx: 0, nz: 1, w: 8, d: 8 }, interiors: [] };
   // eixos de ruas com irregularidade. v0.7.2: ruas 1,5× mais largas — locais 9–10,5 m, avenidas 12,5–14 m
   // (antes: 6–8 m). A mesma quantidade de sorteios do Rng mantém o resto do bairro determinístico.
   const xs = [-70, -22, 26, 72].map((v) => v + rng.range(-4, 4));
@@ -141,7 +144,39 @@ export function generateLayout(seed = 1408): Layout {
     .map((q) => ({ ...q, d: Math.hypot(q.f.x - bx, q.f.z - bz) }));
   const res = resC.filter((q) => q.d > 35 && q.d < 140 && !nearAny(q.f.x, q.f.z, 30)).sort((a, b) => a.d - b.d)[0] ?? resC.filter((q) => !nearAny(q.f.x, q.f.z, 12)).sort((a, b) => a.d - b.d)[0];
   if (res) { res.b.special = 'residencia'; res.b.floors = 1; L.residencia = { ...res.f, name: 'Residência' }; }
+  pickInteriors(L, pick?.b ?? null, bx, bz);
   return L;
+}
+
+/** v0.7.2 — escolhe os prédios com interior: o mercadinho do assalto (assalto acontece lá dentro), uma padaria/bar,
+ *  uma farmácia e um prédio residencial com portaria e 2 apartamentos. Pós-processamento: não consome o Rng. */
+function pickInteriors(L: Layout, store: Building | null, bx: number, bz: number): void {
+  const B = L.bounds; const used: Building[] = [];
+  const dims = (b: Building) => { const f = facadeOf(b, ''); return { f, W: f.w!, D: f.d! }; };
+  const sites = [L.stop, L.galpao, L.residencia];
+  const ok = (b: Building, kind: InteriorKind) => {
+    const { f, W, D } = dims(b); if (b.special || b.interior || !interiorFits(kind, W, D)) return false;
+    if (Math.abs(f.x) > B - 10 || Math.abs(f.z) > B - 10) return false;
+    if (sites.some((q) => Math.hypot(q.x - f.x, q.z - f.z) < 6)) return false; // não mexe na abordagem/galpão/residência
+    return !used.some((u) => { const g = facadeOf(u, ''); return Math.hypot(g.x - f.x, g.z - f.z) < 22; });
+  };
+  const dist = (b: Building) => { const f = facadeOf(b, ''); return Math.hypot(f.x - bx, f.z - bz); };
+  const mark = (b: Building, kind: InteriorKind, name: string) => { b.interior = kind; used.push(b); L.interiors.push({ kind, name, b }); };
+  if (store && ok(store, 'mercadinho')) mark(store, 'mercadinho', SHOP_SIGNS[store.shop] ?? 'MERCADINHO');
+  const shopPick = (kind: InteriorKind, prefer: number[], fallbackSign: number) => {
+    const c = L.buildings.filter((b) => b.shop >= 0 && ok(b, kind) && dist(b) > 30 && dist(b) < 160).sort((a, b) => (prefer.includes(b.shop) ? 0 : 1) - (prefer.includes(a.shop) ? 0 : 1) || dist(a) - dist(b));
+    const b = c[0]; if (!b) return; if (!prefer.includes(b.shop)) b.shop = fallbackSign; mark(b, kind, SHOP_SIGNS[b.shop]);
+  };
+  shopPick('bar', [0, 3, 7], 3); shopPick('farmacia', [2], 2);
+  const res = L.buildings.filter((b) => b.shop < 0 && b.floors >= 2 && ok(b, 'predio') && dist(b) > 30 && dist(b) < 170).sort((a, b) => dist(a) - dist(b))[0];
+  if (res) { res.floors = Math.max(3, res.floors); res.balcony = true; mark(res, 'predio', 'EDIFÍCIO ESPERANÇA'); }
+}
+/** Requisitos mínimos de planta por tipo (lado da fachada W × profundidade D). */
+export function interiorFits(kind: InteriorKind, W: number, D: number): boolean {
+  if (kind === 'deposito') return W >= 10 && D >= 9.5;
+  if (kind === 'predio') return W >= 7 && W <= 13 && D >= 8.6 && D <= 15;
+  if (kind === 'mercadinho') return W >= 7 && D >= 8;
+  return W >= 6 && D >= 7.5;
 }
 
 function nearCrossing(a: number, centers: number[], widths: number[], margin = 6): boolean {

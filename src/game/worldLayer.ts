@@ -51,6 +51,7 @@ export class WorldLayer {
     g.scene.environmentIntensity = L.env; g.vm.scene.environmentIntensity = L.env;
     for (const b of this.backdropMats) b.m.color.copy(b.base).multiplyScalar(L.backdrop);
     const vk = 0.35 + 0.65 * Math.min(1, L.hemiIntensity / 0.85); for (const v of this.vmLights) v.l.intensity = v.base * vk;
+    g.district.setNight(L.lamps); g.interiors?.setNight(L.lamps); // v0.7.2: janelas acesas e luz dos interiores
     this.lamps.setLevel(L.lamps); g.trafficView.setHeadlights(L.headlights); g.viatura.beams.visible = L.headlights;
     g.forceShadowUpdate();
   }

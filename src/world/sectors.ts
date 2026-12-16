@@ -74,7 +74,7 @@ export class SectorStreamer {
     if (!t.boxes.length) {
       const C = this.col; const add = (b: Box) => { t.boxes.push(b); t.boxY.push([b.minY, b.maxY]); };
       for (const b of s.blocks) add(C.addRect(b.x0, b.z0, b.x1, b.z1, 0, SIDEWALK_H, 'calcada'));
-      for (const b of s.buildings) add(C.addRect(b.x0, b.z0, b.x1, b.z1, 0, SIDEWALK_H + b.floors * FLOOR_H + 0.5, 'predio'));
+      for (const b of s.buildings) if (!b.interior) add(C.addRect(b.x0, b.z0, b.x1, b.z1, 0, SIDEWALK_H + b.floors * FLOOR_H + 0.5, 'predio'));
       for (const w of s.walls) add(C.addRect(w.x0, w.z0, w.x1, w.z1, 0, 30, 'limite'));
       for (const p of s.lamps) add(C.addRect(p.x - 0.15, p.z - 0.15, p.x + 0.15, p.z + 0.15, 0, 7.5, 'poste'));
       for (const c of s.cars) { const along = Math.abs(Math.sin(c.rot)) < 0.5; const hw = along ? 0.88 : 2.02, hd = along ? 2.02 : 0.88; add(C.addRect(c.x - hw, c.z - hd, c.x + hw, c.z + hd, 0, 1.45, 'carro')); }
@@ -96,7 +96,7 @@ export class SectorStreamer {
     for (const b of s.blocks) cb.sidewalk.box(b.x0, 0, b.z0, b.x1, SIDEWALK_H, b.z1, 0xffffff, 4, 4, 'NSEWT');
     for (const w of s.walls) { cb.facade.box(w.x0, 0, w.z0, w.x1, w.h, w.z1, 0xd6cfc0, 6.4, 45, 'NSEW', 0, 0.93); cb.roof.box(w.x0 - 0.03, w.h, w.z0 - 0.03, w.x1 + 0.03, w.h + 0.06, w.z1 + 0.03, 0xbdb6a8, 3, 3, 'NSEWT'); }
     yield;
-    for (const b of s.buildings) { this.d.buildBuilding(b, cb as unknown as Record<string, GeoBuilder>, rng, []); yield; }
+    for (const b of s.buildings) { this.d.buildBuilding(b, cb as unknown as Record<string, GeoBuilder>, rng, [], false); yield; }
     for (const rd of s.roads) { const along = rd.axis === 'z'; const c = along ? (rd.x0 + rd.x1) / 2 : (rd.z0 + rd.z1) / 2; for (let a = (along ? rd.z0 : rd.x0) + 2; a < (along ? rd.z1 : rd.x1) - 2; a += 6) cb.detail.box(along ? c - 0.06 : a, 0.005, along ? a : c - 0.06, along ? c + 0.06 : a + 3, 0.012, along ? a + 3 : c + 0.06, 0xd9d2b0, 1, 1, 'T'); }
     yield;
     const out: THREE.Object3D[] = [];

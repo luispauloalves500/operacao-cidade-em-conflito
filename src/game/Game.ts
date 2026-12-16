@@ -12,6 +12,8 @@ import { generateMorro, type MorroLayout } from '../world/morroGen';
 import { makeSky, makeEnvironment, makeBackdrop, SUN_DIR } from '../world/sky';
 import { WorldLayer } from './worldLayer';
 import { SectorStreamer } from '../world/sectors';
+import { Interiors } from '../world/interiors';
+import { generateExpansion } from '../world/sectorGen';
 import { PlayerController } from '../player/controller';
 import { WeaponState, recoilKick, weaponById } from '../combat/weapons';
 import { Tactical } from './tactical';
@@ -62,7 +64,7 @@ export class Game {
   frameInfo = { calls: 0, triangles: 0, frameMs: 0 };
   frameCount = 0;
   /** CP06: carreira (save, loja, residência) e multiplicador de dispersão (treinamento). */
-  career!: CareerLayer; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer;
+  career!: CareerLayer; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer; interiors!: Interiors;
   private flyT = 0; private lockWanted = false; private gpu = 'desconhecida';
   private antialias: boolean;
   // CP02
@@ -108,6 +110,8 @@ export class Game {
     { const B = this.layout.bounds; this.layout.barriers = this.layout.barriers.filter((b) => b.z < B - 3); } // CP07: pontas sul abertas (Setor Industrial)
     this.district = new District(this.layout, this.tex, this.preset, { openSouth: true });
     this.scene.add(this.district.group);
+    // v0.7.2: interiores visitáveis (colisão já agora, antes da grade de navegação da equipe; malhas sob demanda)
+    this.interiors = new Interiors([...this.layout.interiors, ...generateExpansion(this.layout).interiors], this.district.collision); this.scene.add(this.interiors.group);
     progress(0.55, 'Subindo o Morro do Cruzeiro'); await yieldFrame();
     this.morroL = generateMorro(2026, (this.district.northGap[0] + this.district.northGap[1]) / 2);
     const dm = this.district.mats;
@@ -495,6 +499,7 @@ export class Game {
   /** Simulação do bairro (trânsito, pedestres, semáforos) — roda também no menu/benchmark. */
   updateWorld(dt: number, vx: number, vz: number, fx: number, fz: number): void {
     this.sectors?.update(vx, vz);
+    this.interiors?.update(vx, this.player ? this.player.pos.y : 0, vz);
     if (this.state !== 'playing') this.simTime += dt;
     const p = this.preset; const v = this.vehicle; const inCar = this.mode === 'car';
     const obstacles: { x: number; z: number; r: number }[] = [];
