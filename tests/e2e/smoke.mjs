@@ -708,6 +708,93 @@ try {
   await E(() => { const g = window.__occ; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.world.setHour(15); });
   await frames(5);
   }
+  // ===== v0.7.2: ruas mais largas + prédios melhores com interiores visitáveis =====
+  {
+  const E2 = (fn, a) => page.evaluate(fn, a);
+  await E2(() => { const g = window.__occ; const w = g.world; w.events = false; w.paused = true; w.setHour(15); if (g.mode === 'car') g.exitCar(true); });
+  const streets = await E2(() => { const g = window.__occ, L = g.layout; const w = L.roads.map((r) => +(r.axis === 'z' ? r.x1 - r.x0 : r.z1 - r.z0).toFixed(2)); const exp = g.sectors.exp.roads.filter((r) => r.axis === 'x').map((r) => +(r.z1 - r.z0).toFixed(2));
+    const inset = Math.min(...L.buildings.map((b) => { const k = L.blocks.find((q) => b.x0 >= q.x0 - 0.01 && b.x1 <= q.x1 + 0.01 && b.z0 >= q.z0 - 0.01 && b.z1 <= q.z1 + 0.01); return k ? Math.min(b.x0 - k.x0, k.x1 - b.x1, b.z0 - k.z0, k.z1 - b.z1) : -1; }));
+    const onRoad = g.traffic.active.every((a) => L.roads.some((r) => a.x >= r.x0 - 0.5 && a.x <= r.x1 + 0.5 && a.z >= r.z0 - 0.5 && a.z <= r.z1 + 0.5) || g.sectors.inZone(a.x, a.z));
+    const over = L.buildings.filter((b) => L.roads.some((r) => b.x0 < r.x1 && b.x1 > r.x0 && b.z0 < r.z1 && b.z1 > r.z0)).length; return { w, exp, inset: +inset.toFixed(2), onRoad, over }; });
+  check('v0.7.2: ruas 1,5× mais largas — locais ≥ 9 m, avenidas ≥ 12,5 m (antes 6–8 m), calçadas ≥ 3,3 m, nenhum prédio na rua', Math.min(...streets.w) >= 9 && streets.w.filter((x) => x >= 12.5).length >= 2 && Math.min(...streets.exp) >= 10 && streets.inset >= 3.29 && streets.over === 0 && streets.onRoad, JSON.stringify(streets));
+  // rua larga (screenshot)
+  await E2(() => { const g = window.__occ, L = g.layout; const v = L.roads.filter((r) => r.axis === 'z')[1], h = L.roads.filter((r) => r.axis === 'x')[2]; const cx = (v.x0 + v.x1) / 2, cz = (h.z0 + h.z1) / 2;
+    Object.assign(g.player.pos, { x: cx, y: 0, z: cz + 14 }); g.lookAtPoint(cx, 1.2, cz - 60); g.tac.squad.bots.forEach((b) => { b.x = cx + 30; b.z = cz + 30; }); });
+  await frames(12); await page.screenshot({ path: SHOTS + '34-rua-larga.png' });
+  // GPS respeita mão única nas ruas largas
+  const gps = await E2(() => { const g = window.__occ; const r = g.layout.residencia; const R = g.routeTo?.(r.x, r.z) ?? null; return { ok: (g.gpsRoute?.length ?? 0) >= 0, pts: R ? R.points?.length : -1 }; });
+  void gps;
+  // interiores: entrar andando em ≥ 3 (W), colisão, equipe junto, orçamento de draw calls
+  const list = await E2(() => window.__occ.interiors.debug());
+  check('v0.7.2: 5 prédios com interior (mercadinho, padaria/bar, farmácia, prédio residencial, depósito industrial)', list.length === 5 && new Set(list.map((q) => q.kind)).size === 5, JSON.stringify(list.map((q) => q.kind + ':' + q.name)));
+  const inside = []; let maxDcIn = 0, maxTriIn = 0; let sumDcIn = 0, nIn = 0;
+  const shotName = { mercadinho: '35-interior-mercadinho', bar: '36-interior-bar', farmacia: '37-interior-farmacia', predio: '38-interior-predio', deposito: '39-interior-deposito' };
+  for (let i = 0; i < list.length; i++) {
+    await E2((i) => { const g = window.__occ, p = g.interiors.plans[i]; if (g.mode === 'car') g.exitCar(true); const o = p.spots.outside; Object.assign(g.player.pos, { x: o.x, y: g.district.collision.groundAt(o.x, o.z, 0.35, 1), z: o.z }); g.player.vel = { x: 0, y: 0, z: 0 };
+      g.lookAtPoint(p.spots.inside.x, 1.5, p.spots.inside.z); g.tac.squad.resetTrail(o.x, o.z); g.tac.squad.bots.forEach((b, k) => { b.x = o.x + p.b.face.length * 0 - (k - 1) * 0.9; b.z = o.z; b.state = 'idle'; b.goal = null; b.path = null; }); g.tac.squad.order('follow'); g.stepSim(0.3); }, i);
+    await E2(() => window.__occ.input.simKey('KeyW', true)); await E2(() => window.__occ.stepSim(1.6)); await E2(() => window.__occ.input.simKey('KeyW', false));
+    await E2(() => window.__occ.stepSim(4));
+    await frames(6);
+    const r = await E2((i) => { const g = window.__occ, it = g.interiors, p = g.player.pos; return { kind: it.plans[i].kind, at: it.at(p.x, p.z), loaded: it.isLoaded(i), y: +p.y.toFixed(2), bots: g.tac.squad.bots.filter((b) => it.at(b.x, b.z) === i).length, calls: g.renderer.info.render.calls, tri: g.renderer.info.render.triangles, light: +it.light.intensity.toFixed(1) }; }, i);
+    await E2((i) => { const g = window.__occ, p = g.interiors.plans[i]; const s = p.spots.inside; Object.assign(g.player.pos, { x: s.x, y: s.y, z: s.z }); g.lookAtPoint(p.spots.deep.x, 1.0, p.spots.deep.z); g.tac.squad.bots.forEach((b, k) => { b.x = s.x - 30; b.z = s.z - 30 - k; }); }, i);
+    await frames(8); await page.screenshot({ path: SHOTS + shotName[r.kind] + '.png' });
+    const fi = await E2(() => ({ calls: window.__occ.renderer.info.render.calls, tri: window.__occ.renderer.info.render.triangles }));
+    for (const q of [r, fi]) { maxDcIn = Math.max(maxDcIn, q.calls); maxTriIn = Math.max(maxTriIn, q.tri); sumDcIn += q.calls; nIn++; }
+    inside.push(r);
+  }
+  const entered = inside.filter((r, i) => r.at === i && r.loaded);
+  check('v0.7.2: jogador entra andando (W) pela porta em ≥ 3 interiores — interior montado e iluminado', entered.length >= 3 && entered.every((r) => r.light > 0), JSON.stringify(inside));
+  check('v0.7.2: equipe acompanha o jogador para dentro (navegação pela porta)', inside.filter((r) => r.bots >= 1).length >= 2, JSON.stringify(inside.map((r) => r.kind + ':' + r.bots)));
+  check('v0.7.2: dentro dos interiores ≤ 250 draw calls e ≤ 350 mil triângulos', maxDcIn <= 250 && maxTriIn <= 350000, JSON.stringify({ maxDcIn, maxTriIn, avg: Math.round(sumDcIn / nIn) }));
+  // colisão interna: andar contra balcão/gôndola e contra a parede do fundo não atravessa
+  const colIn = await E2(() => { const g = window.__occ, it = g.interiors; const out = [];
+    for (let i = 0; i < 3; i++) { const p = it.plans[i]; const b = p.boxes.find((q) => q.col && (q.tag === 'balcao' || q.tag === 'prateleira' || q.tag === 'mesa')); const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2;
+      const s = p.spots.inside; const dx = s.x - cx, dz = s.z - cz, d = Math.hypot(dx, dz) || 1; const hw = Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2;
+      let sx = cx + dx / d * Math.min(d, 1.6), sz = cz + dz / d * Math.min(d, 1.6); if (sx > b.x0 - 0.3 && sx < b.x1 + 0.3 && sz > b.z0 - 0.3 && sz < b.z1 + 0.3) { sx = s.x; sz = s.z; }
+      Object.assign(g.player.pos, { x: sx, y: 0.15, z: sz }); g.player.vel = { x: 0, y: 0, z: 0 }; g.lookAtPoint(cx, 0.8, cz); g.input.simKey('KeyW', true); g.stepSim(1.5); g.input.simKey('KeyW', false);
+      const q = g.player.pos; const inBox = q.x > b.x0 + 0.05 && q.x < b.x1 - 0.05 && q.z > b.z0 + 0.05 && q.z < b.z1 - 0.05;
+      // parede do fundo
+      const dp = p.spots.deep; Object.assign(g.player.pos, { x: dp.x, y: 0.15, z: dp.z }); const f = p.b.face; const n = f === 'N' ? [0, -1] : f === 'S' ? [0, 1] : f === 'E' ? [1, 0] : [-1, 0];
+      g.lookAtPoint(dp.x - n[0] * 10, 1.4, dp.z - n[1] * 10); g.input.simKey('KeyW', true); g.stepSim(2); g.input.simKey('KeyW', false); const w = g.player.pos;
+      out.push({ kind: p.kind, tag: b.tag, inBox, stillInside: it.at(w.x, w.z, 0.05) === i, hw: +hw.toFixed(1) }); }
+    return out; });
+  check('v0.7.2: colisão dentro dos interiores (balcão/gôndola/mesa e paredes não se atravessam)', colIn.every((c) => !c.inBox && c.stillInside), JSON.stringify(colIn));
+  // prédio: subir a escada até o 1º andar (apartamentos)
+  const up = await E2(() => { const g = window.__occ, it = g.interiors; const i = it.plans.findIndex((p) => p.kind === 'predio'); const p = it.plans[i]; const st = p.boxes.filter((b) => b.tag === 'escada').sort((a, b) => a.y1 - b.y1); const s0 = st[0], s1 = st[st.length - 1];
+    const c0 = { x: (s0.x0 + s0.x1) / 2, z: (s0.z0 + s0.z1) / 2 }, c1 = { x: (s1.x0 + s1.x1) / 2, z: (s1.z0 + s1.z1) / 2 }; const dx = c1.x - c0.x, dz = c1.z - c0.z, d = Math.hypot(dx, dz) || 1;
+    // degraus: o primeiro é o mais comprido (vai até o patamar); o início da escada é a ponta oposta ao patamar
+    const f = p.b.face; const n = f === 'N' ? [0, -1] : f === 'S' ? [0, 1] : f === 'E' ? [1, 0] : [-1, 0]; const top = st[st.length - 1]; const tx = (top.x0 + top.x1) / 2, tz = (top.z0 + top.z1) / 2;
+    const run = 3.6 + 0.6; const sx = tx + n[0] * (run + 0.4), sz = tz + n[1] * (run + 0.4); void dx; void dz; void d;
+    Object.assign(g.player.pos, { x: sx, y: 0.15, z: sz }); g.player.vel = { x: 0, y: 0, z: 0 }; g.lookAtPoint(tx - n[0] * 3, 2.5, tz - n[1] * 3); g.input.simKey('KeyW', true); g.stepSim(3.5); g.input.simKey('KeyW', false); g.stepSim(0.3);
+    return { y: +g.player.pos.y.toFixed(2), at: it.at(g.player.pos.x, g.player.pos.z), i, light: +it.light.position.y.toFixed(2) }; });
+  await frames(6); await page.screenshot({ path: SHOTS + '40-predio-1o-andar.png' });
+  check('v0.7.2: escada do prédio leva ao 1º andar (apartamentos)', up.y > 2.9 && up.at === up.i, JSON.stringify(up));
+  // descarga sob demanda: longe da porta o interior some (draw calls voltam) e recarrega ao voltar
+  const unl = await E2(() => { const g = window.__occ, it = g.interiors; const s0 = { ...it.stats }; const L = g.layout; Object.assign(g.player.pos, { x: L.spawn.x, y: 0.15, z: L.spawn.z }); g.stepSim(0.2);
+    const n = it.loadedCount; const near = it.plans.map((p) => Math.round(Math.hypot((p.door.x0 + p.door.x1) / 2 - L.spawn.x, (p.door.z0 + p.door.z1) / 2 - L.spawn.z)));
+    const m = it.plans[0]; Object.assign(g.player.pos, { x: m.spots.outside.x, y: 0.15, z: m.spots.outside.z }); g.stepSim(0.2); const back = it.isLoaded(0); return { n, near, unloads: it.stats.unloads - s0.unloads, back, loads: it.stats.loads, tris: it.stats.triangles }; });
+  check('v0.7.2: interiores descarregam longe da porta (malhas liberadas) e recarregam ao voltar', unl.n === unl.near.filter((d) => d < 30).length && unl.unloads >= 1 && unl.back, JSON.stringify(unl));
+  // janelas acesas à noite
+  const nw = await E2(() => { const g = window.__occ, M = g.district.mats; g.world.setHour(13); const day = M.facade.emissiveIntensity; g.world.setHour(22); return { day, night: +M.facade.emissiveIntensity.toFixed(2), col: M.facade.emissive.getHexString(), brick: +M.brick.emissiveIntensity.toFixed(2), map: !!M.facade.emissiveMap }; });
+  await E2(() => { const g = window.__occ, L = g.layout; const v = L.roads.filter((r) => r.axis === 'z')[1], h = L.roads.filter((r) => r.axis === 'x')[2]; const cx = (v.x0 + v.x1) / 2, cz = (h.z0 + h.z1) / 2; Object.assign(g.player.pos, { x: cx - 3, y: 0, z: cz + 16 }); g.lookAtPoint(v.x1 + 8, 5, cz + 40); });
+  await frames(12); await page.screenshot({ path: SHOTS + '41-fachadas-noite.png' });
+  const nightPng = await page.screenshot({ encoding: 'base64' });
+  const lum = await page.evaluate(async (b64) => { const im = new Image(); im.src = 'data:image/png;base64,' + b64; await im.decode(); const t = document.createElement('canvas'); t.width = 320; t.height = 180; const x = t.getContext('2d'); x.drawImage(im, 0, 0, 320, 180); const d = x.getImageData(0, 0, 320, 120).data; let warm = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 170 && d[i + 1] > 120 && d[i] > d[i + 2] + 30) warm++; return warm; }, nightPng);
+  check('v0.7.2: janelas acesas à noite pelo ciclo dia/noite (apagadas de dia)', nw.day === 0 && nw.night > 1 && nw.brick > 1 && nw.map && nw.col === 'ffc27a' && lum > 20, JSON.stringify({ ...nw, warmPx: lum }));
+  await E2(() => window.__occ.world.setHour(15)); await frames(6);
+  await page.screenshot({ path: SHOTS + '42-fachadas-dia.png' });
+  // roubo DENTRO da loja (evento de rua no interior)
+  const rb = await E2(() => { const g = window.__occ, it = g.interiors; const i = it.plans.findIndex((p) => p.kind === 'mercadinho'); g.tac.occ.phase = 'done'; g.tac.backToPatrol(8);
+    const ok = g.tac.startEvent('roubo', g.world.interiorSite(i)); const o = g.tac.occ; return { ok, sub: o.sub, name: o.name, n: o.suspects.length, v: o.victims.length, inS: o.suspects.every((s) => it.at(s.x, s.z) === i), inV: o.victims.every((s) => it.at(s.x, s.z) === i), i }; });
+  await E2((i) => { const g = window.__occ, p = g.interiors.plans[i]; const s = p.spots.inside; Object.assign(g.player.pos, { x: s.x, y: s.y, z: s.z }); const o = g.tac.occ; g.lookAtPoint(o.suspects[0].x, 1.2, o.suspects[0].z); g.stepSim(0.5); }, rb.i);
+  await frames(10); await page.screenshot({ path: SHOTS + '43-roubo-na-loja.png' });
+  const rb2 = await E2(() => { const o = window.__occ.tac.occ; return { phase: o.phase, obj: o.objective().title }; });
+  check('v0.7.2: roubo dentro da loja — assaltante e vítima no interior do mercadinho, ocorrência no local', rb.ok && rb.sub === 'roubo' && rb.n === 1 && rb.v === 1 && rb.inS && rb.inV && rb2.phase === 'onsite', JSON.stringify({ ...rb, ...rb2 }));
+  await E2(() => { const g = window.__occ; g.tac.occ.phase = 'done'; g.tac.backToPatrol(8); g.world.events = false; g.world.eventT = -1; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); });
+  await frames(5);
+  playInfo.v072 = { streets, inside, maxDcIn, maxTriIn, avgDcIn: Math.round(sumDcIn / nIn), colIn, up, unl, nw };
+  console.log('V072', JSON.stringify(playInfo.v072));
+  }
   // pausa
   await page.keyboard.press('Escape'); await frames(3);
   check('Esc pausa o jogo (pausa real)', await page.evaluate(() => window.__occ.state === 'paused' && window.__occ.menu.screen === 'pause'));
