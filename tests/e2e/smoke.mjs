@@ -767,6 +767,7 @@ try {
     const run = 3.6 + 0.6; const sx = tx + n[0] * (run + 0.4), sz = tz + n[1] * (run + 0.4); void dx; void dz; void d;
     Object.assign(g.player.pos, { x: sx, y: 0.15, z: sz }); g.player.vel = { x: 0, y: 0, z: 0 }; g.lookAtPoint(tx - n[0] * 3, 2.5, tz - n[1] * 3); g.input.simKey('KeyW', true); g.stepSim(3.5); g.input.simKey('KeyW', false); g.stepSim(0.3);
     return { y: +g.player.pos.y.toFixed(2), at: it.at(g.player.pos.x, g.player.pos.z), i, light: +it.light.position.y.toFixed(2) }; });
+  await E2(() => { const g = window.__occ, p = g.interiors.plans.find((q) => q.kind === 'predio'); const a = p.spots.apt[1]; g.lookAtPoint(a.x, a.y + 0.6, a.z); });
   await frames(6); await page.screenshot({ path: SHOTS + '40-predio-1o-andar.png' });
   check('v0.7.2: escada do prédio leva ao 1º andar (apartamentos)', up.y > 2.9 && up.at === up.i, JSON.stringify(up));
   // descarga sob demanda: longe da porta o interior some (draw calls voltam) e recarrega ao voltar
