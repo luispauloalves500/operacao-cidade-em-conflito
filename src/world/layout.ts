@@ -243,8 +243,9 @@ function fillBase(rng: Rng, r: Rect, L: Layout): void {
   L.walls.push({ x0: r.x0, x1: r.x0 + t, z0: r.z0, z1: r.z1, h });
   L.walls.push({ x0: r.x1 - t, x1: r.x1, z0: r.z0, z1: r.z1, h });
   // garagem (galpão) e prédio do 1º Batalhão da UOE (base do jogador)
-  L.buildings.push({ special: 'garagem', x0: r.x0 + 1, x1: r.x0 + 13, z0: r.z0 + 1, z1: r.z0 + 11, floors: 2, style: 'reboco', color: 0x8fa3a8, face: 'E', shop: -1, tank: true, rebar: false, balcony: false, ac: 2 });
-  L.buildings.push({ special: 'batalhao', x0: r.x0 + 1, x1: r.x0 + 14, z0: r.z0 + 13, z1: r.z1 - 1.5, floors: 3, style: 'reboco', color: 0x7f97a0, face: 'E', shop: BATTALION_SIGN, tank: true, rebar: false, balcony: true, ac: 2 });
+  L.buildings.push({ special: 'garagem', x0: r.x0 + 1, x1: r.x0 + 12, z0: r.z0 + 1, z1: r.z0 + 11, floors: 2, style: 'reboco', color: 0x8fa3a8, face: 'E', shop: -1, tank: true, rebar: false, balcony: false, ac: 2 });
+  L.buildings.push({ special: 'batalhao', x0: r.x0 + 1, x1: r.x0 + 12, // v0.7.2: 2 m mais estreito (pátio menor com as ruas largas)
+    z0: r.z0 + 13, z1: r.z1 - 1.5, floors: 3, style: 'reboco', color: 0x7f97a0, face: 'E', shop: BATTALION_SIGN, tank: true, rebar: false, balcony: true, ac: 2 });
   // estande: linha de tiro ao fundo (sul), divisórias e alvos em distâncias variadas
   for (let k = 0; k < 8; k++) {
     const x = r.x0 + 16 + k * ((r.x1 - r.x0 - 20) / 7);
@@ -252,7 +253,7 @@ function fillBase(rng: Rng, r: Rect, L: Layout): void {
     L.targets.push({ x, z, rot: 0 });
   }
   L.walls.push({ x0: r.x0 + 14, x1: r.x1 - 2, z0: r.z0 + 0.4, z1: r.z0 + 1.2, h: 3.2 }); // espaldão
-  for (let k = 0; k < 3; k++) L.walls.push({ x0: r.x0 + 16 + k * 8, x1: r.x0 + 16.4 + k * 8, z0: r.z1 - 14, z1: r.z1 - 11, h: 1.2 }); // barricadas
+  for (let k = 0; k < 3; k++) L.walls.push({ x0: gate - 5.4 + k * 8, x1: gate - 5.0 + k * 8, z0: r.z1 - 14, z1: r.z1 - 11, h: 1.2 }); // barricadas (v0.7.2: relativas ao portão)
   L.spawn = { x: gate - 3.9, z: r.z1 - 8, rot: 0 }; // v0.7.2: relativo ao portão (com ruas largas o pátio encolheu)
   L.carSpawn = { x: gate, z: r.z1 - 7, rot: Math.PI }; // viatura de frente para o portão (sul)
   void rng;
