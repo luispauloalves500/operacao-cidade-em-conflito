@@ -113,7 +113,7 @@ export class Game {
     // v0.7.2: interiores visitáveis (colisão já agora, antes da grade de navegação da equipe; malhas sob demanda)
     this.interiors = new Interiors([...this.layout.interiors, ...generateExpansion(this.layout).interiors], this.district.collision); this.scene.add(this.interiors.group);
     progress(0.55, 'Subindo o Morro do Cruzeiro'); await yieldFrame();
-    this.morroL = generateMorro(2026, (this.district.northGap[0] + this.district.northGap[1]) / 2);
+    this.morroL = generateMorro(2026, (this.district.northGap[0] + this.district.northGap[1]) / 2, this.district.northGap[1] - this.district.northGap[0] - 2.6);
     const dm = this.district.mats;
     this.morro = new MorroWorld(this.morroL, { facade: dm.facade, brick: dm.brick, roof: dm.roof, asphalt: dm.asphalt, detail: dm.detail, prop: dm.prop, car: dm.car }, this.district.collision);
     this.scene.add(this.morro.group);

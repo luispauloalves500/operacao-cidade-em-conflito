@@ -87,8 +87,9 @@ export class District {
     // limites invisíveis do mapa de teste
     const E = B - 0.5;
     // CP05: abertura no limite norte para a estrada de acesso ao Morro do Cruzeiro (continuação da 3ª avenida)
-    const rr = layout.roads[2]; const rx = (rr.x0 + rr.x1) / 2; this.northGap = [rx - 4.8, rx + 4.8];
-    col.addRect(-B - 5, -B - 5, rx - 4.8, -E, 0, 30, 'limite'); col.addRect(rx + 4.8, -B - 5, B + 5, -E, 0, 30, 'limite'); if (!opts.openSouth) col.addRect(-B - 5, E, B + 5, B + 5, 0, 30, 'limite'); // CP07: sul aberto para o Setor Industrial (streaming)
+    // v0.7.3: a abertura acompanha a largura da rua (a estrada do morro continua com a mesma largura, + calçadas de 1,3 m)
+    const rr = layout.roads[2]; const rx = (rr.x0 + rr.x1) / 2; const gw = (rr.x1 - rr.x0) / 2 + 1.3; this.northGap = [rx - gw, rx + gw];
+    col.addRect(-B - 5, -B - 5, rx - gw, -E, 0, 30, 'limite'); col.addRect(rx + gw, -B - 5, B + 5, -E, 0, 30, 'limite'); if (!opts.openSouth) col.addRect(-B - 5, E, B + 5, B + 5, 0, 30, 'limite'); // CP07: sul aberto para o Setor Industrial (streaming)
     col.addRect(-B - 5, -B - 5, -E, B + 5, 0, 30, 'limite'); col.addRect(E, -B - 5, B + 5, B + 5, 0, 30, 'limite');
 
     // malhas por setor

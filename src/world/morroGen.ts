@@ -30,11 +30,12 @@ export interface MorroLayout {
   blocked: MRect[];
 }
 
-export const MORRO = { roadW: 7, sidewalk: 1.3, largoY: 5, floorH: 2.85, terraces: 9, step: 0.25, becoMin: 2.8, becoMax: 3.6 };
+/** v0.7.3: estrada de acesso com 10 m (antes 7 m) — mesma largura da 3ª rua norte–sul do bairro, sem estreitamento na divisa. */
+export const MORRO = { roadW: 10, sidewalk: 1.3, largoY: 5, floorH: 2.85, terraces: 9, step: 0.25, becoMin: 2.8, becoMax: 3.6 };
 const PAL = [0xe8c99a, 0xd98f6a, 0x9fc3a8, 0x9ec2d6, 0xe6b0b0, 0xf2e6c8, 0xd6c27a, 0xc9a7d1, 0xb7d17a, 0xe7a35a, 0xf0d9a0, 0x8fb7c9];
 
-export function generateMorro(seed = 2026, rx = 26): MorroLayout {
-  const rng = new Rng(seed); const RW = MORRO.roadW, SW = MORRO.sidewalk; const Y0 = MORRO.largoY;
+export function generateMorro(seed = 2026, rx = 26, roadW = MORRO.roadW): MorroLayout {
+  const rng = new Rng(seed); const RW = roadW, SW = MORRO.sidewalk; const Y0 = MORRO.largoY;
   const FX0 = -36, FX1 = 90; // largura da favela
   const rect: MRect = { x0: FX0 - 4, z0: -346, x1: FX1 + 4, z1: -110 };
   const L: MorroLayout = { seed, rx, rect, favela: { x0: FX0, x1: FX1, z0: -342, z1: -178 }, road: [], roadW: RW, largo: { x0: FX0, x1: FX1, z0: -196, z1: -178, y: Y0 },
