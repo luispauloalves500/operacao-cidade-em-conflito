@@ -917,12 +917,15 @@ try {
     const all = [...g.traffic.agents, ...g.indTraffic.agents, ...g.portoTraffic.agents].filter((a) => a.active); const tv = g.trafficView; const types = Object.keys(tv.meshes);
     let sig = 0; for (let k = 0; k < 40; k++) { g.stepSim(0.25); sig = Math.max(sig, all.filter((a) => a.signal).length); }
     return { types, meshes: types.length, sig, counts: tv.lastCounts, mat: tv.material.customProgramCacheKey() }; });
-  await E4(() => { const g = window.__occ; const T = g.traffic; const av = g.net.v.find((r) => r.two); const x = av.c + av.half + 1.2; Object.assign(g.player.pos, { x, y: 0.15, z: 6 }); g.lookAtPoint(av.c, 0.8, -14); g.stepSim(0.05); });
+  await E4(() => { const g = window.__occ; const T = g.traffic; const av = g.net.v.find((r) => r.two); const ai = g.net.v.indexOf(av); const x = av.c + av.half + 1.2; Object.assign(g.player.pos, { x, y: 0.15, z: 6 });
+    T.agents.filter((a) => a.active).slice(0, 3).forEach((a, k) => { a.axis = 'v'; a.idx = ai; a.dir = 1; a.lane = 0; a.s = -6 - k * 7; a.speed = 0; a.state = 'hit'; a.timer = 8; a.lateral = -1 + k; a.visYaw = a.yaw = Math.PI; }); // v0.7.5: carros parados à frente (contagem perto confiável)
+    g.lookAtPoint(av.c, 0.8, -14); g.stepSim(0.05); });
   await frames(8); await page.screenshot({ path: SHOTS + '56-carros-dia.png' });
+  cars.near = await E4(() => { const c = window.__occ.trafficView.lastCounts; return Object.keys(c).filter((k) => k !== 'far').reduce((n, k) => n + c[k], 0); });
   const night4 = await E4(() => { const g = window.__occ; g.world.setHour(21.5); g.stepSim(0.1); return { hl: g.trafficView.lights.visible }; });
   await frames(10); await page.screenshot({ path: SHOTS + '57-carros-noite.png' });
   await E4(() => { const g = window.__occ; g.world.setHour(11); g.stepSim(0.05); });
-  check('v0.7.4: carros novos — 6 carrocerias (hatch, sedã, picape, van, caminhão baú, moto) + LOD, setas antes de virar, faróis à noite', cars.meshes === 6 && cars.sig >= 1 && night4.hl && cars.mat === 'occ-car-v074', JSON.stringify({ ...cars, ...night4 }));
+  check('v0.7.4: carros novos — 6 carrocerias (hatch, sedã, picape, van, caminhão baú, moto) + LOD, setas antes de virar, faróis à noite', cars.meshes === 6 && cars.sig >= 1 && cars.near >= 1 && night4.hl && cars.mat === 'occ-car-v074', JSON.stringify({ ...cars, ...night4 }));
   // trânsito atravessa as emendas (bairro ↔ Setor Industrial ↔ Orla do Porto)
   const seam = await E4(() => { const g = window.__occ; const h0 = g.traffic.handoffs + g.indTraffic.handoffs + g.portoTraffic.handoffs; Object.assign(g.player.pos, { x: 0, y: 0.15, z: 0 }); g.world.paused = false;
     for (let k = 0; k < 150; k++) g.stepSim(1); g.world.paused = true; return { core: g.traffic.handoffs, ind: g.indTraffic.handoffs, porto: g.portoTraffic.handoffs, total: g.traffic.handoffs + g.indTraffic.handoffs + g.portoTraffic.handoffs - h0, links: g.traffic.links.length }; });
@@ -930,6 +933,69 @@ try {
   await E4(() => { const g = window.__occ; g.world.events = false; g.world.eventT = -1; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); });
   playInfo.v074 = { lod, lodFi, ppl, cars, seam };
   console.log('V074', JSON.stringify(playInfo.v074));
+  }
+  // ===== v0.7.5: Jardim Aurora (bairro afastado a oeste) + Estrada da Aurora =====
+  {
+  const E5 = (fn, a) => page.evaluate(fn, a); const pk5 = async (id) => { await E5((id) => window.__occ.menu.nav.focusId(id), id); await page.keyboard.press('Enter'); await frames(5); };
+  const fi5 = () => E5(() => ({ calls: window.__occ.renderer.info.render.calls, tri: window.__occ.renderer.info.render.triangles }));
+  await E5(() => { const g = window.__occ; const w = g.world; w.events = false; w.paused = true; w.setHour(11); if (g.mode === 'car') g.exitCar(true); g.tac.occ.phase = 'done'; Object.assign(g.player.pos, { x: 0, y: 0.15, z: -40 }); g.stepSim(0.3); });
+  const far5 = await E5(() => window.__occ.aurora.debug().map((d) => d.state[0]).join(''));
+  // estrada: anda (W + correr) do bairro central para oeste; nada de barreira na pista
+  const road5 = await E5(() => { const g = window.__occ, B = g.layout.bounds, A = g.aurora.exp; const zc = (g.auroraLink[0] + g.auroraLink[1]) / 2;
+    const blk = g.district.collision.boxes.filter((b) => b.maxY > 0.5 && b.minY < 1.8 && b.maxX > A.rect.x0 + 8 && b.minX < -B + 12 && b.maxZ > zc - 3 && b.minZ < zc + 3 && b.tag !== 'carro').map((b) => b.tag + '@' + Math.round(b.minX));
+    Object.assign(g.player.pos, { x: -100, y: 0.15, z: zc }); g.player.vel = { x: 0, y: 0, z: 0 }; g.lookAtPoint(-300, 1.6, zc); g.stepSim(0.2);
+    g.input.simKey('KeyW', true); g.input.simKey('ShiftLeft', true); g.stepSim(8); g.input.simKey('KeyW', false); g.input.simKey('ShiftLeft', false); g.stepSim(0.2);
+    const p = g.player.pos; return { x: +p.x.toFixed(1), z: +p.z.toFixed(1), blk, region: g.world.regionAt(p.x, p.z), lamps: A.sectors.slice(0, 2).reduce((n, s) => n + s.lamps.length, 0), marks: A.roads[0].lanes }; });
+  check('v0.7.5: Estrada da Aurora — anda do bairro central até o Jardim Aurora pela pista, sem barreira invisível (postes e faixas na estrada)', road5.x < -140 && road5.blk.length === 0 && road5.region === 'aurora' && road5.lamps >= 5, JSON.stringify(road5));
+  await E5(() => { const g = window.__occ; const zc = (g.auroraLink[0] + g.auroraLink[1]) / 2; Object.assign(g.player.pos, { x: -118, y: 0.15, z: zc + 3 }); g.lookAtPoint(-220, 3, zc); g.stepSim(0.3); g.aurora.finishJobs(); g.stepSim(0.3); });
+  await frames(10); await page.screenshot({ path: SHOTS + '59-estrada-da-aurora.png' }); const fRoad = await fi5();
+  // streaming + LOD: longe = off/impostor mesclado; perto = completo; dentro dos limites de draw calls/triângulos
+  await E5(() => { const g = window.__occ; const zc = (g.auroraLink[0] + g.auroraLink[1]) / 2; Object.assign(g.player.pos, { x: -232, y: 0.15, z: zc + 8 }); g.lookAtPoint(-300, 4, 20); g.stepSim(0.3); g.aurora.finishJobs(); g.stepSim(0.3); });
+  await frames(10); await page.screenshot({ path: SHOTS + '60-jardim-aurora-dia.png' }); const fIn = await fi5();
+  const lod5 = await E5(() => { const g = window.__occ, s = g.aurora; return { near: s.debug().map((d) => d.state[0]).join(''), imp: s.group.children.filter((m) => m.name === 'impostor-setor').length, grass: s.group.children.filter((m) => m.name === 'gramados').length, stats: s.stats }; });
+  await E5(() => { const g = window.__occ; g.lookAtPoint(-150, 4, -21); g.stepSim(0.1); }); await frames(8); const fBack = await fi5();
+  await E5(() => { const g = window.__occ; Object.assign(g.player.pos, { x: -150, y: 0.15, z: -50 }); g.lookAtPoint(-300, 30, -20); g.stepSim(0.2); }); await frames(8); const fFar = await fi5();
+  const lod5b = await E5(() => window.__occ.aurora.debug().map((d) => d.state[0]).join(''));
+  const maxDc5 = Math.max(fRoad.calls, fIn.calls, fBack.calls, fFar.calls), maxTri5 = Math.max(fRoad.tri, fIn.tri, fBack.tri, fFar.tri);
+  check('v0.7.5: Jardim Aurora em streaming com LOD (longe = off/impostor mesclado com janelas; perto = completo) e ≤ 250 draw calls / 350 mil triângulos', /^(o|l)+$/.test(far5) && lod5.near.includes('h') && lod5b.includes('l') && lod5.imp >= 1 && lod5.grass >= 1 && maxDc5 <= 250 && maxTri5 <= 350000, JSON.stringify({ far5, ...lod5, lod5b, fRoad, fIn, fBack, fFar }));
+  await E5(() => { const g = window.__occ; g.world.setHour(21.5); const zc = (g.auroraLink[0] + g.auroraLink[1]) / 2; Object.assign(g.player.pos, { x: -232, y: 0.15, z: zc + 8 }); g.lookAtPoint(-300, 4, 20); g.stepSim(0.2); });
+  await frames(10); await page.screenshot({ path: SHOTS + '61-jardim-aurora-noite.png' });
+  const night5 = await E5(() => { const m = window.__occ.district.farMat; return { em: m.emissiveIntensity, col: m.emissive.getHexString() }; });
+  await E5(() => { const g = window.__occ; g.world.setHour(11); g.stepSim(0.1); });
+  // trânsito e pedestres próprios + carros atravessam a emenda com o bairro central
+  const life5 = await E5(() => { const g = window.__occ; g.world.paused = false; for (let k = 0; k < 25; k++) g.stepSim(1); g.world.paused = true;
+    return { cars: g.auroraTraffic.active.length, peds: g.auroraPeds.peds.filter((q) => q.active).length, near: g.pedView.lastNear }; });
+  const seam5 = await E5(() => { const g = window.__occ; const h0 = g.auroraTraffic.handoffs; Object.assign(g.player.pos, { x: -60, y: 0.15, z: 60 }); g.world.paused = false; for (let k = 0; k < 220; k++) g.stepSim(1); g.world.paused = true;
+    return { aur: g.auroraTraffic.handoffs - h0, links: g.traffic.links.length, back: g.auroraTraffic.links.includes(g.traffic) }; });
+  check('v0.7.5: Jardim Aurora tem trânsito e pedestres próprios, e carros atravessam a emenda com o bairro central sem parar', life5.cars >= 1 && life5.peds >= 1 && seam5.aur >= 1 && seam5.links === 3 && seam5.back, JSON.stringify({ ...life5, ...seam5 }));
+  // índice regional (7ª região) e minimapa cobrindo o oeste
+  const reg5 = await E5(() => { const g = window.__occ; const c = g.career.c; return { at: g.world.regionAt(-260, -21), has: !!c.regions.aurora, ids: Object.keys(c.regions).length, mapX0: g.hud.mapX0, w: g.hud.map.width }; });
+  await page.keyboard.press('Escape'); await frames(3); await pk5('career'); await pk5('regions');
+  const map5 = await E5(() => ({ scr: window.__occ.menu.screen, txt: document.querySelector('.regions')?.textContent || '' }));
+  await page.screenshot({ path: SHOTS + '63-mapa-regional-aurora.png' });
+  await pk5('back'); await pk5('back'); await pk5('resume'); await frames(3);
+  check('v0.7.5: Jardim Aurora é a 7ª região (índices no save e no mapa regional) e o minimapa cobre o oeste', reg5.at === 'aurora' && reg5.has && reg5.ids === 7 && reg5.mapX0 < -300 && reg5.w > 1000 && map5.scr === 'regions' && map5.txt.includes('Jardim Aurora'), JSON.stringify({ ...reg5, scr: map5.scr }));
+  // 3 interiores novos: entra andando pela porta, NPCs, orçamento
+  const list5 = await E5(() => window.__occ.interiors.debug().map((q, i) => ({ ...q, i })).filter((q) => /AURORA|CIDA/.test(q.name)));
+  const in5 = []; let maxDcI5 = 0, maxTriI5 = 0;
+  for (const q of list5) {
+    const r = await E5((i) => { const g = window.__occ, it = g.interiors, p = it.plans[i]; if (g.mode === 'car') g.exitCar(true); const o = p.spots.outside; Object.assign(g.player.pos, { x: o.x, y: g.district.collision.groundAt(o.x, o.z, 0.35, 1), z: o.z }); g.player.vel = { x: 0, y: 0, z: 0 };
+      g.lookAtPoint(p.spots.inside.x, 1.4, p.spots.inside.z); g.stepSim(0.3); g.input.simKey('KeyW', true); g.stepSim(1.8); g.input.simKey('KeyW', false); g.stepSim(0.3); const pp = g.player.pos; return { kind: p.kind, at: it.at(pp.x, pp.z), loaded: it.isLoaded(i), npcs: p.npcs.length }; }, q.i);
+    await E5((i) => { const g = window.__occ, p = g.interiors.plans[i]; const s = p.spots.inside; Object.assign(g.player.pos, { x: s.x, y: s.y, z: s.z }); g.lookAtPoint(p.spots.deep.x, 1.0, p.spots.deep.z); g.stepSim(0.3); }, q.i);
+    await frames(8); if (r.kind === 'bar') await page.screenshot({ path: SHOTS + '62-interior-bar-da-cida.png' });
+    const f = await fi5(); maxDcI5 = Math.max(maxDcI5, f.calls); maxTriI5 = Math.max(maxTriI5, f.tri); in5.push({ ...r, ok: r.at === q.i && r.loaded, calls: f.calls, tri: f.tri });
+  }
+  check('v0.7.5: 3 interiores no Jardim Aurora (Bar da Cida, mercadinho, Bloco 4 do conjunto) — entra andando, NPCs, ≤ 250 draw calls / 350 mil triângulos', in5.length === 3 && in5.every((r) => r.ok && r.npcs >= 1) && maxDcI5 <= 250 && maxTriI5 <= 350000, JSON.stringify(in5));
+  // ocorrências/eventos de rua no Jardim Aurora (na rua e dentro dos interiores)
+  const ev5 = await E5(() => { const g = window.__occ, it = g.interiors; Object.assign(g.player.pos, { x: -240, y: 0.15, z: -21 }); g.stepSim(0.2); const subs = [];
+    for (let k = 0; k < 16; k++) { const e = g.world.planEvent(); if (e) subs.push(e.region); }
+    const i = it.plans.findIndex((p) => /AURORA/.test(p.name) && p.kind === 'mercadinho'); g.tac.occ.phase = 'done'; g.tac.backToPatrol(8);
+    const ok = g.tac.startEvent('roubo', g.world.interiorSite(i)); const o = g.tac.occ; const r = { ok, sub: o.sub, inS: o.suspects.every((s) => it.at(s.x, s.z) === i), region: g.world.regionAt(o.sx ?? o.suspects[0].x, o.sz ?? o.suspects[0].z) };
+    g.tac.occ.phase = 'done'; g.tac.backToPatrol(8); return { aurora: subs.filter((s) => s === 'aurora').length, n: subs.length, ...r }; });
+  check('v0.7.5: eventos de rua e ocorrências acontecem no Jardim Aurora (rua e dentro do mercadinho)', ev5.aurora >= 1 && ev5.ok && ev5.inS && ev5.region === 'aurora', JSON.stringify(ev5));
+  await E5(() => { const g = window.__occ; g.world.events = false; g.world.eventT = -1; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); });
+  playInfo.v075 = { road5, fRoad, fIn, fBack, fFar, maxDc5, maxTri5, lod5, night5, life5, seam5, reg5, in5, maxDcI5, maxTriI5, ev5 };
+  console.log('V075', JSON.stringify(playInfo.v075));
   }
   // pausa
   await page.keyboard.press('Escape'); await frames(3);
