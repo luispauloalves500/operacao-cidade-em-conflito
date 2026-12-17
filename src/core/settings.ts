@@ -36,6 +36,7 @@ export interface Settings {
   aimToggle: boolean;   // alternância de mira
   volume: number;       // 0–1
   showPerf: boolean;
+  /** CP09: intensidade de ação (agressividade, cadência, frequência de chamados armados) */ intensity?: 'tatico' | 'acao' | 'intenso';
 }
 export const DEFAULT_SETTINGS: Settings = { schemaVersion: 1, preset: 'medio', fov: 85, sensitivity: 1, invertY: false, headBob: true, aimToggle: false, volume: 0.8, showPerf: false };
 const KEY = 'occ_settings';
@@ -48,6 +49,7 @@ export function sanitize(raw: unknown): Settings {
   if (typeof r.fov === 'number' && isFinite(r.fov)) s.fov = Math.round(clamp(r.fov, 75, 105));
   if (typeof r.sensitivity === 'number' && isFinite(r.sensitivity)) s.sensitivity = clamp(r.sensitivity, 0.2, 3);
   if (typeof r.volume === 'number' && isFinite(r.volume)) s.volume = clamp(r.volume, 0, 1);
+  if (r.intensity === 'acao' || r.intensity === 'intenso') s.intensity = r.intensity;
   for (const k of ['invertY', 'headBob', 'aimToggle', 'showPerf'] as const) if (typeof r[k] === 'boolean') s[k] = r[k] as boolean;
   return s;
 }

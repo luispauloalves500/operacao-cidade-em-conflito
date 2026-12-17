@@ -1037,7 +1037,7 @@ try {
   await pk8('startMission'); await frames(25);
   const sc1 = await E8(() => { const g = window.__occ, el = document.getElementById('cutscene'); return { state: g.state, scene: !!g.campaign.scene, vis: !!el && !el.classList.contains('hidden') && el.textContent.length > 10, txt: el?.textContent.slice(0, 80), hud: document.querySelector('#obj .h')?.textContent }; });
   await page.screenshot({ path: SHOTS + 'cp08-cena-dialogo.png' });
-  check('CP08: missão começa com cena in-engine (câmera + legenda do elenco) e HUD da versão', sc1.state === 'playing' && sc1.scene && sc1.vis && /CP08 · v0\.8\.0/.test(sc1.hud), JSON.stringify(sc1));
+  check('CP08: missão começa com cena in-engine (câmera + legenda do elenco) e HUD da versão', sc1.state === 'playing' && sc1.scene && sc1.vis && /CP09 · v0\.9\.0/.test(sc1.hud), JSON.stringify(sc1));
   const p1 = await play8();
   const rp1 = await E8(() => { const g = window.__occ, c = g.career.c; return { scr: g.menu.screen, h2: document.querySelector('#menu h2')?.textContent, grade: document.querySelector('#menu .report .grade')?.textContent, done: Object.keys(c.campaign.done).join(), xp: c.xp, rows: g.menu.rows.map((r) => r.id).join(), stats: g.campaign.stats }; });
   check('CP08: missão 1 jogada até o fim com objetivos encadeados (cena → armário → estande → viatura → patrulha → abordagem → cena)', rp1.done === 'm01' && p1.log.length >= 6 && p1.log.some((l) => l.endsWith(':occ')) && p1.log.some((l) => l.endsWith(':drive')), JSON.stringify(p1.log));

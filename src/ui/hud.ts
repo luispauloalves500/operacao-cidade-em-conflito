@@ -15,12 +15,12 @@ export class Hud {
   constructor() {
     const r = document.createElement('div'); r.id = 'hud'; r.className = 'hidden';
     r.innerHTML = `<div id="scope"></div><div id="cross"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="d"></i></div><div id="hit"></div>
-      <div id="obj"><div class="h">OBJETIVO · CP08 · v0.8.0</div><div class="b"></div><div class="s"></div><div id="career"></div></div>
+      <div id="obj"><div class="h">OBJETIVO · CP09 · v0.9.0</div><div class="b"></div><div class="s"></div><div id="career"></div></div>
       <div id="gps" class="hidden"><div class="arr">▲</div><div class="n"></div><div class="d"></div></div>
       <div id="drive" class="hidden"><div><span class="kmh">0</span> <span class="u">KM/H</span></div><div class="row"><span class="g">N</span> · <span class="sir">SIRENE OFF</span></div><div class="dmg"><i></i></div></div>
       <div id="prompt" class="hidden"></div>
       <div id="vitals">VIDA <span class="hpn"></span><div class="vbar"><i class="hp" style="width:100%;background:#d8d2c0"></i></div>PROTEÇÃO <span class="arn"></span><div class="vbar"><i class="ar" style="width:100%;background:#4a8fb0"></i></div><div class="util"></div></div>
-      <div id="squad"></div><div id="tags"></div><div id="white"></div><div id="hurt"></div>
+      <div id="squad"></div><div id="tags"></div><div id="white"></div><div id="hurt"></div><div id="dmgdir"></div>
       <canvas id="mini" width="180" height="180"></canvas>
       <div id="ammo"><div class="st"></div><div><span class="n">0</span> <span class="r">/ 0</span></div><div class="w"></div></div>
       <div id="perf" class="hidden"></div><div id="toast"></div><div id="clickToPlay" class="hidden">CLIQUE PARA CONTROLAR A CÂMERA</div>`;
@@ -101,6 +101,7 @@ export class Hud {
     ch[0].style.top = `${-g - 9}px`; ch[1].style.top = `${g}px`; ch[2].style.left = `${-g - 9}px`; ch[3].style.left = `${g}px`;
     this.cross.style.opacity = String(Math.max(0, 1 - s.aim * 1.6));
     this.scope.style.opacity = String(s.aim);
+    for (const d of this.dmgArcs) if (d.t > 0) { d.t -= dt; d.el.style.opacity = String(Math.max(0, Math.min(1, d.t)).toFixed(2)); }
     if (this.hitT > 0) { this.hitT -= dt; if (this.hitT <= 0) this.hitEl.classList.remove('on'); }
     if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.toastEl.classList.remove('on'); }
     this.perf.classList.toggle('hidden', !s.perf); if (s.perf) this.set(this.perf, s.perf);
@@ -123,6 +124,16 @@ export class Hud {
     c.fillStyle = 'rgba(255,255,255,0.7)'; c.font = 'bold 11px sans-serif'; c.textAlign = 'center';
     c.fillText('N', R + Math.sin(yaw) * (R - 12), R - Math.cos(yaw) * (R - 12) + 4);
   }
-  hitmarker(): void { this.hitEl.classList.add('on'); this.hitT = 0.12; }
+  /** CP09: hitmarker branco (corpo), vermelho/dourado (cabeça) e grande vermelho (neutralização). */
+  hitKind = ''; hitCount = { body: 0, head: 0, kill: 0 };
+  hitmarker(kind: 'body' | 'head' | 'kill' = 'body'): void { this.hitEl.classList.remove('head', 'kill'); if (kind !== 'body') this.hitEl.classList.add(kind); this.hitEl.classList.add('on'); this.hitT = kind === 'body' ? 0.12 : 0.25; this.hitKind = kind; this.hitCount[kind]++; }
+  /** CP09: arco vermelho apontando para quem atirou (ângulo relativo à visão; 0 = à frente). */
+  dmgArcs: { el: HTMLElement; t: number; a: number }[] = []; dmgCount = 0;
+  damageFrom(angle: number): void {
+    const root = document.getElementById('dmgdir'); if (!root) return; let d = this.dmgArcs.find((x) => x.t <= 0);
+    if (!d) { if (this.dmgArcs.length >= 4) d = this.dmgArcs[0]; else { const el = document.createElement('i'); root.appendChild(el); d = { el, t: 0, a: 0 }; this.dmgArcs.push(d); } }
+    d.t = 1.1; d.a = angle; d.el.style.transform = `rotate(${(angle * 180) / Math.PI}deg)`; d.el.style.opacity = '1'; this.dmgCount++;
+  }
+  get dmgActive(): number { return this.dmgArcs.filter((d) => d.t > 0).length; }
   toast(text: string, secs = 2.5): void { this.toastEl.innerHTML = text; this.toastEl.classList.add('on'); this.toastT = secs; }
 }

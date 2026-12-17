@@ -1,6 +1,7 @@
 /** Armas fictícias (GDD §04: categorias fictícias, balanceamento arcade-tático) e máquina de estados pura. */
 export interface WeaponDef {
-  id: string; name: string; category: 'pistola' | 'carabina' | 'submetralhadora' | 'menos-letal';
+  id: string; name: string; category: 'pistola' | 'carabina' | 'submetralhadora' | 'menos-letal' | 'espingarda';
+  /** CP09: chumbos por disparo (espingarda) — dano = por chumbo */ pellets?: number;
   stun?: number; // s de atordoamento (menos letal: dano 0)
   auto: boolean; rpm: number; magSize: number; reserve: number; damage: number; range: number;
   reloadMs: number; reloadEmptyMs: number;
@@ -17,6 +18,9 @@ export const WEAPONS: WeaponDef[] = [
     spreadHip: 0.024, spreadAds: 0.005, spreadMove: 0.018, bloomPerShot: 0.005, bloomRecover: 0.14, recoilPitch: 0.012, recoilYaw: 0.008, recoilRecover: 0.8, adsFov: 0.75, weight: 0.95 },
   { id: 'et1', name: 'ET-1 Sabiá', category: 'menos-letal', auto: false, rpm: 90, magSize: 2, reserve: 8, damage: 0, stun: 5, range: 11, reloadMs: 1600, reloadEmptyMs: 1600,
     spreadHip: 0.02, spreadAds: 0.008, spreadMove: 0.015, bloomPerShot: 0.0, bloomRecover: 0.1, recoilPitch: 0.012, recoilYaw: 0.003, recoilRecover: 0.6, adsFov: 0.85, weight: 0.9 },
+  // CP09: espingarda cal. 12 de bombeamento — 8 chumbos, devastadora de perto (CQB), fraca longe
+  { id: 'm12', name: 'TQ-1 M12 Tática cal. 12', category: 'espingarda', pellets: 8, auto: false, rpm: 80, magSize: 6, reserve: 30, damage: 15, range: 40, reloadMs: 2400, reloadEmptyMs: 2900,
+    spreadHip: 0.075, spreadAds: 0.05, spreadMove: 0.02, bloomPerShot: 0.0, bloomRecover: 0.2, recoilPitch: 0.075, recoilYaw: 0.02, recoilRecover: 0.5, adsFov: 0.8, weight: 1.1 },
 ];
 export const weaponById = (id: string): WeaponDef => WEAPONS.find((w) => w.id === id) ?? WEAPONS[0];
 

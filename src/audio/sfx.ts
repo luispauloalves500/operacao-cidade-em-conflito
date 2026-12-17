@@ -34,8 +34,9 @@ export class Sfx {
   }
   shot(kind: string): void {
     if (kind === 'et1') { this.tone(2200, 0.09, 0.25, 'square', 0.5); this.noise(0.14, 'bandpass', 3000, 3, 0.5); return; }
+    if (kind === 'm12') { this.noise(0.3, 'lowpass', 3000, 0.6, 1); this.tone(70, 0.22, 0.9, 'sine', 0.35); this.noise(0.9, 'lowpass', 500, 0.5, 0.3, 0.02); this.tone(48, 0.35, 0.4, 'triangle', 0.5); return; }
     if (kind === 'pt9') { this.noise(0.22, 'lowpass', 3800, 0.7, 0.9); this.tone(150, 0.12, 0.6, 'triangle', 0.4); this.noise(0.6, 'lowpass', 700, 0.5, 0.18, 0.02); }
-    else { this.noise(0.18, 'lowpass', 5200, 0.8, 0.85); this.tone(110, 0.1, 0.55, 'triangle', 0.4); this.noise(0.5, 'bandpass', 900, 0.6, 0.15, 0.015); }
+    else { this.noise(0.05, 'highpass', 4000, 0.7, 0.6); this.noise(0.18, 'lowpass', 5200, 0.8, 0.85); this.tone(kind === 'sm7' ? 130 : 105, 0.1, 0.6, 'triangle', 0.4); this.noise(0.5, 'bandpass', 900, 0.6, 0.15, 0.015); }
   }
   /** Disparo distante (NPC): atenuado e abafado pela distância. */
   shotAt(kind: string, dist: number): void {
@@ -43,6 +44,12 @@ export class Sfx {
     if (kind === 'et1') { this.tone(1900, 0.08, 0.15 * g, 'square', 0.5); this.noise(0.12, 'bandpass', 2600, 4, 0.3 * g); return; }
     this.noise(0.2, 'lowpass', lp, 0.7, 0.8 * g); this.tone(120, 0.1, 0.45 * g, 'triangle', 0.4); this.noise(0.7, 'lowpass', 600, 0.5, 0.2 * g, 0.02);
   }
+  /** CP09: tique do hitmarker (corpo), "ding" metálico agudo (cabeça) e baque grave (neutralização). */
+  hitmark(k: 'body' | 'head' | 'kill'): void { if (k === 'head') { this.tone(2600, 0.12, 0.22, 'square', 1.2); this.tone(3900, 0.18, 0.12, 'sine'); } else if (k === 'kill') { this.tone(1400, 0.08, 0.2, 'square', 0.6); this.tone(90, 0.2, 0.5, 'sine', 0.5); } else this.tone(1700, 0.04, 0.16, 'square', 0.8); }
+  /** Bala passando perto (assobio + estalo). */
+  whiz(): void { this.noise(0.12, 'bandpass', 2400, 6, 0.35, 0.03); this.tone(3200, 0.1, 0.05, 'sine', 0.5); }
+  /** Bombeamento da espingarda e cápsula caindo. */
+  pump(): void { this.noise(0.06, 'bandpass', 1500, 3, 0.35, 0.001, undefined, 0.32); this.noise(0.07, 'bandpass', 1100, 3, 0.35, 0.001, undefined, 0.46); this.tone(3400, 0.05, 0.05, 'sine', 0.8, 0.7); }
   /** Ordem verbal sintetizada (ruído com formantes, sem gravação de voz). */
   yell(): void { for (let k = 0; k < 3; k++) { this.noise(0.16, 'bandpass', 650 + k * 260, 6, 0.35, 0.02, undefined, k * 0.19); this.tone(190 + k * 12, 0.16, 0.12, 'sawtooth', 0.85, k * 0.19); } }
   radio(): void { this.noise(0.05, 'highpass', 2500, 1, 0.12); this.tone(1200, 0.06, 0.06, 'square', 1, 0.05); this.noise(0.08, 'bandpass', 1800, 2, 0.08, 0.001, undefined, 0.12); }

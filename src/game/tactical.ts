@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import type { Game } from './Game';
 import { Rng } from '../util/rng';
 import { Vitals } from '../combat/status';
+import { damageAngle, intensityParams } from '../combat/gunplay';
+import { FF_SITES } from './firefight';
 import { allowedPrimary, allowedArmor, allowedProfiles, caps } from '../career/career';
 import { type Loadout, loadLoadout, saveLoadout, weaponIds, armorValue, speedMul, HANDCUFFS, PRIMARY_LABEL, ARMOR_LABEL, PROFILE_LABEL, } from '../combat/loadout';
 import { WEAPONS, weaponById, type WeaponDef } from '../combat/weapons';
@@ -123,7 +125,7 @@ export class Tactical {
     const cyc = <T,>(arr: T[], v: T, k: number) => arr[(Math.max(0, arr.indexOf(v)) + k + arr.length) % arr.length];
     const lock = (n: number) => (n > 0 ? ` <small>+${n} na loja</small>` : '');
     const rows: Row[] = [
-      { id: 'prim', label: 'Arma principal' + lock(3 - prim.length), value: () => PRIMARY_LABEL[d.primary], left: () => { d.primary = cyc(prim, d.primary, -1); g.menu.refreshValues(); }, right: () => { d.primary = cyc(prim, d.primary, 1); g.menu.refreshValues(); } },
+      { id: 'prim', label: 'Arma principal' + lock(4 - prim.length), value: () => PRIMARY_LABEL[d.primary], left: () => { d.primary = cyc(prim, d.primary, -1); g.menu.refreshValues(); }, right: () => { d.primary = cyc(prim, d.primary, 1); g.menu.refreshValues(); } },
       { id: 'll', label: 'Menos letal (ET-1 Sabiá)', value: () => (d.lessLethal ? 'Sim' : 'Não'), left: () => { d.lessLethal = !d.lessLethal; g.menu.refreshValues(); }, right: () => { d.lessLethal = !d.lessLethal; g.menu.refreshValues(); } },
       { id: 'vest', label: 'Colete' + lock(3 - arm.length), value: () => ARMOR_LABEL[d.armor], left: () => { d.armor = cyc(arm, d.armor, -1); g.menu.refreshValues(); }, right: () => { d.armor = cyc(arm, d.armor, 1); g.menu.refreshValues(); } },
       { id: 'helm', label: 'Capacete', value: () => (d.helmet ? 'Sim' : 'Não'), left: () => { d.helmet = !d.helmet; g.menu.refreshValues(); }, right: () => { d.helmet = !d.helmet; g.menu.refreshValues(); } },
@@ -145,7 +147,7 @@ export class Tactical {
     for (const b of this.squad.bots) if (b.active && b.state !== 'down') t.push({ id: 1 + b.slot, x: b.x, y: b.y, z: b.z, alive: true, crouch: b.pose === 'crouchAim', moving: b.speed > 1, isPlayer: false });
     return t;
   }
-  sctx(): SuspectCtx { return { world: this.g.district.collision, rng: this.rng, targets: this.targets(), bounds: this.bounds, noise: this.noise }; }
+  sctx(): SuspectCtx { const i = this.g.settings.intensity; const c: SuspectCtx = { world: this.g.district.collision, rng: this.rng, targets: this.targets(), bounds: this.bounds, noise: this.noise }; if (i || this.g.firefight?.active) c.act = intensityParams(this.g.firefight?.active ? (i === 'intenso' ? 'intenso' : 'acao') : i); return c; }
   private inView = (x: number, z: number): boolean => { const c = this.g.camera.position; if (Math.hypot(x - c.x, z - c.z) > 45) return false; return this.frustum.containsPoint(this.v.set(x, 1, z)); };
 
   update(dt: number): void {
@@ -157,7 +159,7 @@ export class Tactical {
     const cc = this.center();
     if (inCar && g.siren && occ.kind !== 'resistencia' && Math.hypot(g.vehicle.x - cc.x, g.vehicle.z - cc.z) < 55) this.noise = { x: g.vehicle.x, z: g.vehicle.z, r: 80 };
     // próximo chamado do rádio
-    if (this.nextDispatchT > 0 && g.career.onDuty) { this.nextDispatchT -= dt; if (this.nextDispatchT <= 0) this.dispatchNext(); }
+    if (this.nextDispatchT > 0 && g.career.onDuty) { this.nextDispatchT -= dt; if (this.nextDispatchT <= 0) { const ff = g.firefight; const ch = intensityParams(g.settings.intensity).armedChance * 0.5; if (ff && !g.campaign?.active && ch > 0 && this.rng.next() < ch) ff.start(FF_SITES[this.rng.int(0, FF_SITES.length - 1)], false); else this.dispatchNext(); } }
     // CP07: evento de rua presenciado na patrulha (antes do próximo chamado)
     const wl = g.world; if (wl && wl.eventT > 0 && g.career.onDuty && !this.active) { wl.eventT -= dt; if (wl.eventT <= 0) this.startEvent(); }
     if (occ.kind === 'evento' && occ.phase === 'report' && !this.reportShown) { this.submitReport(); return; } // relatório pelo rádio
@@ -198,7 +200,7 @@ export class Tactical {
     let end = to.clone(); let ok = hit;
     if (vc !== null && vc < len - 0.3) { end = from.clone().addScaledVector(d, vc); ok = false; g.fx.impact(end, d.clone().negate(), true); if (dmg && hit && g.mode === 'car') { g.vehicle.hitBullet(dmg); this.sp.stats.vehicleHits++; if (Math.random() < 0.3) g.sfx.thud(); } }
     else if (!hit) end.add(new THREE.Vector3((Math.random() - 0.5) * 1.6, (Math.random() - 0.3) * 1.2, (Math.random() - 0.5) * 1.6));
-    g.fx.tracer(from, end); g.fx.muzzle(from); g.sfx.shotAt(kind, from.distanceTo(g.camera.position));
+    g.fx.tracer(from, end, kind !== 'squad'); g.fx.muzzle(from); g.sfx.shotAt(kind, from.distanceTo(g.camera.position));
     return ok;
   }
   handleSuspectEvent(e: SuspectEvent): void { this.onSuspectEvent(e); }
@@ -211,7 +213,8 @@ export class Tactical {
       const tp = new THREE.Vector3(e.target.x, e.target.y + (e.target.crouch ? 0.9 : 1.3), e.target.z);
       const hit = this.npcShot(this.shooterPos(e.s), tp, e.hit, 'cr5', e.dmg);
       g.peds.alarm(e.s.x, e.s.z, 40); g.interiors?.alarm(e.s.x, e.s.z, 30);
-      if (!hit) return;
+      if (!hit) { if (e.target.isPlayer) g.sfx.whiz(); return; }
+      if (e.target.isPlayer) { const p = g.player.pos; g.hud.damageFrom(damageAngle(p.x, p.z, g.player.yaw, e.s.x, e.s.z)); g.camPunch = Math.min(1, g.camPunch + 0.5); }
       if (e.target.isPlayer && (g.mode === 'foot' || g.seat === 'gunner')) { this.vitals.damage(e.dmg * (g.mode === 'car' ? 0.4 : 1)); /* escotilha: escudo protege o atirador */ this.hurt = Math.min(1, this.hurt + 0.55); g.sfx.hurt(); if (!this.vitals.alive) this.playerDown(); }
       else { const b = this.squad.bots[e.target.id - 1]; if (b) { b.vitals.damage(e.dmg); if (!b.vitals.alive) { occ.conduct.botsDown++; g.hud.toast(`${b.name.toUpperCase()} FERIDO<br><small>Segure E perto dele para socorrer</small>`, 2.5); } } }
     } else if (e.type === 'drop') { const y = g.district.collision.groundAt(e.x, e.z, 0.2, e.s.y + 0.6); occ.addEvidence(e.x, y, e.z); }
@@ -222,7 +225,7 @@ export class Tactical {
     const g = this.g;
     if (e.type === 'shot') {
       const tp = new THREE.Vector3(e.s.x, e.s.y + (e.s.pose === 'crouchAim' ? 0.9 : 1.3), e.s.z);
-      const hit = this.npcShot(this.shooterPos(e.bot), tp, e.hit, 'cr5');
+      const hit = this.npcShot(this.shooterPos(e.bot), tp, e.hit, 'squad');
       if (hit && hitSuspect(e.s, e.dmg) === 'down') { g.hud.toast(`${e.s.name.toUpperCase()} NEUTRALIZADO<br><small>pela equipe</small>`, 2); }
     } else if (e.type === 'cuffed') { this.stats.cuffs++; g.sfx.cuff(); g.hud.toast(`${e.bot.name.toUpperCase()} ALGEMOU UM SUSPEITO`, 2); }
     else if (e.type === 'attended') g.hud.toast(`${e.bot.name.toUpperCase()} ATENDEU A VÍTIMA`, 2);

@@ -1,0 +1,74 @@
+/** CP09 — Confrontos armados: "Confronto aberto" (ação rápida em 1 clique, ondas de reforços) e confrontos
+ *  na rotação de patrulha — Orla do Porto (cais), Setor Industrial (Depósito/Oficina, CQB) e Jardim Aurora (praça/quadra). */
+import type { Game } from './Game';
+import type { Row } from '../ui/menu';
+import { ScriptedOcc, type SuspectSpec } from '../campaign/scripted';
+import { facadeOf, SIDEWALK_H, type Incident } from '../world/layout';
+import { makeActor } from '../ai/tactical';
+import { makeSuspect, type Suspect } from '../ai/suspects';
+import { intensityParams } from '../combat/gunplay';
+import { Rng } from '../util/rng';
+
+export type FFSite = 'orla' | 'industrial' | 'aurora';
+export const FF_SITES: FFSite[] = ['orla', 'industrial', 'aurora'];
+export const FF_NAME: Record<FFSite, string> = { orla: 'Confronto na Orla do Porto', industrial: 'Invasão no Setor Industrial', aurora: 'Cerco no Jardim Aurora' };
+/** Onda n (1..): quantos atiradores e de onde vêm (o = metros para fora da fachada, t = ao longo). Puro. */
+export function waveSpec(site: FFSite, n: number, mul = 1): SuspectSpec[] {
+  const r = new Rng(97 + n * 13 + site.length * 7); const count = Math.min(7, Math.round((site === 'industrial' ? 3 : 4) + (n - 1) * mul));
+  const out: SuspectSpec[] = [];
+  for (let i = 0; i < count; i++) {
+    const side = i % 2 ? 1 : -1; const o = site === 'industrial' && i < 2 && n === 1 ? -3 - i * 2 : 3 + r.range(0, 8) + (n - 1) * 3; const t = side * (2 + r.range(0, 9));
+    out.push({ name: `${n === 1 ? 'Atirador' : 'Reforço'} ${n}.${i + 1}`, at: { o, t }, armed: true, aggr: Math.min(0.97, 0.78 + r.range(0, 0.18)), escapeR: 120, holdCuff: false });
+  }
+  return out;
+}
+
+export class FirefightLayer {
+  active = false; quick = false; site: FFSite = 'orla'; wave = 0; waves = 3; o: ScriptedOcc | null = null; private attempt = 0;
+  stats = { started: 0, waves: 0, completed: 0, patrol: 0 };
+  constructor(private g: Game) {}
+  /** Fachada do confronto: cais da Orla (prédio mais perto da água), Depósito/Oficina do Setor Industrial, prédio da praça do Jardim Aurora. */
+  siteFor(k: FFSite, alt = 0): Incident {
+    const g = this.g;
+    if (k === 'industrial') { const it = g.sectors?.exp.interiors ?? []; const q = it.find((x) => x.kind === (alt % 2 ? 'oficina' : 'deposito')) ?? it[0]; if (q) { const i = g.interiors.plans.findIndex((p) => p.b === q.b); return i >= 0 ? g.world.interiorSite(i) : facadeOf(q.b, q.name); } }
+    if (k === 'orla') { const bs = g.porto?.exp.sectors.flatMap((s) => s.buildings) ?? []; let best = bs[0]; for (const b of bs) if (b.x1 > (best?.x1 ?? -1e9) && Math.abs((b.z0 + b.z1) / 2) < 60) best = b; if (best) return facadeOf(best, 'CAIS DO PORTO'); }
+    if (k === 'aurora') { const bs = g.aurora?.exp.sectors.flatMap((s) => s.buildings) ?? []; let best = bs[0], bd = 1e9; for (const b of bs) { const d = Math.hypot((b.x0 + b.x1) / 2 + 328, (b.z0 + b.z1) / 2 - 11); if (d < bd && d > 8) { bd = d; best = b; } } if (best) return facadeOf(best, 'PRAÇA DA CAIXA D\'ÁGUA'); }
+    return { ...g.layout.incident };
+  }
+  rows(): Row[] { return [{ id: 'confronto', label: 'Confronto aberto — tiroteio rápido (ondas de reforços)', confirm: () => this.openMenu() }]; }
+  openMenu(): void {
+    const g = this.g; const back = g.state === 'menu' ? () => { g.state = 'menu'; g.menu.show('main'); } : () => { g.state = 'paused'; g.menu.show('pause'); };
+    const rows: Row[] = FF_SITES.map((k) => ({ id: `ff_${k}`, label: FF_NAME[k], confirm: () => this.start(k, true) }));
+    rows.push({ id: 'back', label: 'Voltar', confirm: back });
+    g.openScreen(() => g.menu.showCustom('campaign', '<h2>Confronto aberto</h2>', '<p class="hint">Tiroteio imediato com a equipe UOE: 3 ondas de atiradores com reforços, cobertura e flanqueio. Renda ou neutralize cada onda; a próxima chega pelo rádio. Intensidade nas Opções.</p>', rows, back));
+  }
+  /** Começa um confronto. quick = teleporta para o local (Confronto aberto); senão vira chamado de rádio da patrulha. */
+  start(k: FFSite, quick: boolean): ScriptedOcc {
+    const g = this.g, t = g.tac; if (g.campaign?.active) g.campaign.abort(false);
+    this.site = k; this.quick = quick; this.wave = 1; this.stats.started++; if (!quick) this.stats.patrol++;
+    const f = this.siteFor(k, this.stats.started); const mul = intensityParams(g.settings.intensity).reinforce; this.waves = quick ? 3 : 2;
+    const o = new ScriptedOcc({ name: FF_NAME[k], site: f, seed: 9000 + this.stats.started, arriveR: quick ? 1e6 : 45, goText: `Confronto armado — ${f.name}. Ligue a sirene e vá com a equipe.`, suspects: waveSpec(k, 1, mul), failOnEscape: false,
+      secured: (oc) => this.wave >= this.waves && oc.suspects.every((s) => s.state === 'cuffed' || s.state === 'down' || s.state === 'escaped' || s.state === 'released') && oc.evidencePending === 0 }, SIDEWALK_H);
+    this.o = o; this.attempt = o.attempt; this.active = true;
+    if (t.morroOp) t.sp.end();
+    if (quick) {
+      g.useVehicle('viatura'); if (g.mode === 'car') g.exitCar(true);
+      const px = f.x + f.nx * 22, pz = f.z + f.nz * 22; Object.assign(g.player.pos, { x: px, y: g.district.collision.groundAt(px, pz, 0.35, 1) || SIDEWALK_H, z: pz }); g.lookAtPoint(f.x, 1.4, f.z);
+      g.respawnAtBase(); t.startScripted(o); o.phase = 'onsite'; for (const s of o.suspects) { s.state = 'fight'; s.shotCd = 1.2 + Math.random(); }
+      g.startCampaignPlay(); g.hud.toast(`${FF_NAME[k].toUpperCase()}<br><small>Onda 1/${this.waves} · ${o.suspects.length} atiradores · cobertura!</small>`, 3);
+    } else { t.startScripted(o); }
+    g.sfx.radio(); return o;
+  }
+  get alive(): number { return this.o ? this.o.suspects.filter((s) => s.active && !['cuffed', 'down', 'escaped', 'released', 'kneel', 'surrender'].includes(s.state)).length : 0; }
+  update(): void {
+    if (!this.active) return; const g = this.g, o = this.o!;
+    if (g.tac.occ !== o || o.phase === 'done' || o.phase === 'failed') { if (o.phase === 'done') this.stats.completed++; this.active = false; return; }
+    if (o.attempt !== this.attempt) { this.attempt = o.attempt; this.wave = 1; }
+    if (o.phase !== 'onsite' || this.wave >= this.waves || this.alive > 0) return;
+    // onda resolvida → reforços pelo outro lado
+    this.wave++; this.stats.waves++; const mul = intensityParams(g.settings.intensity).reinforce; const specs = waveSpec(this.site, this.wave, mul); const r = new Rng(o.seed + this.wave);
+    specs.forEach((d, i) => { const p = o.pos(d.at); const a = makeActor(460 + this.wave * 10 + i, 'suspect', d.name, p.x, p.z, { skin: r.pick([0x8d5524, 0xc68642, 0x5c3a1e]), shirt: r.pick([0x1c1c1c, 0x7a1f1f, 0x2c3e50]), pants: 0x1c1c1c, hair: 0x1a1410 }, 100, 0); a.y = o.ground; a.armed = true;
+      const s: Suspect = makeSuspect(a, d.aggr ?? 0.85, true); s.escapeR = 120; s.state = 'fight'; s.shotCd = 1.5 + i * 0.3; o.suspects.push(s); });
+    g.sfx.radio(); g.hud.toast(`REFORÇOS!<br><small>Onda ${this.wave}/${this.waves} · ${specs.length} atiradores chegando</small>`, 2.5); o.note(`Onda ${this.wave}: reforços armados.`);
+  }
+}

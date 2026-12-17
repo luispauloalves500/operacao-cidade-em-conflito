@@ -41,6 +41,12 @@ export class ViewModel {
     const yellow = std(0xd9b21e, 0.5, 0.05); this.mats.push(yellow);
     const et = buildPistol({ ...M, metal: yellow });
     this.guns.push({ root: et.root, mag: et.mag, muzzle: et.muzzle, slide: et.slide, hip: new THREE.Vector3(0.095, -0.1, -0.3), ads: new THREE.Vector3(0, -0.0365, -0.3) });
+    // CP09: M12 Tática (espingarda de bombeamento): corpo da carabina sem carregador + cano grosso, tubo e telha (pump)
+    const sg = buildCarbine(M); sg.mag.visible = false;
+    { const bm = new THREE.CylinderGeometry(0.0115, 0.0115, 0.44, 12), tm = new THREE.CylinderGeometry(0.0105, 0.0105, 0.36, 12), pm = new THREE.CylinderGeometry(0.02, 0.02, 0.12, 12);
+      const b = new THREE.Mesh(bm, M.dark); b.rotation.x = Math.PI / 2; b.position.set(0, 0.012, -0.36); const t = new THREE.Mesh(tm, M.metal); t.rotation.x = Math.PI / 2; t.position.set(0, -0.016, -0.31);
+      const pu = new THREE.Mesh(pm, M.poly); pu.rotation.x = Math.PI / 2; pu.position.set(0, -0.012, -0.27); sg.root.add(b, t, pu); sg.muzzle.position.z -= 0.06; }
+    this.guns.push({ root: sg.root, stock: sg.stock, mag: sg.mag, muzzle: sg.muzzle, hip: new THREE.Vector3(0.14, -0.13, -0.36), ads: new THREE.Vector3(0, -0.07, -0.3) });
     this.guns.forEach((gm, i) => { gm.root.visible = i === 0; gm.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.frustumCulled = false; }); this.holder.add(gm.root); });
     const fm = new THREE.SpriteMaterial({ map: flashTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, color: 0xffd9a0 }); this.mats.push(fm);
     this.flash = new THREE.Sprite(fm); this.flash.scale.setScalar(0.12); this.flash.visible = false;

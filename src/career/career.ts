@@ -130,7 +130,7 @@ export function buy(c: Career, id: string): BuyCheck {
 }
 // ---------- equipamento permitido pela carreira ----------
 export function caps(c: Career): { flash: number; med: number } { return { flash: owns(c, 'gl_extra') ? 3 : 2, med: owns(c, 'kit_extra') ? 3 : 2 }; }
-export function allowedPrimary(c: Career): Loadout['primary'][] { return owns(c, 'sm7') ? ['cr5', 'sm7', 'nenhuma'] : ['cr5', 'nenhuma']; }
+export function allowedPrimary(c: Career): Loadout['primary'][] { const r: Loadout['primary'][] = ['cr5']; if (owns(c, 'sm7')) r.push('sm7'); if (owns(c, 'm12')) r.push('m12'); r.push('nenhuma'); return r; }
 export function allowedArmor(c: Career): Loadout['armor'][] { return owns(c, 'colete_pesado') ? ['leve', 'pesado', 'nenhum'] : ['leve', 'nenhum']; }
 export function allowedProfiles(c: Career): Loadout['profile'][] { return owns(c, 'atendimento') ? ['apoio', 'atendimento'] : ['apoio']; }
 export function allowedOutfits(c: Career): string[] { return OUTFITS.filter((o) => o.id === 'farda' || owns(c, o.id)).map((o) => o.id); }

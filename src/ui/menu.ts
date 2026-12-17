@@ -1,4 +1,5 @@
 /** Menus (principal, opções, controles, créditos, pausa, benchmark) em DOM, navegáveis por mouse, teclado e gamepad. */
+import { INTENSITIES, INTENSITY_LABEL } from '../combat/gunplay';
 import { MenuNav, type NavItem, type NavInput } from './menuNav';
 import { PRESETS, PRESET_ORDER, type Settings } from '../core/settings';
 
@@ -9,7 +10,7 @@ export interface MenuCallbacks {
 type ScreenId = 'main' | 'options' | 'controls' | 'credits' | 'pause' | 'bench' | 'armory' | 'report' | 'career' | 'shop' | 'regions' | 'campaign' | 'none';
 export interface Row { id: string; label: string; value?: () => string; confirm?: () => void; left?: () => void; right?: () => void; disabled?: () => boolean; }
 
-export const VERSION = 'CP08 · v0.8.0';
+export const VERSION = 'CP09 · v0.9.0';
 export class Menu {
   readonly nav = new MenuNav();
   screen: ScreenId = 'none'; private prev: ScreenId = 'main';
@@ -53,6 +54,7 @@ export class Menu {
         { id: 'aim', label: 'Mira', value: () => (this.s.aimToggle ? 'Alternar' : 'Segurar'), left: () => { this.s.aimToggle = !this.s.aimToggle; this.change(); }, right: () => { this.s.aimToggle = !this.s.aimToggle; this.change(); } },
         { id: 'vol', label: 'Volume', value: () => `${Math.round(this.s.volume * 100)}%`, left: () => { this.s.volume = Math.max(0, +(this.s.volume - 0.1).toFixed(1)); this.change(); }, right: () => { this.s.volume = Math.min(1, +(this.s.volume + 0.1).toFixed(1)); this.change(); } },
         { id: 'perf', label: 'Mostrar desempenho (F3)', value: () => (this.s.showPerf ? 'Sim' : 'Não'), left: () => { this.s.showPerf = !this.s.showPerf; this.change(); }, right: () => { this.s.showPerf = !this.s.showPerf; this.change(); } },
+        { id: 'intensity', label: 'Intensidade de ação (combate)', value: () => INTENSITY_LABEL[this.s.intensity ?? 'tatico'], left: () => { const i = INTENSITIES.indexOf(this.s.intensity ?? 'tatico'); this.s.intensity = INTENSITIES[(i + 2) % 3]; this.change(); }, right: () => { const i = INTENSITIES.indexOf(this.s.intensity ?? 'tatico'); this.s.intensity = INTENSITIES[(i + 1) % 3]; this.change(); } },
         { id: 'back', label: 'Voltar', confirm: back },
       ];
       body = '<p class="hint">◀ ▶ altera o valor · Esc / B volta</p>';
@@ -73,7 +75,7 @@ export class Menu {
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'credits') {
       title = '<h2>Créditos</h2>'; onBack = back;
-      body = `<p class="text">Operação: Cidade em Conflito — versão CP08 · v0.8.0 (Campanha "Linha de Ruptura": 12 missões em 3 atos, elenco recorrente, briefings, cenas, missões noturnas, escolhas e 3 finais), sobre a v0.7.5 (Jardim Aurora) e o CP07 (Mundo dinâmico).<br>Projeto e direção: Luis Paulo Alves.<br>
+      body = `<p class="text">Operação: Cidade em Conflito — versão CP09 · v0.9.0 (Combate FPS e trocação de tiro: espingarda M12, headshots, traçantes, indicador de dano, IA que flanqueia, Confronto aberto e confrontos na Orla, Setor Industrial e Jardim Aurora), sobre o CP08 (Campanha "Linha de Ruptura": 12 missões em 3 atos, elenco recorrente, briefings, cenas, missões noturnas, escolhas e 3 finais), sobre a v0.7.5 (Jardim Aurora) e o CP07 (Mundo dinâmico).<br>Projeto e direção: Luis Paulo Alves.<br>
         Santa Guanabara, o Morro do Cruzeiro, a UOE, personagens, marcas, letreiros e armas são fictícios. Gráficos e sons gerados proceduralmente em código, sem recursos de terceiros.<br>Feito com Three.js (licença MIT).</p>`;
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'pause') {

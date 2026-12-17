@@ -1,10 +1,10 @@
 /** Equipamento escolhido no armário do batalhão (GDD §04/§05: equipamento essencial gratuito; atributos compensatórios). Puro. */
-export type Primary = 'cr5' | 'sm7' | 'nenhuma';
+export type Primary = 'cr5' | 'sm7' | 'm12' | 'nenhuma';
 export type ArmorKind = 'leve' | 'pesado' | 'nenhum';
 export type SquadProfile = 'apoio' | 'atendimento';
 export interface Loadout { schemaVersion: 1; primary: Primary; lessLethal: boolean; armor: ArmorKind; helmet: boolean; flashbangs: number; medkits: number; profile: SquadProfile; }
 export const DEFAULT_LOADOUT: Loadout = { schemaVersion: 1, primary: 'cr5', lessLethal: true, armor: 'leve', helmet: true, flashbangs: 2, medkits: 1, profile: 'apoio' };
-export const PRIMARY_LABEL: Record<Primary, string> = { cr5: 'CR-5 Tuiuiú (carabina)', sm7: 'SM-7 Carcará (submetralhadora)', nenhuma: 'Nenhuma' };
+export const PRIMARY_LABEL: Record<Primary, string> = { cr5: 'CR-5 Tuiuiú (carabina)', sm7: 'SM-7 Carcará (submetralhadora)', m12: 'M12 Tática (espingarda cal. 12)', nenhuma: 'Nenhuma' };
 export const ARMOR_LABEL: Record<ArmorKind, string> = { leve: 'Leve (proteção 50)', pesado: 'Pesado (proteção 100)', nenhum: 'Sem colete' };
 export const PROFILE_LABEL: Record<SquadProfile, string> = { apoio: 'Apoio (cobertura e precisão)', atendimento: 'Atendimento (socorro e vítimas)' };
 export const HANDCUFFS = 4;

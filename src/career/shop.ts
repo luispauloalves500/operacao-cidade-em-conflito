@@ -9,6 +9,7 @@ export const SHOP: ShopItem[] = [
   { id: 'treino_tiro', name: 'Treinamento de tiro', desc: 'Dispersão das armas −15%', cat: 'treinamento', currency: 'PR', price: 20, rank: 0 },
   { id: 'pneus', name: 'Viatura: pneus reforçados', desc: 'Aderência +15%', cat: 'viatura', currency: 'PR', price: 40, rank: 0 },
   { id: 'manutencao', name: 'Manutenção da viatura', desc: 'Repara a viatura (zera avarias)', cat: 'viatura', currency: 'PR', price: 10, rank: 0, consumable: true },
+  { id: 'm12', name: 'M12 Tática (espingarda cal. 12)', desc: 'Libera a espingarda no armário (8 chumbos, CQB)', cat: 'equipamento', currency: 'PR', price: 30, rank: 0 },
   { id: 'sm7', name: 'SM-7 Carcará (submetralhadora)', desc: 'Libera a submetralhadora no armário', cat: 'equipamento', currency: 'PR', price: 40, rank: 1 },
   { id: 'colete_pesado', name: 'Colete pesado', desc: 'Libera o colete de proteção 100 no armário', cat: 'equipamento', currency: 'PR', price: 50, rank: 1 },
   { id: 'motor', name: 'Viatura: motor preparado', desc: 'Velocidade máxima +10% e aceleração +12%', cat: 'viatura', currency: 'PR', price: 40, rank: 1 },

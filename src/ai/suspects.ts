@@ -7,7 +7,7 @@ import { type Actor, type Target, EYE, los, findCover, complianceChance, moveAct
 export type SuspectState = 'idle' | 'alert' | 'fight' | 'flee' | 'surrender' | 'kneel' | 'stunned' | 'cuffed' | 'down' | 'escaped' | 'released';
 /** Resultado da revista (abordagem, CP04). */
 export type Frisk = 'none' | 'clean' | 'contraband';
-export interface Suspect extends Actor {
+export interface Suspect extends Actor { /** CP09 */ flanks?: number;
   state: SuspectState; aggression: number; hasWeapon: boolean; anchorX: number; anchorZ: number;
   timer: number; reaction: number; shotCd: number; yells: number; cover: { x: number; z: number } | null; coverT: number;
   /** A equipe não atira por conta própria (ex.: dono do morro acuado — a decisão captura × neutralização é do jogador). */
@@ -22,7 +22,8 @@ export type SuspectEvent =
   | { type: 'shot'; s: Suspect; target: Target; hit: boolean; dmg: number }
   | { type: 'drop'; s: Suspect; x: number; z: number }
   | { type: 'surrender'; s: Suspect } | { type: 'refuse'; s: Suspect } | { type: 'escaped'; s: Suspect } | { type: 'alert'; s: Suspect };
-export interface SuspectCtx { world: CollisionWorld; rng: Rng; targets: Target[]; bounds: number; noise?: { x: number; z: number; r: number } | null; }
+export interface SuspectCtx { world: CollisionWorld; rng: Rng; targets: Target[]; bounds: number; noise?: { x: number; z: number; r: number } | null;
+  /** CP09: intensidade de ação (ausente = comportamento original) */ act?: { aggr: number; fireRate: number; accuracy: number; flank: number }; }
 
 export const SUSPECT_DMG = 13;
 export function isThreat(s: Suspect): boolean { return s.active && (s.state === 'fight' || (s.state === 'alert' && s.hasWeapon)); }
@@ -78,6 +79,11 @@ function nearestTarget(s: Suspect, ctx: SuspectCtx, needLos: boolean): { t: Targ
   }
   return best;
 }
+/** CP09: ponto de flanqueio — 6 m para o lado (perpendicular à linha alvo→suspeito) e 2 m mais perto. */
+export function flankPoint(s: { x: number; z: number }, t: { x: number; z: number }, side: number): { x: number; z: number } {
+  const dx = s.x - t.x, dz = s.z - t.z; const d = Math.hypot(dx, dz) || 1; const ux = dx / d, uz = dz / d;
+  return { x: s.x - uz * 6 * side - ux * 2, z: s.z + ux * 6 * side - uz * 2 };
+}
 export function hitChance(d: number, target: Target, crouched: boolean): number {
   let p = 0.5 - d * 0.011; if (target.crouch) p -= 0.1; if (target.moving) p -= 0.1; if (crouched) p -= 0.04; return Math.max(0.07, Math.min(0.55, p));
 }
@@ -99,7 +105,7 @@ export function updateSuspect(s: Suspect, dt: number, ctx: SuspectCtx, out: Susp
       s.pose = s.hasWeapon ? 'aim' : 'walk'; s.speed = 0; s.reaction -= dt;
       if (s.reaction <= 0) {
         s.reaction = 2.2 + ctx.rng.next();
-        if (s.hasWeapon && roll(ctx.rng, s.aggression)) { s.state = 'fight'; s.shotCd = 0.5; }
+        if (s.hasWeapon && roll(ctx.rng, Math.min(0.97, s.aggression * (ctx.act?.aggr ?? 1)))) { s.state = 'fight'; s.shotCd = 0.5; }
         else if (roll(ctx.rng, 0.35 + s.aggression * 0.3)) { s.state = 'flee'; drop(); }
       }
       break;
@@ -108,8 +114,12 @@ export function updateSuspect(s: Suspect, dt: number, ctx: SuspectCtx, out: Susp
       if (!s.hasWeapon) { s.state = 'flee'; break; }
       const vis = nearestTarget(s, ctx, true); const any = vis ?? nearestTarget(s, ctx, false);
       if (!any) { s.state = 'alert'; break; }
-      if (s.vitals.hp < s.vitals.maxHp * 0.45 && s.timer <= 0) { s.timer = 3; if (roll(ctx.rng, 0.45)) { surrender(s); drop(); out.push({ type: 'surrender', s }); break; } }
-      if ((!s.cover || s.coverT <= 0)) { s.cover = findCover(ctx.world, s.x, s.z, any.t.x, any.t.z, 7, s.y, any.t.y); s.coverT = 4 + ctx.rng.next() * 2; }
+      if (s.vitals.hp < s.vitals.maxHp * 0.45 && s.timer <= 0) { s.timer = 3; if (roll(ctx.rng, 0.45 / (ctx.act?.aggr ?? 1))) { surrender(s); drop(); out.push({ type: 'surrender', s }); break; } }
+      if ((!s.cover || s.coverT <= 0)) {
+        // CP09: flanqueio — às vezes troca de cobertura para um ponto lateral em relação ao alvo (ângulo novo de tiro)
+        const fl = ctx.act && s.cover && roll(ctx.rng, ctx.act.flank) ? flankPoint(s, any.t, ctx.rng.next() < 0.5 ? -1 : 1) : null;
+        s.cover = (fl && findCover(ctx.world, fl.x, fl.z, any.t.x, any.t.z, 5, s.y, any.t.y)) || findCover(ctx.world, s.x, s.z, any.t.x, any.t.z, 7, s.y, any.t.y); s.coverT = (4 + ctx.rng.next() * 2) / (ctx.act?.aggr ?? 1); if (fl) s.flanks = (s.flanks ?? 0) + 1;
+      }
       const c = s.cover; const dc = c ? Math.hypot(c.x - s.x, c.z - s.z) : 0;
       if (c && dc > 0.35) {
         const sp = 3.6; moveActor(ctx.world, s, ((c.x - s.x) / dc) * sp, ((c.z - s.z) / dc) * sp, dt, ctx.bounds); s.pose = 'aim';
@@ -118,9 +128,9 @@ export function updateSuspect(s: Suspect, dt: number, ctx: SuspectCtx, out: Susp
       if (vis && s.shotCd <= 0) {
         // espia (fica em pé) e dispara uma rajada curta
         s.pose = 'aim';
-        const p = hitChance(vis.d, vis.t, !!c); const hit = roll(ctx.rng, p);
+        const p = Math.min(0.7, hitChance(vis.d, vis.t, !!c) * (ctx.act?.accuracy ?? 1)); const hit = roll(ctx.rng, p);
         out.push({ type: 'shot', s, target: vis.t, hit, dmg: SUSPECT_DMG });
-        s.burst++; if (s.burst >= 3) { s.burst = 0; s.shotCd = 1.3 + ctx.rng.next() * 1.0; } else s.shotCd = 0.28;
+        const fr = ctx.act?.fireRate ?? 1; s.burst++; if (s.burst >= (fr > 1 ? 4 : 3)) { s.burst = 0; s.shotCd = (1.3 + ctx.rng.next() * 1.0) / fr; } else s.shotCd = 0.28 / Math.sqrt(fr);
       }
       break;
     }

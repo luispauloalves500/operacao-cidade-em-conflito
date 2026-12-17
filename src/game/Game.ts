@@ -19,6 +19,8 @@ import { CampaignLayer } from './campaignLayer';
 import { generateExpansion } from '../world/sectorGen';
 import { PlayerController } from '../player/controller';
 import { WeaponState, recoilKick, weaponById } from '../combat/weapons';
+import { FirefightLayer } from './firefight';
+import { pelletOffsets, pelletDamage, markerFor, damageAngle, crosshairGap, intensityParams } from '../combat/gunplay';
 import { Tactical } from './tactical';
 import { ViewModel } from '../combat/viewmodel';
 import { Effects } from '../combat/effects';
@@ -69,7 +71,7 @@ export class Game {
   frameInfo = { calls: 0, triangles: 0, frameMs: 0 };
   frameCount = 0;
   /** CP06: carreira (save, loja, residência) e multiplicador de dispersão (treinamento). */
-  career!: CareerLayer; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer; /** v0.7.3: Orla do Porto (setor a leste, mesmo streaming/LOD) */ porto!: SectorStreamer; interiors!: Interiors; /** CP08: campanha (capítulos, briefing, etapas, cenas, relatório) */ campaign!: CampaignLayer;
+  career!: CareerLayer; /** CP09: confrontos armados */ firefight: FirefightLayer | null = null; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer; /** v0.7.3: Orla do Porto (setor a leste, mesmo streaming/LOD) */ porto!: SectorStreamer; interiors!: Interiors; /** CP08: campanha (capítulos, briefing, etapas, cenas, relatório) */ campaign!: CampaignLayer;
   private flyT = 0; private lockWanted = false; private gpu = 'desconhecida';
   private antialias: boolean;
   // CP02
@@ -86,7 +88,7 @@ export class Game {
     this.menu = new Menu(settings, {
       play: () => this.startPlay(), benchmark: () => this.startBenchmark(), resume: () => this.resume(), quit: () => this.toMenu(),
       restart: () => { this.resetRange(); this.resume(); }, restartOcc: () => this.restartOccurrence(), special: () => this.startSpecial(),
-      playLabel: () => this.career.playLabel(), mainExtra: () => [{ id: 'campaign', label: 'Campanha — Linha de Ruptura (capítulos e missões)', confirm: () => this.openCampaign(true), disabled: () => !this.menu.ready }, ...this.career.mainRows()], pauseExtra: () => this.pauseRows(), settingsChanged: (s) => this.onSettings(s), uiSound: () => { this.sfx.ensure(); this.sfx.ui(); },
+      playLabel: () => this.career.playLabel(), mainExtra: () => [{ id: 'campaign', label: 'Campanha — Linha de Ruptura (capítulos e missões)', confirm: () => this.openCampaign(true), disabled: () => !this.menu.ready }, { id: 'confronto', label: 'Confronto aberto — tiroteio rápido (ondas de reforços)', confirm: () => { this.sfx.ensure(); this.sfx.setVolume(this.settings.volume); this.firefight!.openMenu(); }, disabled: () => !this.menu.ready }, ...this.career.mainRows()], pauseExtra: () => this.pauseRows(), settingsChanged: (s) => this.onSettings(s), uiSound: () => { this.sfx.ensure(); this.sfx.ui(); },
     });
     this.hud = new Hud();
   }
@@ -153,7 +155,7 @@ export class Game {
     progress(0.83, 'Carreira (save)'); this.career = new CareerLayer(this); await this.career.load();
     this.tac = new Tactical(this); this.tac.init(); this.career.applyAll();
     this.world = new WorldLayer(this);
-    this.campaign = new CampaignLayer(this);
+    this.campaign = new CampaignLayer(this); this.firefight = new FirefightLayer(this);
     this.sectors = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps); this.sectors.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.sectors.group);
     this.porto = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps, generatePorto(this.layout)); this.porto.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.porto.group);
     this.aurora = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps, generateAurora(this.layout)); this.aurora.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.aurora.group);
@@ -233,6 +235,7 @@ export class Game {
   pauseRows(): Row[] {
     return [
       { id: 'campaign', label: this.campaign?.active ? `Campanha: ${this.campaign.m!.title} (seleção de capítulos)` : 'Campanha (capítulos e missões)', confirm: () => this.openCampaign(false) },
+      { id: 'confronto', label: this.firefight?.active ? `Confronto: ${this.firefight.o!.name} · onda ${this.firefight.wave}/${this.firefight.waves}` : 'Confronto aberto (tiroteio rápido)', confirm: () => this.firefight!.openMenu() },
       ...(this.campaign?.active ? [{ id: 'abortMission', label: 'Abandonar missão e voltar à patrulha', confirm: () => { this.campaign.abort(); this.resume(); } }] : []),
       { id: 'career', label: 'Carreira', confirm: () => this.career.openCareer(() => this.menu.show('pause')) },
       { id: 'gpshome', label: this.career.gpsHome ? 'GPS: cancelar rota da residência' : 'GPS: ir para a residência', confirm: () => { this.career.gpsHome = !this.career.gpsHome; this.resume(); } },
@@ -329,6 +332,7 @@ export class Game {
     if (inp.pressed('pause')) { this.pause(); return; }
     this.simTime += dt; this.world.tick(dt);
     this.tac.update(dt); this.tac.hud(dt);
+    this.firefight?.update();
     if (this.campaign?.active) { this.campaign.update(dt); if (this.state !== 'playing' || this.campaign.sceneActive) return; }
     if (this.state !== 'playing') return; // relatório/falha abriu uma tela
     if (this.mode === 'car' && this.tac.occ.phase === 'report') { this.tac.submitReport(); return; }
@@ -399,45 +403,61 @@ export class Game {
     const w = this.weapon, pl = this.player; this.shotsFired++;
     const kick = recoilKick(w.def, w.shotsFired, this.aim);
     const spread = w.spread(this.aim, Math.min(1, pl.horizontalSpeed / 7)) * this.spreadMul;
-    this.camera.getWorldDirection(this._dir);
-    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
-    const right = new THREE.Vector3().crossVectors(this._dir, this.camera.up).normalize(); const up = new THREE.Vector3().crossVectors(right, this._dir).normalize();
-    this._dir.addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
+    this.camera.getWorldDirection(this._base);
+    const right = this._right.crossVectors(this._base, this.camera.up).normalize(); const up = this._up.crossVectors(right, this._base).normalize();
     this._o.copy(this.camera.position);
-    const hit = this.district.collision.raycast(this._o, this._dir, w.def.range, (b) => b.tag !== 'limite' && !(b.tag === 'target' && this.range.byBox(b)?.down));
     // posição aproximada do cano em coordenadas de mundo
-    this._muzzle.copy(this.camera.position).addScaledVector(this._dir, 0.6).addScaledVector(right, 0.14 * (1 - this.aim)).addScaledVector(up, -0.1 * (1 - this.aim) - 0.03);
-    let hitTarget = false;
+    this._muzzle.copy(this.camera.position).addScaledVector(this._base, 0.6).addScaledVector(right, 0.14 * (1 - this.aim)).addScaledVector(up, -0.1 * (1 - this.aim) - 0.03);
     this.peds.alarm(pl.pos.x, pl.pos.z, this.world.alarmRadius(pl.pos.x, pl.pos.z, 35)); this.interiors.alarm(pl.pos.x, pl.pos.z, 30); this.tac.onPlayerShotNoise();
+    const n = w.def.pellets ?? 1; let hitTarget = false; this.shotHits = { body: 0, head: 0, kill: 0, pellets: n };
+    const offs = n > 1 ? pelletOffsets(n, spread, Math.random) : null;
+    for (let i = 0; i < n; i++) {
+      this._dir.copy(this._base);
+      if (offs) { this._dir.addScaledVector(right, offs[i].dx).addScaledVector(up, offs[i].dy).normalize(); }
+      else { const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread; this._dir.addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize(); }
+      if (this.castShot(w, i === 0 || i % 2 === 0)) hitTarget = true;
+    }
+    const sh = this.shotHits; if (sh.kill) { this.hud.hitmarker('kill'); this.sfx.hitmark('kill'); } else if (sh.head) { this.hud.hitmarker('head'); this.sfx.hitmark('head'); } else if (sh.body) { this.hud.hitmarker('body'); this.sfx.hitmark('body'); }
+    this.events.emit('shot', { weapon: w.def.id, hit: hitTarget });
+    const heavy = w.def.category === 'espingarda';
+    this.sfx.shot(w.def.id); this.vm.fire(w.def.category === 'pistola' || w.def.category === 'menos-letal' ? 1 : heavy ? 1.6 : 0.7); this.fx.muzzle(this._muzzle, heavy ? 1.8 : 1);
+    if (heavy) this.sfx.pump(); this.camPunch = Math.min(1, this.camPunch + (heavy ? 0.6 : 0.12));
+    pl.pitch = Math.min(1.5, pl.pitch + kick.pitch); pl.yaw -= kick.yaw; this.recoil.pitch += kick.pitch;
+  }
+  /** CP09: acertos do último disparo (todos os chumbos) — para hitmarker/sons e testes. */
+  shotHits = { body: 0, head: 0, kill: 0, pellets: 1 }; camPunch = 0; private _base = new THREE.Vector3(); private _right = new THREE.Vector3(); private _up = new THREE.Vector3();
+  /** Um raio (bala ou chumbo): colisão, viatura, atores, pedestres, trânsito, alvos do estande. Retorna true se acertou alvo do estande. */
+  private castShot(w: WeaponState, tracer: boolean): boolean {
+    const pl = this.player;
+    const hit = this.district.collision.raycast(this._o, this._dir, w.def.range, (b) => b.tag !== 'limite' && !(b.tag === 'target' && this.range.byBox(b)?.down));
+    let hitTarget = false;
     let maxT = hit ? hit.t : w.def.range;
     // CP03: a viatura bloqueia balas (antes atravessavam) e atores táticos podem ser atingidos
     const vt = this.mode === 'car' ? null : rayCircles(this._o, this._dir, maxT, this.vehicle.circles(), this.vehicle.y + 0.15); if (vt !== null) maxT = vt;
     const ah = this.tac.rayActors(this._o, this._dir, maxT); if (ah) maxT = ah.t;
     const ph = this.peds.raycast(this._o, this._dir, maxT);
     const th = this.rayTraffic(this._o, this._dir, ph ? ph.t : maxT);
+    const tr = () => { if (tracer) this.fx.tracer(this._muzzle, this._p); };
     if (w.def.stun && !ph && !th) this.fx.tracer(this._muzzle, this._p.copy(this._o).addScaledVector(this._dir, maxT));
     if (ph && !th) {
-      this.peds.knockDown(ph.ped, 'hit-shot', pl.pos.x, pl.pos.z); this._p.copy(this._o).addScaledVector(this._dir, ph.t);
-      if (w.def.auto) this.fx.tracer(this._muzzle, this._p);
+      this.peds.knockDown(ph.ped, 'hit-shot', pl.pos.x, pl.pos.z); this._p.copy(this._o).addScaledVector(this._dir, ph.t); tr();
     } else if (th) {
-      this._p.copy(this._o).addScaledVector(this._dir, th.t); this._n.copy(this._dir).negate(); this.fx.impact(this._p, this._n, true); this.sfx.thud(); this.traffic.bump(th.agent);
-      if (w.def.auto) this.fx.tracer(this._muzzle, this._p);
+      this._p.copy(this._o).addScaledVector(this._dir, th.t); this._n.copy(this._dir).negate(); this.fx.impact(this._p, this._n, true); this.sfx.thud(); this.traffic.bump(th.agent); tr();
     } else if (ah) {
-      this._p.copy(this._o).addScaledVector(this._dir, ah.t); this.lastActorHit = this.tac.onPlayerHit(ah, w.def);
-      if (w.def.auto) this.fx.tracer(this._muzzle, this._p);
+      this._p.copy(this._o).addScaledVector(this._dir, ah.t); const dmgMul = w.def.pellets ? pelletDamage(1, ah.t, w.def.range) : 1;
+      this.lastActorHit = this.tac.onPlayerHit(ah, dmgMul === 1 ? w.def : { ...w.def, damage: w.def.damage * dmgMul });
+      if (ah.a.kind === 'suspect' && !w.def.stun) { const k = markerFor(ah.head ? 'head' : 'body', this.lastActorHit); this.shotHits[k]++; this._n.copy(this._dir).negate(); this.fx.blood(this._p, this._n); }
+      tr();
     } else if (vt !== null) {
-      this._p.copy(this._o).addScaledVector(this._dir, vt); this._n.copy(this._dir).negate(); this.fx.impact(this._p, this._n, true); this.sfx.thud(); this.viaturaHits++;
-      if (w.def.auto) this.fx.tracer(this._muzzle, this._p);
+      this._p.copy(this._o).addScaledVector(this._dir, vt); this._n.copy(this._dir).negate(); this.fx.impact(this._p, this._n, true); this.sfx.thud(); this.viaturaHits++; tr();
     } else if (hit) {
       this._p.copy(this._o).addScaledVector(this._dir, hit.t); this._n.set(hit.nx, hit.ny, hit.nz);
       const tg = this.range.byBox(hit.box);
       if (tg) { hitTarget = true; this.range.hit(tg, this.now); this.hitIds.add(tg.box.id); this.shotsHit++; this.sfx.ding(); this.hud.hitmarker(); this.fx.impact(this._p, this._n, true); this.events.emit('targetDown', { id: tg.box.id, total: this.range.targets.length, down: this.range.downCount }); }
       else { this.fx.impact(this._p, this._n, hit.box?.tag === 'carro' || hit.box?.tag === 'poste'); this.sfx.thud(); }
-      if (w.def.auto) this.fx.tracer(this._muzzle, this._p);
-    }
-    this.events.emit('shot', { weapon: w.def.id, hit: hitTarget });
-    this.sfx.shot(w.def.id); this.vm.fire(w.def.category === 'pistola' || w.def.category === 'menos-letal' ? 1 : 0.7); this.fx.muzzle(this._muzzle);
-    pl.pitch = Math.min(1.5, pl.pitch + kick.pitch); pl.yaw -= kick.yaw; this.recoil.pitch += kick.pitch;
+      tr();
+    } else if (tracer) { this._p.copy(this._o).addScaledVector(this._dir, Math.min(w.def.range, 80)); tr(); }
+    return hitTarget;
   }
 
   private updateCamera(dt: number): void {
