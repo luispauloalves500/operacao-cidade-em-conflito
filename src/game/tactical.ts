@@ -397,7 +397,7 @@ export class Tactical {
       <b>${occ.name}</b><br>${failed ? `<span style="color:#ff7a5a">Falhou: ${occ.failReason}</span>` : 'Concluída'} · tempo ${mm}:${String(ss).padStart(2, '0')}
       <table>${tbl}<tr><td>${mo ? 'Proteção de moradores' : 'Proteção de civis'}</td><td>${sc.civilians}/30</td></tr><tr><td>Provas</td><td>${sc.evidence}/20</td></tr>
       <tr><td>Equipe</td><td>${sc.team}/10</td></tr><tr><td>Conduta</td><td>${sc.conduct}/10</td></tr><tr><td>Bônus</td><td>+${sc.bonus}</td></tr><tr><td><b>Total</b></td><td><b>${sc.total}</b></td></tr></table>
-      <small>${sc.lines.join('<br>')}</small>${g.career.reportHtml(this.careerReward(sc, failed))}</div>`;
+      <small>${sc.lines.join('<br>')}</small>${g.career.reportHtml(this.careerReward(sc, failed))}${g.side?.onReport(occ, failed, sc.grade) ?? ''}</div>`;
     const rows: Row[] = mo ? [
       ...(failed && this.sp.hasCheckpoint ? [{ id: 'checkpoint', label: `Voltar ao checkpoint (${mo.L.checkpoints[mo.cp]?.name ?? ''})`, confirm: () => { this.sp.restoreCheckpoint(); g.resumeGame(); } }] : []),
       { id: 'again', label: 'Repetir operação (do início)', confirm: () => g.restartOccurrence() },
@@ -406,7 +406,7 @@ export class Tactical {
       { id: 'again', label: 'Repetir ocorrência', confirm: () => g.restartOccurrence() },
       { id: 'cont', label: failed ? 'Voltar ao batalhão (patrulha)' : 'Voltar à patrulha (próximo chamado)', confirm: () => { if (failed) g.respawnAtBase(); this.backToPatrol(); g.resumeGame(); } },
     ];
-    this.reportShown = true;
+    this.reportShown = true; g.hud.show(false); // CP10: HUD some por trás do relatório (sem mira/munição vazando)
     g.openScreen(() => g.menu.showCustom('report', `<h2>${failed ? (mo ? 'Operação falhou' : 'Ocorrência falhou') : (mo ? 'Relatório da operação especial' : 'Relatório da ocorrência')}</h2>`, body, rows, null));
   }
   /** CP06: aplica a avaliação na carreira (uma vez por tentativa/desfecho) e autosalva. */

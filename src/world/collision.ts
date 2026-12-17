@@ -23,6 +23,13 @@ export class CollisionWorld {
       }
     return box;
   }
+  /** CP10: remove uma caixa (obstáculo temporário, ex.: carro de reforço). */
+  remove(box: Box): boolean {
+    const i = this.boxes.indexOf(box); if (i < 0) return false; this.boxes.splice(i, 1); const c = this.cell;
+    for (let ix = Math.floor(box.minX / c); ix <= Math.floor(box.maxX / c); ix++)
+      for (let iz = Math.floor(box.minZ / c); iz <= Math.floor(box.maxZ / c); iz++) { const l = this.grid.get(this.key(ix, iz)); if (!l) continue; const j = l.indexOf(box); if (j >= 0) l.splice(j, 1); }
+    this.marks.delete(box); return true;
+  }
   addRect(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, tag = 'solid'): Box {
     return this.add({ minX: Math.min(x0, x1), maxX: Math.max(x0, x1), minZ: Math.min(z0, z1), maxZ: Math.max(z0, z1), minY: y0, maxY: y1, tag });
   }

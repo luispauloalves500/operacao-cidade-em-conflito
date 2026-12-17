@@ -8,6 +8,8 @@ import { makeActor } from '../ai/tactical';
 import { makeSuspect, type Suspect } from '../ai/suspects';
 import { intensityParams } from '../combat/gunplay';
 import { Rng } from '../util/rng';
+import { ReinforcementCar, arrivalFor, exitPoints } from './reinforce';
+import type { CarType } from '../vehicles/carModels';
 
 export type FFSite = 'orla' | 'industrial' | 'aurora';
 export const FF_SITES: FFSite[] = ['orla', 'industrial', 'aurora'];
@@ -25,7 +27,9 @@ export function waveSpec(site: FFSite, n: number, mul = 1): SuspectSpec[] {
 
 export class FirefightLayer {
   active = false; quick = false; site: FFSite = 'orla'; wave = 0; waves = 3; o: ScriptedOcc | null = null; private attempt = 0;
-  stats = { started: 0, waves: 0, completed: 0, patrol: 0 };
+  stats = { started: 0, waves: 0, completed: 0, patrol: 0, cars: 0, disembarked: 0, cleaned: 0 };
+  /** CP10: carro de reforço em cena (chegando ou estacionado como cobertura) e onda que ele traz */
+  car: ReinforcementCar | null = null; carWave = 0;
   constructor(private g: Game) {}
   /** Fachada do confronto: cais da Orla (prédio mais perto da água), Depósito/Oficina do Setor Industrial, prédio da praça do Jardim Aurora. */
   siteFor(k: FFSite, alt = 0): Incident {
@@ -45,10 +49,10 @@ export class FirefightLayer {
   /** Começa um confronto. quick = teleporta para o local (Confronto aberto); senão vira chamado de rádio da patrulha. */
   start(k: FFSite, quick: boolean): ScriptedOcc {
     const g = this.g, t = g.tac; if (g.campaign?.active) g.campaign.abort(false);
-    this.site = k; this.quick = quick; this.wave = 1; this.stats.started++; if (!quick) this.stats.patrol++;
+    this.clearCar(); this.site = k; this.quick = quick; this.wave = 1; this.stats.started++; if (!quick) this.stats.patrol++;
     const f = this.siteFor(k, this.stats.started); const mul = intensityParams(g.settings.intensity).reinforce; this.waves = quick ? 3 : 2;
     const o = new ScriptedOcc({ name: FF_NAME[k], site: f, seed: 9000 + this.stats.started, arriveR: quick ? 1e6 : 45, goText: `Confronto armado — ${f.name}. Ligue a sirene e vá com a equipe.`, suspects: waveSpec(k, 1, mul), failOnEscape: false,
-      secured: (oc) => this.wave >= this.waves && oc.suspects.every((s) => s.state === 'cuffed' || s.state === 'down' || s.state === 'escaped' || s.state === 'released') && oc.evidencePending === 0 }, SIDEWALK_H);
+      secured: (oc) => this.wave >= this.waves && !this.carWave && oc.suspects.every((s) => s.state === 'cuffed' || s.state === 'down' || s.state === 'escaped' || s.state === 'released') && oc.evidencePending === 0 }, SIDEWALK_H);
     // Depósito/Oficina: dois atiradores lá dentro (CQB), nos pontos do interior
     const ins = (f as Incident & { inside?: [number, number][] }).inside; if (k === 'industrial' && ins) { o.spec.suspects = o.spec.suspects.map((d, i) => (i < 2 && ins[i] ? { ...d, at: { o: ins[i][0], t: ins[i][1] } } : d)); o.reset(); }
     this.o = o; this.attempt = o.attempt; this.active = true;
@@ -62,17 +66,32 @@ export class FirefightLayer {
     g.sfx.radio(); return o;
   }
   /** Equipe ao lado do jogador (sem o respawnAtBase, que leva ao batalhão). */
-  private squadHere(): void { const g = this.g, p = g.player.pos; g.tac.vitals.revive(100); g.tac.squad.resetTrail(p.x, p.z); for (const b of g.tac.squad.bots) { b.vitals.revive(100); b.state = 'idle'; b.active = true; b.x = p.x + (b.slot - 1) * 1.6 - g.tac.occ.site.nz * 0; b.z = p.z + 2 + b.slot * 0.6; b.y = p.y; } }
+  squadHere(): void { const g = this.g, p = g.player.pos; g.tac.vitals.revive(100); g.tac.squad.resetTrail(p.x, p.z); for (const b of g.tac.squad.bots) { b.vitals.revive(100); b.state = 'idle'; b.active = true; b.x = p.x + (b.slot - 1) * 1.6 - g.tac.occ.site.nz * 0; b.z = p.z + 2 + b.slot * 0.6; b.y = p.y; } }
   get alive(): number { return this.o ? this.o.suspects.filter((s) => s.active && !['cuffed', 'down', 'escaped', 'released', 'kneel', 'surrender'].includes(s.state)).length : 0; }
-  update(): void {
-    if (!this.active) return; const g = this.g, o = this.o!;
-    if (g.tac.occ !== o || o.phase === 'done' || o.phase === 'failed') { if (o.phase === 'done') this.stats.completed++; this.active = false; return; }
-    if (o.attempt !== this.attempt) { this.attempt = o.attempt; this.wave = 1; }
+  /** CP10: remove o carro de reforço (fim do confronto / novo confronto): sem lixo nas ruas nem draw call sobrando. */
+  clearCar(): void { if (this.car) { this.car.dispose(this.g.scene); this.car = null; this.stats.cleaned++; } this.carWave = 0; }
+  update(dt = 1 / 60): void {
+    if (!this.active) { if (this.car) this.clearCar(); return; } const g = this.g, o = this.o!;
+    if (g.tac.occ !== o || o.phase === 'done' || o.phase === 'failed') { if (o.phase === 'done') this.stats.completed++; this.active = false; this.clearCar(); return; }
+    if (o.attempt !== this.attempt) { this.attempt = o.attempt; this.wave = 1; this.clearCar(); }
+    // carro chegando: ao parar, desembarca a onda do lado protegido
+    if (this.car && this.carWave && this.car.update(dt)) this.disembark();
+    if (this.carWave) return; // onda a caminho
     if (o.phase !== 'onsite' || this.wave >= this.waves || this.alive > 0) return;
-    // onda resolvida → reforços pelo outro lado
-    this.wave++; this.stats.waves++; const mul = intensityParams(g.settings.intensity).reinforce; const specs = waveSpec(this.site, this.wave, mul); const r = new Rng(o.seed + this.wave);
-    specs.forEach((d, i) => { const p = o.pos(d.at); const a = makeActor(460 + this.wave * 10 + i, 'suspect', d.name, p.x, p.z, { skin: r.pick([0x8d5524, 0xc68642, 0x5c3a1e]), shirt: r.pick([0x1c1c1c, 0x7a1f1f, 0x2c3e50]), pants: 0x1c1c1c, hair: 0x1a1410 }, 100, 0); a.y = o.ground; a.armed = true;
-      const s: Suspect = makeSuspect(a, d.aggr ?? 0.85, true); s.escapeR = 120; s.state = 'fight'; s.shotCd = 1.5 + i * 0.3; o.suspects.push(s); });
-    g.sfx.radio(); g.hud.toast(`REFORÇOS!<br><small>Onda ${this.wave}/${this.waves} · ${specs.length} atiradores chegando</small>`, 2.5); o.note(`Onda ${this.wave}: reforços armados.`);
+    // onda resolvida → reforços de carro pela rua (faróis acesos, freada com derrapagem)
+    this.wave++; this.stats.waves++; this.carWave = this.wave;
+    if (this.car) { this.car.dispose(g.scene); this.car = null; this.stats.cleaned++; }
+    const types: CarType[] = ['pickup', 'sedan', 'van']; const side = (this.wave % 2 ? 1 : -1) as 1 | -1;
+    this.car = new ReinforcementCar(arrivalFor(o.site, side, types[(this.wave + this.stats.started) % types.length]), g.trafficView.material, g.district.collision, o.ground); g.scene.add(this.car.mesh); this.stats.cars++;
+    g.sfx.radio(); g.sfx.skid(); g.hud.toast(`REFORÇOS CHEGANDO DE CARRO!<br><small>Onda ${this.wave}/${this.waves} · veículo pela rua — prepare-se</small>`, 2.5); o.note(`Onda ${this.wave}: carro com reforços armados.`);
+  }
+  /** Desembarque da onda atual junto ao carro parado (o carro fica como cobertura). */
+  disembark(): void {
+    const g = this.g, o = this.o!, car = this.car!; car.disembarked = true; const n = this.carWave; this.carWave = 0; this.stats.disembarked++;
+    const mul = intensityParams(g.settings.intensity).reinforce; const specs = waveSpec(this.site, n, mul); const r = new Rng(o.seed + n); const p = g.player.pos;
+    const pts = exitPoints(car.x, car.z, car.yaw, car.a.len, p.x, p.z, specs.length);
+    specs.forEach((d, i) => { const q = pts[i]; const a = makeActor(460 + n * 10 + i, 'suspect', d.name, q.x, q.z, { skin: r.pick([0x8d5524, 0xc68642, 0x5c3a1e]), shirt: r.pick([0x1c1c1c, 0x7a1f1f, 0x2c3e50]), pants: 0x1c1c1c, hair: 0x1a1410 }, 100, 0); a.y = o.ground; a.armed = true;
+      const s: Suspect = makeSuspect(a, d.aggr ?? 0.85, true); s.escapeR = 120; s.state = 'fight'; s.shotCd = 1.2 + i * 0.3; s.anchorX = q.x; s.anchorZ = q.z; o.suspects.push(s); });
+    g.sfx.door(); g.hud.toast(`DESEMBARQUE!<br><small>Onda ${n}/${this.waves} · ${specs.length} atiradores atrás do carro</small>`, 2.2);
   }
 }

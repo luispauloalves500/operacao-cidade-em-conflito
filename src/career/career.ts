@@ -4,6 +4,7 @@ import { type Loadout, DEFAULT_LOADOUT, sanitizeLoadout } from '../combat/loadou
 import { ITEM, OUTFITS } from './shop';
 import { type Regions, newRegions, sanitizeRegions } from './regions';
 import { START_HOUR, wrapHour } from '../world/daynight';
+import { type SideProgress, sanitizeSide } from './side';
 import { type CampaignState, newCampaign, sanitizeCampaign, chaptersDone, RANK_CHAPTERS } from '../campaign/campaign';
 
 export const CAREER_VERSION = 4; // v1 = só o loadout em localStorage (CP03–CP05) · v2 = carreira (CP06) · v3 = + mundo (hora/dia) e índices regionais (CP07) · v4 = + campanha (CP08)
@@ -40,6 +41,8 @@ export interface Career {
   regions: Regions;
   /** CP08: progresso da campanha (missões, escolhas, confiança institucional, provas, final) */
   campaign: CampaignState;
+  /** CP10: missões secundárias regionais (opcional: saves v4 antigos carregam sem ele) */
+  side?: SideProgress;
 }
 export interface Conduct { unjustified: number; civiliansHurt: number; friendlyFire: number; botsDown: number; }
 export interface Result { kind: Kind; grade: Grade; total: number; failed: boolean; conduct: Conduct; outcome?: 'capture' | 'kill' | null; arrests?: number; neutralized?: number; shots?: number; }
@@ -181,6 +184,7 @@ export function sanitizeCareer(r: Record<string, unknown>, now = Date.now()): Ca
   const w = (r.world ?? {}) as { hour?: number; day?: number }; c.world = { hour: wrapHour(num(w.hour, START_HOUR)), day: Math.round(num(w.day, 1, 1, 1e6)) };
   c.regions = sanitizeRegions(r.regions);
   c.campaign = sanitizeCampaign(r.campaign);
+  c.side = sanitizeSide(r.side);
   const rk = Math.round(num(r.rank, 0, 0, RANKS.length - 1)); c.rank = Math.min(rk, rankForXp(c.xp)); /* patente já conquistada antes da campanha é preservada (só promoções novas exigem atos) */ c.pendingRank = rankForXp(c.xp) > c.rank;
   c.loadout = fitLoadout(c, sanitizeLoadout(r.loadout));
   c.outfit = allowedOutfits(c).includes(r.outfit as string) ? r.outfit as string : 'farda';

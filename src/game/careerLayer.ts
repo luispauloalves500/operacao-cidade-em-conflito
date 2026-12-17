@@ -88,7 +88,7 @@ export class CareerLayer {
     ];
     g.menu.showCustom('career', '<h2>Carreira</h2>', this.careerHtml(), rows, back);
   }
-  openRegions(back: () => void): void { this.g.menu.showCustom('regions', '<h2>Mapa regional</h2>', this.g.world.mapHtml(), [{ id: 'back', label: 'Voltar', confirm: back }], back); }
+  openRegions(back: () => void): void { const sm = this.g.side; this.g.menu.showCustom('regions', '<h2>Mapa regional</h2>', this.g.world.mapHtml() + (sm ? sm.html() : ''), [...(sm ? sm.rows() : []), { id: 'back', label: 'Voltar', confirm: back }], back); } // CP10: missões secundárias no mapa
   exportFile(): void {
     const blob = new Blob([this.sm.exportJSON(this.c)], { type: 'application/json' }); const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = `occ-carreira-${new Date().toISOString().slice(0, 10)}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);

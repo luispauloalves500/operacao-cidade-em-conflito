@@ -10,7 +10,7 @@ export interface MenuCallbacks {
 type ScreenId = 'main' | 'options' | 'controls' | 'credits' | 'pause' | 'bench' | 'armory' | 'report' | 'career' | 'shop' | 'regions' | 'campaign' | 'none';
 export interface Row { id: string; label: string; value?: () => string; confirm?: () => void; left?: () => void; right?: () => void; disabled?: () => boolean; }
 
-export const VERSION = 'CP09 · v0.9.0';
+export const VERSION = 'CP10 · v0.10.0';
 export class Menu {
   readonly nav = new MenuNav();
   screen: ScreenId = 'none'; private prev: ScreenId = 'main';
@@ -27,7 +27,7 @@ export class Menu {
   private cyclePreset(d: number): void { const i = PRESET_ORDER.indexOf(this.s.preset); this.s.preset = PRESET_ORDER[(i + d + PRESET_ORDER.length) % PRESET_ORDER.length]; this.change(); }
   show(id: ScreenId): void {
     if (id !== 'options' && id !== 'controls') this.prev = id === 'none' ? this.prev : id;
-    this.screen = id; this.root.classList.toggle('hidden', id === 'none'); this.root.classList.toggle('center', id === 'pause' || id === 'bench' || id === 'armory' || id === 'report' || id === 'career' || id === 'shop' || id === 'regions');
+    this.screen = id; document.body.classList.remove('report-open'); this.root.classList.toggle('hidden', id === 'none'); this.root.classList.toggle('center', id === 'pause' || id === 'bench' || id === 'armory' || id === 'report' || id === 'career' || id === 'shop' || id === 'regions');
     if (id === 'none') return;
     const back = () => this.show(this.prev);
     let title = '', body = '', rows: Row[] = [], onBack: (() => void) | null = null;
@@ -75,7 +75,7 @@ export class Menu {
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'credits') {
       title = '<h2>Créditos</h2>'; onBack = back;
-      body = `<p class="text">Operação: Cidade em Conflito — versão CP09 · v0.9.0 (Combate FPS e trocação de tiro: espingarda M12, headshots, traçantes, indicador de dano, IA que flanqueia, Confronto aberto e confrontos na Orla, Setor Industrial e Jardim Aurora), sobre o CP08 (Campanha "Linha de Ruptura": 12 missões em 3 atos, elenco recorrente, briefings, cenas, missões noturnas, escolhas e 3 finais), sobre a v0.7.5 (Jardim Aurora) e o CP07 (Mundo dinâmico).<br>Projeto e direção: Luis Paulo Alves.<br>
+      body = `<p class="text">Operação: Cidade em Conflito — versão CP10 · v0.10.0 (Reforços de carro, M12 com bombeamento e recarga cartucho a cartucho, tiro na perna que faz mancar, missões secundárias regionais e carregamento em partes), sobre o CP09 (Combate FPS e trocação de tiro: espingarda M12, headshots, traçantes, indicador de dano, IA que flanqueia, Confronto aberto e confrontos na Orla, Setor Industrial e Jardim Aurora), sobre o CP08 (Campanha "Linha de Ruptura": 12 missões em 3 atos, elenco recorrente, briefings, cenas, missões noturnas, escolhas e 3 finais), sobre a v0.7.5 (Jardim Aurora) e o CP07 (Mundo dinâmico).<br>Projeto e direção: Luis Paulo Alves.<br>
         Santa Guanabara, o Morro do Cruzeiro, a UOE, personagens, marcas, letreiros e armas são fictícios. Gráficos e sons gerados proceduralmente em código, sem recursos de terceiros.<br>Feito com Three.js (licença MIT).</p>`;
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'pause') {
@@ -99,7 +99,7 @@ export class Menu {
   }
   /** Tela montada por fora (armário do batalhão, relatório da ocorrência). */
   showCustom(id: 'armory' | 'report' | 'career' | 'shop' | 'regions' | 'campaign', title: string, body: string, rows: Row[], onBack: (() => void) | null): void {
-    this.screen = id; this.root.classList.remove('hidden'); this.root.classList.add('center'); this.render(title, body, rows, onBack);
+    this.screen = id; this.root.classList.remove('hidden'); this.root.classList.add('center'); document.body.classList.toggle('report-open', id === 'report'); this.render(title, body, rows, onBack);
   }
   private render(title: string, body: string, rows: Row[], onBack: (() => void) | null): void {
     this.root.innerHTML = `<div class="panel">${title}<div class="menu"></div>${body}</div><div class="version">${VERSION}</div>`;

@@ -20,6 +20,7 @@ import { generateExpansion } from '../world/sectorGen';
 import { PlayerController } from '../player/controller';
 import { WeaponState, recoilKick, weaponById } from '../combat/weapons';
 import { FirefightLayer } from './firefight';
+import { SideMissionLayer } from './sideMissions';
 import { pelletOffsets, pelletDamage, markerFor, damageAngle, crosshairGap, intensityParams } from '../combat/gunplay';
 import { Tactical } from './tactical';
 import { ViewModel } from '../combat/viewmodel';
@@ -71,7 +72,7 @@ export class Game {
   frameInfo = { calls: 0, triangles: 0, frameMs: 0 };
   frameCount = 0;
   /** CP06: carreira (save, loja, residência) e multiplicador de dispersão (treinamento). */
-  career!: CareerLayer; /** CP09: confrontos armados */ firefight: FirefightLayer | null = null; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer; /** v0.7.3: Orla do Porto (setor a leste, mesmo streaming/LOD) */ porto!: SectorStreamer; interiors!: Interiors; /** CP08: campanha (capítulos, briefing, etapas, cenas, relatório) */ campaign!: CampaignLayer;
+  career!: CareerLayer; /** CP09: confrontos armados */ firefight: FirefightLayer | null = null; /** CP10: missões secundárias regionais */ side: SideMissionLayer | null = null; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer; /** v0.7.3: Orla do Porto (setor a leste, mesmo streaming/LOD) */ porto!: SectorStreamer; interiors!: Interiors; /** CP08: campanha (capítulos, briefing, etapas, cenas, relatório) */ campaign!: CampaignLayer;
   private flyT = 0; private lockWanted = false; private gpu = 'desconhecida';
   private antialias: boolean;
   // CP02
@@ -155,7 +156,7 @@ export class Game {
     progress(0.83, 'Carreira (save)'); this.career = new CareerLayer(this); await this.career.load();
     this.tac = new Tactical(this); this.tac.init(); this.career.applyAll();
     this.world = new WorldLayer(this);
-    this.campaign = new CampaignLayer(this); this.firefight = new FirefightLayer(this);
+    this.campaign = new CampaignLayer(this); this.firefight = new FirefightLayer(this); this.side = new SideMissionLayer(this);
     this.sectors = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps); this.sectors.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.sectors.group);
     this.porto = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps, generatePorto(this.layout)); this.porto.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.porto.group);
     this.aurora = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps, generateAurora(this.layout)); this.aurora.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.aurora.group);
@@ -235,6 +236,7 @@ export class Game {
   pauseRows(): Row[] {
     return [
       { id: 'campaign', label: this.campaign?.active ? `Campanha: ${this.campaign.m!.title} (seleção de capítulos)` : 'Campanha (capítulos e missões)', confirm: () => this.openCampaign(false) },
+      { id: 'side', label: this.side?.active ? `Missão secundária: ${this.side.o!.name} (trocar)` : 'Missões secundárias (por região)', confirm: () => this.side!.openMenu() },
       { id: 'confronto', label: this.firefight?.active ? `Confronto: ${this.firefight.o!.name} · onda ${this.firefight.wave}/${this.firefight.waves}` : 'Confronto aberto (tiroteio rápido)', confirm: () => this.firefight!.openMenu() },
       ...(this.campaign?.active ? [{ id: 'abortMission', label: 'Abandonar missão e voltar à patrulha', confirm: () => { this.campaign.abort(); this.resume(); } }] : []),
       { id: 'career', label: 'Carreira', confirm: () => this.career.openCareer(() => this.menu.show('pause')) },
@@ -332,7 +334,7 @@ export class Game {
     if (inp.pressed('pause')) { this.pause(); return; }
     this.simTime += dt; this.world.tick(dt);
     this.tac.update(dt); this.tac.hud(dt);
-    this.firefight?.update();
+    this.firefight?.update(dt); this.side?.update();
     if (this.campaign?.active) { this.campaign.update(dt); if (this.state !== 'playing' || this.campaign.sceneActive) return; }
     if (this.state !== 'playing') return; // relatório/falha abriu uma tela
     if (this.mode === 'car' && this.tac.occ.phase === 'report') { this.tac.submitReport(); return; }
