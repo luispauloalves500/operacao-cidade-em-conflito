@@ -7,7 +7,7 @@ export interface IntensityParams { aggr: number; fireRate: number; accuracy: num
 /** Multiplicadores por nível. "tatico" = comportamento original (1×), "intenso" = trocação de tiro pesada. */
 export function intensityParams(i: Intensity | undefined): IntensityParams {
   switch (i) {
-    case 'intenso': return { aggr: 1.6, fireRate: 1.7, accuracy: 1.15, armedChance: 0.85, flank: 0.6, reinforce: 3 };
+    case 'intenso': return { aggr: 1.6, fireRate: 1.6, accuracy: 1.1, /* v1.0.0: picos de dano menores no Intenso */ armedChance: 0.85, flank: 0.6, reinforce: 3 };
     case 'acao': return { aggr: 1.3, fireRate: 1.35, accuracy: 1.05, armedChance: 0.6, flank: 0.35, reinforce: 2 };
     default: return { aggr: 1, fireRate: 1, accuracy: 1, armedChance: 0, flank: 0, reinforce: 1 };
   }

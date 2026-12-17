@@ -1,7 +1,7 @@
 {
   "name": "operacao-cidade-em-conflito",
   "private": true,
-  "version": "0.0.1",
+  "version": "1.0.0",
   "description": "OPERAÇÃO: CIDADE EM CONFLITO — FPS policial tático em mundo aberto (Three.js + TypeScript)",
   "type": "module",
   "scripts": {

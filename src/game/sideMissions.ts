@@ -22,10 +22,10 @@ export const SIDE_MISSIONS: SideDef[] = [
   { id: 'aurora', name: 'Apoio Comunitário no Jardim Aurora', region: 'aurora', site: 'aurora', brief: 'A Cida do bar avisou: extorsão na Praça da Caixa d\'Água deixou moradores feridos. Atenda os civis e detenha o cobrador.',
     suspects: [{ name: 'Cobrador da milícia', at: { o: 5, t: 3 }, armed: false, aggr: 0.35 }, { name: 'Segurança do cobrador', at: { o: 7, t: -3 }, armed: true, aggr: 0.5 }],
     victims: [{ name: 'Seu Jorge (comerciante)', at: { o: 3, t: -2 }, hurt: 45 }, { name: 'Dona Lúcia (moradora)', at: { o: 2.5, t: 4 }, hurt: 55 }],
-    evidence: [{ label: 'Caderno de extorsão', at: { o: 4, t: 1 } }], reward: { xp: 380, money: 500, pr: 20 } },
+    evidence: [{ label: 'Caderno de extorsão', at: { o: 4, t: 1 } }], reward: { xp: 400, money: 550, pr: 22 } } /* v1.0.0: Aurora (longe, 1 prova) paga como as outras */,
   { id: 'centro', name: 'Batida no Centro Velho', region: 'centro', site: 'centro', brief: 'Ponto de jogo e receptação no Centro Velho. Faça a batida, revise os envolvidos e apreenda o material.',
     suspects: [{ name: 'Dono do ponto', at: { o: 3, t: 1 }, armed: true, aggr: 0.45 }, { name: 'Receptador', at: { o: 4, t: -3 }, armed: false, aggr: 0.25 }, { name: 'Apostador', at: { o: 6, t: 4 }, armed: false, aggr: 0.1 }],
-    evidence: [{ label: 'Máquinas caça-níquel', at: { o: 2, t: -1 } }, { label: 'Celulares roubados', at: { o: 3, t: 3 } }], reward: { xp: 360, money: 550, pr: 20 } },
+    evidence: [{ label: 'Máquinas caça-níquel', at: { o: 2, t: -1 } }, { label: 'Celulares roubados', at: { o: 3, t: 3 } }], reward: { xp: 380, money: 550, pr: 22 } } /* v1.0.0: 2 provas */,
 ];
 export const sideById = (id: string): SideDef | undefined => SIDE_MISSIONS.find((m) => m.id === id);
 const GR = ['S', 'A', 'B', 'C', 'D', 'F'];

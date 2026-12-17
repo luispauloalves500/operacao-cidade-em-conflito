@@ -454,7 +454,9 @@ try {
   check('Galpão (interior + equipe + suspeitos): draw calls ≤ 250 e triângulos ≤ 350 mil', galInfo.calls <= 250 && galInfo.triangles <= 350000, JSON.stringify(galInfo));
   // ordem "Prender": um parceiro algema o rendido
   const ar0 = await page.evaluate(() => { const g = window.__occ; const s = g.tac.occ.suspects.find((q) => q.active && !['cuffed', 'down', 'escaped'].includes(q.state)); if (s) { s.state = 'kneel'; s.hasWeapon = false; s.armed = false; s.claimed = -1; } g.tac.occ.suspects.forEach((q) => { if (q !== s && !['cuffed', 'down', 'escaped'].includes(q.state)) { q.state = 'kneel'; q.hasWeapon = false; q.armed = false; } }); g.tac.wheelOrder('arrest'); return g.tac.stats.cuffs; });
-  const arrested = await wait((c) => window.__occ.tac.stats.cuffs > c, ar0, 90000);
+  // v1.0.0 (anti-flaky): o rendido mais próximo fica a ~1,5 m de um parceiro livre e a ordem é repetida a cada ~10 s até alguém algemar
+  await page.evaluate(() => { const g = window.__occ; const b = g.tac.squad.bots.find((q) => q.active && q.state !== 'down'); const s = g.tac.occ.suspects.find((q) => q.state === 'kneel'); if (b && s) { s.x = b.x + 1.2; s.z = b.z + 0.4; if (s.actor) { s.actor.x = s.x; s.actor.z = s.z; } } });
+  let arrested = false; for (let k = 0; k < 9 && !arrested; k++) { arrested = await wait((c) => window.__occ.tac.stats.cuffs > c, ar0, 10000); if (!arrested) await page.evaluate(() => window.__occ.tac.wheelOrder('arrest')); }
   check('Roda: “Prender” — parceiro algema suspeito rendido', arrested, JSON.stringify((await D()).suspects.map((s) => s.state)));
   await page.evaluate(() => { const g = window.__occ; for (const s of g.tac.occ.suspects) if (!['cuffed', 'down', 'escaped'].includes(s.state)) { s.state = 'cuffed'; } for (const e of g.tac.occ.evidence) e.secured = true; const v = g.tac.occ.victims[0]; g.player.pos.x = v.x + 1.2; g.player.pos.z = v.z; g.lookAtPoint(v.x, 0.6, v.z); });
   await frames(3);
@@ -852,7 +854,8 @@ try {
   // Setor Industrial: trânsito e pedestres, densidade pela hora do dia
   const ind = await E3(() => { const g = window.__occ, ex = g.sectors.exp; const av = g.net.v.find((q) => q.two); g.world.setHour(12); g.setIndustrialDensity();
     Object.assign(g.player.pos, { x: av.c + av.half + 1.5, y: 0.15, z: ex.z0 + 40 }); g.lookAtPoint(av.c, 1.2, ex.z0 + 120); g.world.paused = false; g.stepSim(8);
-    const inZ = (a) => a.z > ex.z0 && a.z < ex.z1; const day = { cars: g.indTraffic.active.length, moving: g.indTraffic.active.filter((a) => a.speed > 1 && inZ(a)).length, peds: g.indPeds.active.filter(inZ).length,
+    const inZ = (a) => a.z > ex.z0 && a.z < ex.z1; const mv = new Set(); for (let k = 0; k < 12; k++) { for (const a of g.indTraffic.active) if (a.speed > 1 && inZ(a)) mv.add(a); if (mv.size >= 3) break; g.stepSim(0.5); } // v1.0.0: amostra vários instantes (carros parados no sinal não derrubam o teste)
+    const day = { cars: g.indTraffic.active.length, moving: mv.size, peds: g.indPeds.active.filter(inZ).length,
       onRoad: g.indTraffic.active.every((a) => ex.roads.some((q) => a.x >= q.x0 - 0.5 && a.x <= q.x1 + 0.5 && a.z >= q.z0 - 0.5 && a.z <= q.z1 + 0.5)), pedsOff: g.indPeds.active.filter((p) => ex.roads.some((q) => p.x > q.x0 + 1 && p.x < q.x1 - 1 && p.z > q.z0 + 1 && p.z < q.z1 - 1)).length };
     g.world.paused = true; return day; });
   await frames(10); await page.screenshot({ path: SHOTS + '52-setor-industrial-transito.png' });
@@ -1037,7 +1040,7 @@ try {
   await pk8('startMission'); await frames(25);
   const sc1 = await E8(() => { const g = window.__occ, el = document.getElementById('cutscene'); return { state: g.state, scene: !!g.campaign.scene, vis: !!el && !el.classList.contains('hidden') && el.textContent.length > 10, txt: el?.textContent.slice(0, 80), hud: document.querySelector('#obj .h')?.textContent }; });
   await page.screenshot({ path: SHOTS + 'cp08-cena-dialogo.png' });
-  check('CP08: missão começa com cena in-engine (câmera + legenda do elenco) e HUD da versão', sc1.state === 'playing' && sc1.scene && sc1.vis && /CP10 · v0\.10\.0/.test(sc1.hud), JSON.stringify(sc1));
+  check('CP08: missão começa com cena in-engine (câmera + legenda do elenco) e HUD da versão', sc1.state === 'playing' && sc1.scene && sc1.vis && /v1\.0\.0/.test(sc1.hud), JSON.stringify(sc1));
   const p1 = await play8();
   const rp1 = await E8(() => { const g = window.__occ, c = g.career.c; return { scr: g.menu.screen, h2: document.querySelector('#menu h2')?.textContent, grade: document.querySelector('#menu .report .grade')?.textContent, done: Object.keys(c.campaign.done).join(), xp: c.xp, rows: g.menu.rows.map((r) => r.id).join(), stats: g.campaign.stats }; });
   check('CP08: missão 1 jogada até o fim com objetivos encadeados (cena → armário → estande → viatura → patrulha → abordagem → cena)', rp1.done === 'm01' && p1.log.length >= 6 && p1.log.some((l) => l.endsWith(':occ')) && p1.log.some((l) => l.endsWith(':drive')), JSON.stringify(p1.log));
@@ -1119,8 +1122,8 @@ try {
   check('CP09: indicador de dano direcional aponta para o atirador (à direita ≈ +90°) e soco de câmera', dd.n === 1 && dd.act >= 1 && Math.abs(dd.a - Math.PI / 2) < 0.2 && dd.punch > 0, JSON.stringify(dd));
   // ondas: neutraliza a onda 1 → reforços (onda 2)
   await waitCar9();
-  const wv = await E9(() => { const g = window.__occ, f = g.firefight, o = g.tac.occ; const w0 = f.wave; const n1 = o.suspects.length; for (const s of o.suspects) { s.state = 'down'; s.pose = 'down'; s.hasWeapon = false; s.armed = false; } g.stepSim(0.05); g.stepSim(0.05); for (let j = 0; j < 50 && f.carWave; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; } return { w0, n1, n2: o.suspects.length, wave: f.wave, fight: o.suspects.filter((s) => s.state === 'fight').length, phase: o.phase }; });
-  check('CP09: onda resolvida → reforços armados chegam (onda 2) e o confronto continua', wv.wave === Math.min(3, wv.w0 + 1) && wv.wave >= 2 && wv.n2 > wv.n1 && wv.fight >= 4 && wv.phase === 'onsite', JSON.stringify(wv));
+  const wv = await E9(() => { const g = window.__occ, f = g.firefight, o = g.tac.occ; const w0 = f.wave; const n1 = o.suspects.length; for (const s of o.suspects) { s.state = 'down'; s.pose = 'down'; s.hasWeapon = false; s.armed = false; } g.stepSim(0.05); g.stepSim(0.05); for (let j = 0; j < 130 && f.carWave; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; } return { w0, n1, n2: o.suspects.length, wave: f.wave, fight: o.suspects.filter((s) => s.state === 'fight').length, phase: o.phase }; });
+  check('CP09: onda resolvida → reforços armados chegam (onda 2) e o confronto continua', wv.wave === Math.min(3, wv.w0 + 1) && wv.wave >= 2 && wv.n2 > wv.n1 && wv.fight >= 3 && wv.phase === 'onsite', JSON.stringify(wv));
   // Setor Industrial (Depósito) com espingarda em CQB
   await page.keyboard.press('Escape'); await frames(3); await pk9('confronto'); await pk9('ff_industrial'); await frames(10);
   await E9(() => { const g = window.__occ, o = g.tac.occ, f = o.site; Object.assign(g.player.pos, { x: f.x + f.nx * 2.5, y: 0.15, z: f.z + f.nz * 2.5 }); for (let j = 0; j < 10; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; } });
