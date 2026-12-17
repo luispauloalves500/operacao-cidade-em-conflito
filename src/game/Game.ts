@@ -15,6 +15,7 @@ import { SectorStreamer } from '../world/sectors';
 import { generatePorto, PORTO_PROM } from '../world/sectorGen';
 import { generateAurora } from '../world/bairro';
 import { Interiors } from '../world/interiors';
+import { CampaignLayer } from './campaignLayer';
 import { generateExpansion } from '../world/sectorGen';
 import { PlayerController } from '../player/controller';
 import { WeaponState, recoilKick, weaponById } from '../combat/weapons';
@@ -68,7 +69,7 @@ export class Game {
   frameInfo = { calls: 0, triangles: 0, frameMs: 0 };
   frameCount = 0;
   /** CP06: carreira (save, loja, residência) e multiplicador de dispersão (treinamento). */
-  career!: CareerLayer; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer; /** v0.7.3: Orla do Porto (setor a leste, mesmo streaming/LOD) */ porto!: SectorStreamer; interiors!: Interiors;
+  career!: CareerLayer; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer; /** v0.7.3: Orla do Porto (setor a leste, mesmo streaming/LOD) */ porto!: SectorStreamer; interiors!: Interiors; /** CP08: campanha (capítulos, briefing, etapas, cenas, relatório) */ campaign!: CampaignLayer;
   private flyT = 0; private lockWanted = false; private gpu = 'desconhecida';
   private antialias: boolean;
   // CP02
@@ -85,7 +86,7 @@ export class Game {
     this.menu = new Menu(settings, {
       play: () => this.startPlay(), benchmark: () => this.startBenchmark(), resume: () => this.resume(), quit: () => this.toMenu(),
       restart: () => { this.resetRange(); this.resume(); }, restartOcc: () => this.restartOccurrence(), special: () => this.startSpecial(),
-      playLabel: () => this.career.playLabel(), mainExtra: () => this.career.mainRows(), pauseExtra: () => this.pauseRows(), settingsChanged: (s) => this.onSettings(s), uiSound: () => { this.sfx.ensure(); this.sfx.ui(); },
+      playLabel: () => this.career.playLabel(), mainExtra: () => [{ id: 'campaign', label: 'Campanha — Linha de Ruptura (capítulos e missões)', confirm: () => this.openCampaign(true), disabled: () => !this.menu.ready }, ...this.career.mainRows()], pauseExtra: () => this.pauseRows(), settingsChanged: (s) => this.onSettings(s), uiSound: () => { this.sfx.ensure(); this.sfx.ui(); },
     });
     this.hud = new Hud();
   }
@@ -152,6 +153,7 @@ export class Game {
     progress(0.83, 'Carreira (save)'); this.career = new CareerLayer(this); await this.career.load();
     this.tac = new Tactical(this); this.tac.init(); this.career.applyAll();
     this.world = new WorldLayer(this);
+    this.campaign = new CampaignLayer(this);
     this.sectors = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps); this.sectors.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.sectors.group);
     this.porto = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps, generatePorto(this.layout)); this.porto.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.porto.group);
     this.aurora = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps, generateAurora(this.layout)); this.aurora.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.aurora.group);
@@ -230,9 +232,21 @@ export class Game {
   /** CP06: linhas extras da pausa (carreira, GPS da residência, salvar). */
   pauseRows(): Row[] {
     return [
+      { id: 'campaign', label: this.campaign?.active ? `Campanha: ${this.campaign.m!.title} (seleção de capítulos)` : 'Campanha (capítulos e missões)', confirm: () => this.openCampaign(false) },
+      ...(this.campaign?.active ? [{ id: 'abortMission', label: 'Abandonar missão e voltar à patrulha', confirm: () => { this.campaign.abort(); this.resume(); } }] : []),
       { id: 'career', label: 'Carreira', confirm: () => this.career.openCareer(() => this.menu.show('pause')) },
       { id: 'gpshome', label: this.career.gpsHome ? 'GPS: cancelar rota da residência' : 'GPS: ir para a residência', confirm: () => { this.career.gpsHome = !this.career.gpsHome; this.resume(); } },
     ];
+  }
+  /** CP08: seleção de capítulos (menu principal ou pausa). */
+  openCampaign(fromMain: boolean): void {
+    if (fromMain) { this.sfx.ensure(); this.sfx.setVolume(this.settings.volume); }
+    this.campaign.openSelect(fromMain ? () => { this.state = 'menu'; this.menu.show('main'); } : () => { this.state = 'paused'; this.menu.show('pause'); });
+  }
+  /** CP08: começa a jogar a missão (vinda do menu principal ou da pausa). */
+  startCampaignPlay(): void {
+    if (this.mode === 'car') this.exitCar(true); this.sfx.ensure(); this.sfx.setVolume(this.settings.volume);
+    this.state = 'playing'; this.menu.show('none'); this.hud.show(true); this.lock(); this.skipMenuInput = true;
   }
   restartOccurrence(): void { this.resetRange(); this.tac.reset(); this.stage = 0; this.resume(); this.hud.toast(`OCORRÊNCIA REINICIADA<br><small>${this.tac.occ.name}</small>`, 2.5); }
   respawnAtBase(): void { this.resetRange(); this.tac.vitals.revive(100); const p = this.player.pos; this.tac.squad.resetTrail(p.x, p.z); for (const b of this.tac.squad.bots) { b.vitals.revive(100); b.state = 'idle'; b.active = true; b.x = p.x + (b.slot - 1) * 1.2; b.z = p.z + 2.5; b.y = p.y; } }
@@ -311,9 +325,11 @@ export class Game {
 
   private updatePlay(dt: number): void {
     const inp = this.input, s = this.settings, pl = this.player;
+    if (this.campaign?.sceneActive) { this.simTime += dt; this.world.tick(dt); this.campaign.updateScene(dt); const c = this.camera; const d = c.getWorldDirection(this._v1); this.updateWorld(dt, c.position.x, c.position.z, d.x, d.z); if (!this.campaign.sceneActive) this.campaign.update(0); return; } // CP08: cena no motor
     if (inp.pressed('pause')) { this.pause(); return; }
     this.simTime += dt; this.world.tick(dt);
     this.tac.update(dt); this.tac.hud(dt);
+    if (this.campaign?.active) { this.campaign.update(dt); if (this.state !== 'playing' || this.campaign.sceneActive) return; }
     if (this.state !== 'playing') return; // relatório/falha abriu uma tela
     if (this.mode === 'car' && this.tac.occ.phase === 'report') { this.tac.submitReport(); return; }
     if (this.mode === 'car') { this.updateDrive(dt); this.updatePatrol(dt); return; }
@@ -738,8 +754,9 @@ export class Game {
   private updatePatrol(dt: number, prompt = ''): void {
     const L = this.layout; const pl = this.player; const px = pl.pos.x, pz = pl.pos.z;
     let target: { name: string; x: number; z: number; y?: number } | null = null;
-    const tt = this.tac.gpsTarget(); const occOn = !!tt;
-    if (this.stage === 0) target = { name: 'Viatura UOE-01', x: this.vehicle.x, z: this.vehicle.z };
+    const camOn = !!this.campaign?.active; const tt = camOn ? this.campaign.gpsTarget() : this.tac.gpsTarget(); const occOn = !!tt || camOn;
+    if (camOn) target = tt;
+    else if (this.stage === 0) target = { name: 'Viatura UOE-01', x: this.vehicle.x, z: this.vehicle.z };
     else if (tt) target = tt;
     else if (this.stage <= L.pois.length) target = L.pois[this.stage - 1];
     if (target && !occOn && this.stage > 0 && Math.hypot(px - target.x, pz - target.z) < 8) {
@@ -770,6 +787,7 @@ export class Game {
   objectiveText(): string {
     const n = this.layout.pois.length;
     const o = this.tac.occ;
+    if (this.campaign?.active) return this.campaign.objective().title;
     if (this.tac.active || o.phase === 'failed') return o.objective().title;
     if (this.stage === 0) return 'Entre na viatura UOE-01 no pátio do batalhão';
     if (this.stage <= n) return `Patrulha: siga o GPS até ${this.layout.pois[this.stage - 1].name} (${this.stage}/${n})`;
@@ -777,6 +795,7 @@ export class Game {
   }
   private subText(): string {
     const total = this.range.targets.length; const o = this.tac.occ;
+    if (this.campaign?.active) { const cs = this.campaign.objective().sub; const os = this.tac.active ? o.objective().sub : ''; return [cs, os].filter(Boolean).join(' · ') || 'Siga o GPS'; }
     const occ = this.tac.active || o.phase === 'failed' ? (o.phase === 'dispatch' && this.stage === 0 ? 'Armário (E) perto do spawn · depois entre na viatura UOE-01' : o.objective().sub) + ' · ' : '';
     return `${occ}Estande ${this.hitIds.size}/${total}${this.conduct ? ` · Conduta: ${this.conduct} registro${this.conduct > 1 ? 's' : ''}` : ''}`;
   }

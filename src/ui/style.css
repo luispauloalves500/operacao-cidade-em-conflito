@@ -98,3 +98,23 @@ h2 { letter-spacing: 0.12em; text-transform: uppercase; color: var(--ambar); mar
 .regions table.reg { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 13px; }
 .regions table.reg td, .regions table.reg th { padding: 3px 6px; border-bottom: 1px solid #ffffff18; white-space: nowrap; }
 .regions .rb { display: inline-block; height: 6px; width: 0; max-width: 60px; margin-right: 6px; vertical-align: middle; border-radius: 3px; transform-origin: left; }
+
+/* CP08 · campanha: cena no motor (faixas de cinema + legenda) e briefing */
+#cutscene { position: fixed; inset: 0; pointer-events: none; z-index: 40; }
+#cutscene.hidden { display: none; }
+#cutscene .bar { position: absolute; left: 0; right: 0; background: #000; }
+#cutscene .bar.top { top: 0; height: 11vh; }
+#cutscene .bar.bot { bottom: 0; min-height: 17vh; padding: 14px 8vw 10px; box-sizing: border-box; color: #f2efe6; font-family: inherit; }
+#cutscene .who { font-weight: 700; font-size: 17px; letter-spacing: .03em; margin-bottom: 6px; }
+#cutscene .who small { color: #9aa3ad; font-weight: 400; margin-left: 6px; }
+#cutscene .txt { font-size: 19px; line-height: 1.35; max-width: 980px; }
+#cutscene .skip { position: absolute; right: 2vw; bottom: 8px; font-size: 12px; color: #8b939c; }
+.briefing { max-width: 760px; text-align: left; }
+.briefing .meta { color: #f0b040; font-size: 13px; letter-spacing: .04em; margin-bottom: 8px; }
+.briefing .say { margin: 6px 0; line-height: 1.35; }
+.briefing .say small { color: #9aa3ad; }
+.briefing .objs { margin: 8px 0 4px 18px; padding: 0; line-height: 1.45; }
+.briefing .alt, .report .ending { border-left: 3px solid #6c7a86; padding: 4px 10px; margin: 8px 0; color: #c9d2da; font-size: 13px; }
+.briefing .alt.ok { border-color: #4fb36a; color: #bfe8c8; }
+.briefing .alt.bad { border-color: #e0573a; color: #ffb9a8; }
+.report .ending { border-color: #f0b040; color: #fbe7b6; }

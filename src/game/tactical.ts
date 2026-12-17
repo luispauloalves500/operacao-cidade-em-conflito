@@ -36,7 +36,7 @@ interface Grenade { mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; t:
 export class Tactical {
   loadout: Loadout; vitals = new Vitals(100, 50, true); flashbangs = 2; medkits = 1; cuffs = HANDCUFFS;
   squad!: Squad; occ!: Occurrence; rng = new Rng(4242);
-  private actorView!: PedView; pmGuards: PersonLike[] = []; private gunView!: THREE.InstancedMesh; private evView!: THREE.InstancedMesh; private armory!: THREE.Group; armoryPos = { x: 0, z: 0 };
+  private actorView!: PedView; pmGuards: PersonLike[] = []; private gunView!: THREE.InstancedMesh; private evView!: THREE.InstancedMesh; private armory!: THREE.Group; armoryPos = { x: 0, z: 0 }; /** CP08: vezes que o jogador confirmou o armário */ armoryUses = 0;
   private grenades: Grenade[] = []; private white = 0; private hurt = 0; private yellCd = 0; private noise: { x: number; z: number; r: number } | null = null;
   private hold: { ref: unknown; t: number } | null = null; private frustum = new THREE.Frustum(); private pv = new THREE.Matrix4();
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler(0, 0, 0, 'YXZ'); private v = new THREE.Vector3(); private s1 = new THREE.Vector3(1, 1, 1);
@@ -131,7 +131,7 @@ export class Tactical {
       { id: 'med', label: `Kits médicos <small>máx. ${cp.med}</small>`, value: () => String(d.medkits), left: () => { d.medkits = Math.max(0, d.medkits - 1); g.menu.refreshValues(); }, right: () => { d.medkits = Math.min(cp.med, d.medkits + 1); g.menu.refreshValues(); } },
       { id: 'prof', label: 'Perfil da equipe' + lock(2 - profs.length), value: () => PROFILE_LABEL[d.profile].split(' (')[0], left: () => { d.profile = cyc(profs, d.profile, -1); g.menu.refreshValues(); }, right: () => { d.profile = cyc(profs, d.profile, 1); g.menu.refreshValues(); } },
       { id: 'speed', label: 'Mobilidade', value: () => `${Math.round(speedMul(d) * 100)}%` , left: () => {}, right: () => {} },
-      { id: 'ok', label: 'Confirmar e equipar', confirm: () => { this.loadout = d; cr.c.loadout = { ...d }; saveLoadout(d); this.applyLoadout(true); void cr.save('Equipamento salvo', false); g.resumeGame(); } },
+      { id: 'ok', label: 'Confirmar e equipar', confirm: () => { this.armoryUses++; this.loadout = d; cr.c.loadout = { ...d }; saveLoadout(d); this.applyLoadout(true); void cr.save('Equipamento salvo', false); g.resumeGame(); } },
       ...(home ? [] : [{ id: 'shop', label: 'Loja do batalhão (equipamento, viatura, roupas)', confirm: () => cr.openShop(() => this.openArmory(false, d)) }]),
       { id: 'cancel', label: 'Cancelar', confirm: () => g.resumeGame() },
     ];
@@ -188,7 +188,7 @@ export class Tactical {
     const g = this.g;
     if (ph === 'onsite') { const k = this.occ.kind; g.sfx.radio(); g.hud.toast(`${k === 'morro' ? 'LARGO DA ENTRADA' : 'NO LOCAL'}<br><small>${k === 'morro' ? 'Desembarque e suba pelos becos com a equipe · cuidado com os moradores' : k === 'perseguicao' ? 'Veículo à vista · aproxime-se' : k === 'abordagem' ? 'Aborde: comando verbal (F), revista (E)' : k === 'resistencia' ? 'Empilhe na porta (Tab → Empilhar) e entre' : 'Identifique ameaças pelo comportamento'}</small>`, 3.5); }
     else if (ph === 'report') { g.sfx.ding(); g.hud.toast(this.morroOp ? `${this.morroOp.outcome === 'capture' ? 'DONO DO MORRO CAPTURADO' : 'DONO DO MORRO NEUTRALIZADO'}<br><small>Área segura · relatório pelo rádio</small>` : 'LOCAL SEGURO<br><small>Volte à viatura e envie o relatório</small>', 3.5); }
-    else if (ph === 'failed') { g.sfx.radio(); this.showReport(); }
+    else if (ph === 'failed' && !g.campaign?.active) { g.sfx.radio(); this.showReport(); } // CP08: na campanha quem mostra a falha é a missão
   }
   private shooterPos(a: Actor): THREE.Vector3 { const f = -Math.sin(a.yaw), z = -Math.cos(a.yaw); return new THREE.Vector3(a.x + f * 0.5 + Math.cos(a.yaw) * 0.12, a.y + (a.pose === 'crouchAim' ? 1.05 : 1.38) * a.height, a.z + z * 0.5 - Math.sin(a.yaw) * 0.12); }
   /** Disparo de NPC: a viatura bloqueia (corrige balas atravessando o carro). */
@@ -416,7 +416,7 @@ export class Tactical {
     return this.g.career.onReport(occ.kind, sc, failed, { unjustified: c.unjustified, civiliansHurt: c.civiliansHurt, friendlyFire: c.friendlyFire, botsDown: c.botsDown }, key, mo ? mo.outcome : null, arrests, neutralized, c.playerShots);
   }
   get reportOpen(): boolean { return this.reportShown; }
-  submitReport(): boolean { if (!this.occ.submitReport()) return false; this.g.sfx.radio(); this.showReport(); return true; }
+  submitReport(): boolean { if (this.g.campaign?.active) return false; /* CP08: a etapa da missão fecha o relatório */ if (!this.occ.submitReport()) return false; this.g.sfx.radio(); this.showReport(); return true; }
   reset(): void {
     this.occ.attempt++; this.occ.reset(); this.setupKind(); this.prevPhase = this.occ.phase; this.nextDispatchT = -1; this.wheel.cancel(); this.releaseHold(); this.reportShown = false; this.vitals = new Vitals(100, armorValue(this.loadout), this.loadout.helmet);
     this.flashbangs = this.loadout.flashbangs; this.medkits = this.loadout.medkits; this.cuffs = HANDCUFFS; this.white = 0; this.hurt = 0;
@@ -483,6 +483,16 @@ export class Tactical {
     this.occ = this.makeOcc(k); this.setupKind(); this.prevPhase = this.occ.phase;
     if (k === 'morro') { this.squad.bots.forEach((b) => { b.vitals = new Vitals(100, 50); b.flashes = 1; }); this.vitals = new Vitals(100, armorValue(this.loadout), this.loadout.helmet); this.flashbangs = this.loadout.flashbangs; this.medkits = this.loadout.medkits; this.cuffs = HANDCUFFS; this.sp.start(); return; }
     this.g.sfx.radio(); this.g.hud.toast(`CENTRAL → UOE-01<br><small>${ENC_LABEL[k]}: ${this.occ.name} · siga o GPS</small>`, 4);
+  }
+  /** CP08: ocorrência roteirizada da campanha (mesmos sistemas, elenco definido pela missão). */
+  startScripted(o: Occurrence): void {
+    if (this.morroOp) this.sp.end(); this.kind = o.kind as EncKind; this.nextDispatchT = -1; if (this.g.world) this.g.world.eventT = -1; this.reportShown = false; this.releaseHold();
+    this.occ = o; this.setupKind(); this.prevPhase = this.occ.phase;
+  }
+  /** CP08: sem ocorrência ativa (antes/depois das etapas da missão). */
+  clearOcc(): void {
+    if (this.morroOp) this.sp.end(); this.releaseHold(); this.reportShown = false; this.flee = null; if (this.fleeMesh) this.fleeMesh.visible = false;
+    const o = new Occurrence(this.g.layout.stop, 1, SIDEWALK_H, 'abordagem'); o.suspects = []; o.victims = []; o.evidence = []; o.phase = 'done'; this.occ = o; this.prevPhase = 'done';
   }
   dispatchNext(): void { this.startEncounter(ENC_ORDER[(this.encIdx + 1) % ENC_ORDER.length]); }
   /** Volta à patrulha após o relatório: próximo chamado em alguns segundos. */
