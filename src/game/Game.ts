@@ -795,7 +795,7 @@ export class Game {
   }
   private subText(): string {
     const total = this.range.targets.length; const o = this.tac.occ;
-    if (this.campaign?.active) { const cs = this.campaign.objective().sub; const os = this.tac.active ? o.objective().sub : ''; return [cs, os].filter(Boolean).join(' · ') || 'Siga o GPS'; }
+    if (this.campaign?.active) { const cs = this.campaign.objective().sub; const os = this.tac.active ? o.objective().sub : ''; return (cs && os && (cs.includes(os) || os.includes(cs)) ? (cs.length >= os.length ? cs : os) : [cs, os].filter(Boolean).join(' · ')) || 'Siga o GPS'; }
     const occ = this.tac.active || o.phase === 'failed' ? (o.phase === 'dispatch' && this.stage === 0 ? 'Armário (E) perto do spawn · depois entre na viatura UOE-01' : o.objective().sub) + ' · ' : '';
     return `${occ}Estande ${this.hitIds.size}/${total}${this.conduct ? ` · Conduta: ${this.conduct} registro${this.conduct > 1 ? 's' : ''}` : ''}`;
   }

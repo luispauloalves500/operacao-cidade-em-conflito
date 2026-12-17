@@ -143,6 +143,24 @@ export class CampaignLayer {
     return r === 'centro' ? { x: -q, z: -q } : r === 'vila_nova' ? { x: q, z: -q } : r === 'jardim' ? { x: -q, z: q } : r === 'porto' ? { x: q, z: q } : r === 'industrial' ? { x: 0, z: B + 120 } : r === 'aurora' ? { x: -B - 150, z: -20 } : { x: this.g.morroL.rx, z: this.g.morroL.start.z - 30 };
   }
 
+  /** Testes/smoke: resolve a etapa atual do jeito que o jogador faria (fim da cena, ir ao alvo a pé ou de viatura,
+   *  render/algemar suspeitos, atender vítimas, apreender provas). Etapas de ação específica (armário, estande)
+   *  ficam para o teste executar. Retorna o tipo de etapa tratada. */
+  debugAdvance(): string {
+    const g = this.g, st = this.stage; if (!this.m || !st) return 'none';
+    if (this.scene) { this.endScene(); return 'scene'; }
+    const o = g.tac.occ; const live = o.phase === 'dispatch' || o.phase === 'onsite';
+    if (live && (o.suspects.length || o.victims.length || o.evidence.length)) {
+      const c = g.tac.center(); if (g.mode === 'car') g.exitCar(true); Object.assign(g.player.pos, { x: c.x + o.site.nx * 3, y: g.district.collision.groundAt(c.x, c.z, 0.35, 1), z: c.z + o.site.nz * 3 });
+      o.phase = 'onsite'; for (const q of o.suspects) { if (!['cuffed', 'down', 'escaped', 'released'].includes(q.state)) { q.state = 'cuffed'; (q as { frisk?: string }).frisk = 'done'; } }
+      for (const v of o.victims) v.attended = true; for (const e of o.evidence) e.secured = true; return 'occ';
+    }
+    const tg = st.target?.(); if (!tg) return 'custom';
+    const veh = /viatura/i.test(tg.name) && Math.hypot(tg.x - g.vehicle.x, tg.z - g.vehicle.z) < 1;
+    if (veh) { if (g.mode !== 'car') { const v = g.vehicle; Object.assign(g.player.pos, { x: v.x + 1.6, y: 0.15, z: v.z }); g.enterCar(); } return 'embark'; }
+    if (/viatura/i.test(st.sub?.() ?? '')) { if (g.mode !== 'car') { const v = g.vehicle; Object.assign(g.player.pos, { x: v.x + 1.6, y: 0.15, z: v.z }); g.enterCar(); } const v = g.vehicle; v.x = tg.x; v.z = tg.z; v.vx = 0; v.vz = 0; return 'drive'; }
+    if (g.mode === 'car') g.exitCar(true); Object.assign(g.player.pos, { x: tg.x, y: g.district.collision.groundAt(tg.x, tg.z, 0.35, 1), z: tg.z }); return 'walk';
+  }
   // ---------- cenas ----------
   private sceneStage(lines: Line[] | (() => Line[]), shot: Shot | null): Stage {
     return { label: 'Cena', scene: true, start: () => { const l = typeof lines === 'function' ? lines() : lines; if (l.length) this.startScene(l, shot); }, update: () => (this.scene ? 'run' : 'done') };
