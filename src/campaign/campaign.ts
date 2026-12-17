@@ -97,7 +97,7 @@ const FLAG_VALUES: Record<string, string[]> = { m05: ['avisado', 'surpresa'], ev
 export function sanitizeCampaign(raw: unknown): CampaignState {
   const c = newCampaign(); if (!raw || typeof raw !== 'object') return c; const r = raw as Record<string, unknown>;
   const d = (r.done ?? {}) as Record<string, Partial<MissionRecord>>;
-  for (const m of MISSIONS) { const x = d[m.id]; if (!x || typeof x !== 'object') continue; c.done[m.id] = { grade: GR.includes(x.grade as Grade) && x.grade !== 'F' ? x.grade as Grade : 'D', total: num(x.total, 0, 0, 200), plays: Math.round(num(x.plays, 1, 1, 9999)), best: num(x.best, num(x.total, 0, 0, 200), 0, 200) }; }
+  for (const m of MISSIONS) { const x = d[m.id]; if (!x || typeof x !== 'object') continue; c.done[m.id] = { grade: GR.includes(x.grade as Grade) && x.grade !== 'F' ? x.grade as Grade : 'D', total: num(x.total, 0, 0, 110), plays: Math.round(num(x.plays, 1, 1, 9999)), best: num(x.best, num(x.total, 0, 0, 110), 0, 110) }; }
   const f = (r.flags ?? {}) as Record<string, unknown>; for (const k of Object.keys(FLAG_VALUES)) if (typeof f[k] === 'string' && FLAG_VALUES[k].includes(f[k] as string)) c.flags[k] = f[k] as string;
   c.trust = num(r.trust, 50, 0, 100); c.evidence = num(r.evidence, 0, 0, 100);
   c.ending = (ENDINGS.map((e) => e.id) as string[]).includes(r.ending as string) ? r.ending as EndingId : '';
