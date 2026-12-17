@@ -116,9 +116,9 @@ export class ReinforcementCar {
     this.mesh = new THREE.Mesh(g, mat); this.mesh.name = 'carro de reforço'; this.mesh.castShadow = false; this.mesh.receiveShadow = true;
     // giroflex: barra no teto, metade vermelha (x<0) e metade azul (x>0), cores trocadas por vértice
     g.computeBoundingBox(); const top = g.boundingBox!.max.y; const zc = type === 'pickup' ? -0.2 : 0.1;
-    const bg = new THREE.BoxGeometry(1.1, 0.14, 0.28).toNonIndexed(); const n = bg.attributes.position.count; this.barCol = new THREE.BufferAttribute(new Float32Array(n * 3), 3); bg.setAttribute('color', this.barCol);
+    const bg = new THREE.BoxGeometry(1.3, 0.17, 0.32).toNonIndexed(); const n = bg.attributes.position.count; this.barCol = new THREE.BufferAttribute(new Float32Array(n * 3), 3); bg.setAttribute('color', this.barCol);
     this.barSide = new Float32Array(n); for (let i = 0; i < n; i++) this.barSide[i] = bg.attributes.position.getX(i) < 0 ? -1 : 1;
-    this.bar = new THREE.Mesh(bg, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })); this.bar.position.set(0, top + 0.07, zc); this.bar.name = 'giroflex'; this.mesh.add(this.bar); this.setBar(0);
+    this.bar = new THREE.Mesh(bg, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })); this.bar.position.set(0, top + 0.085, zc); this.bar.name = 'giroflex'; this.mesh.add(this.bar); this.setBar(0);
     const p0 = this.f.update(0); this.x = p0.x; this.z = p0.z; this.yaw = p0.yaw; this.place();
   }
   private lights(head: number, brake: number): void { const s = this.st; for (let i = 0; i < s.count; i++) s.setXYZW(i, head, brake, 0, 0); s.needsUpdate = true; }

@@ -1238,6 +1238,60 @@ try {
   if (await E10(() => window.__occ.state !== 'playing')) { await E10(() => window.__occ.resumeGame()); await frames(3); }
   console.log('CP10', JSON.stringify({ bud10, c1, rl, cr, leg, done }));
   }
+  // ───────── v1.0.0: reforço pelas ruas (sirene + giroflex), M12 com corpo próprio e mão esquerda, HUD oculto em todos os menus, versão ─────────
+  {
+  const E1 = (fn, a) => page.evaluate(fn, a); const pk1 = async (id) => { await E1((id) => window.__occ.menu.nav.focusId(id), id); await page.keyboard.press('Enter'); await frames(5); };
+  const bud1 = { dc: 0, tri: 0 }; const samp1 = async () => { const b = await E1(() => ({ dc: window.__occ.renderer.info.render.calls, tri: window.__occ.renderer.info.render.triangles })); bud1.dc = Math.max(bud1.dc, b.dc); bud1.tri = Math.max(bud1.tri, b.tri); };
+  const shot1 = async (name) => { await frames(2); await samp1(); await page.screenshot({ path: SHOTS + name }); await E1(() => { window.__occ.debugFreeze = false; }); };
+  await E1(() => { const w = window.__occ.world; w.events = false; w.eventT = -1; });
+  if (await E1(() => window.__occ.state !== 'playing')) { await E1(() => window.__occ.resumeGame()); await frames(3); }
+  await page.keyboard.press('Escape'); await frames(3); await pk1('confronto'); await pk1('ff_industrial'); await frames(8);
+  const v0 = await E1(() => { const g = window.__occ, f = g.firefight, o = g.tac.occ; g.tac.vitals.hp = 100; const r0 = f.stats.routed;
+    for (const s of o.suspects) { s.state = 'down'; s.pose = 'down'; s.hasWeapon = false; s.armed = false; } g.stepSim(0.05); g.stepSim(0.05);
+    const c = f.car, r = f.lastRoute, segs = g.roadSegs();
+    const near = (x, z) => { let b = 1e9; for (const q of segs) { const al = q.axis === 'v' ? z : x; const s = Math.max(q.lo, Math.min(q.hi, al)); const px = q.axis === 'v' ? q.c : s, pz = q.axis === 'v' ? s : q.c; b = Math.min(b, Math.hypot(px - x, pz - z)); } return b; };
+    let off = 0, sirenMin = 1, lvl = 0, red = false, blue = false, turn = false, vmin = 99, vmax = 0; const yaw0 = c ? c.yaw : 0;
+    for (let j = 0; j < 40 && c && c.state === 'arriving'; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; if (c.state !== 'arriving') break; off = Math.max(off, near(c.x, c.z)); sirenMin = Math.min(sirenMin, c.siren); lvl = Math.max(lvl, g.sfx.reinLevel); const l = c.light; red ||= l.red; blue ||= l.blue; if (Math.abs(Math.sin(c.yaw - yaw0)) > 0.9) turn = true; vmax = Math.max(vmax, c.speed); if (j > 2) vmin = Math.min(vmin, c.speed); }
+    for (let j = 0; j < 60 && c && c.state === 'arriving'; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; }
+    return { car: !!c, routed: f.stats.routed - r0, turned: r?.turned, pts: r?.pts.length, off: +off.toFixed(2), sirenMin, lvl: +lvl.toFixed(2), red, blue, turn, vmax: +vmax.toFixed(1), vmin: +vmin.toFixed(1), st: c?.state, dis: c?.disembarked, stopD: c ? +Math.hypot(c.x - c.a.ex, c.z - c.a.ez).toFixed(2) : -1, flashes: c?.flashes ?? 0 }; });
+  // captura: carro parado na rua, giroflex aceso, atiradores desembarcando
+  await E1(() => { const g = window.__occ, f = g.firefight, c = f.car; if (!c) return; for (let j = 0; j < 6; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; }
+    const p = g.player.pos; const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz) || 1; if (d > 16) Object.assign(p, { x: c.x + dx / d * 14, z: c.z + dz / d * 14 });
+    for (let j = 0; j < 30 && !(c.light.red || c.light.blue); j++) g.stepSim(0.02); g.lookAtPoint(c.x, 1.0, c.z); g['updateCamera'](0); g.debugFreeze = true; });
+  await shot1('v1-reforco-rua-giroflex.png');
+  const v1 = await E1(() => { const g = window.__occ, f = g.firefight, c = f.car, o = g.tac.occ; const lit = !!c && (c.light.red || c.light.blue); const barIn = !!c && c.mesh.children.includes(c.bar); for (let j = 0; j < 25; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; }
+    return { lit, barIn, sirenAfter: c ? c.siren : -1, lvlAfter: g.sfx.reinLevel, n: o.suspects.filter((s) => s.name.startsWith('Reforço')).length }; });
+  check('v1.0: reforço vem PELAS RUAS — rota com curva no cruzamento, carro sempre no eixo da rua, freia e para na rua', v0.car && v0.routed === 1 && v0.turned && v0.pts === 3 && v0.off < 0.6 && v0.turn && v0.vmax > 9 && v0.vmin < 8.5 && v0.st === 'parked' && v0.stopD < 0.01 && v0.dis, JSON.stringify(v0));
+  check('v1.0: sirene procedural chegando (some ao estacionar) + giroflex vermelho/azul piscando no teto', v0.sirenMin === 1 && v0.lvl > 0.9 && v0.red && v0.blue && v0.flashes > 6 && v1.lit && v1.barIn && v1.sirenAfter === 0 && v1.lvlAfter === 0 && v1.n >= 3, JSON.stringify({ v0, v1 }));
+  // M12: corpo próprio + mão esquerda leva o cartucho à janela; telha bombeia
+  const m = await E1(() => { const g = window.__occ; g.setWeapons(['m12', 'pt9']); g.wi = 0; g.vm.setGun(g.tac.vmIndex(g.weapon.def)); const gm = g.vm.gun, w = g.weapon; w.mag = 2; w.reserve = 20; w.startReload(g.now);
+    let hand = 0, vis = false, push = 0, fetch = 0, yMin = 9, yMax = -9; for (let j = 0; j < 60; j++) { g.stepSim(0.03); const a = g.vm.anim; hand = Math.max(hand, a.hand); if (a.hand > 0.9) { yMin = Math.min(yMin, a.handY); yMax = Math.max(yMax, a.handY); } if (a.shellVis && a.hand > 0.9) vis = true; push = Math.max(push, a.push); fetch = Math.max(fetch, a.fetch); }
+    let meshes = 0; gm.root.traverse((o) => { if (o.isMesh) meshes++; });
+    return { id: w.def.id, lhand: !!gm.lhand, shellInHand: gm.shell?.parent === gm.lhand, muzzleZ: +gm.muzzle.position.z.toFixed(3), cr5Z: +g.vm.guns[1].muzzle.position.z.toFixed(3), meshes, hand: +hand.toFixed(2), vis, push: +push.toFixed(2), fetch: +fetch.toFixed(2), dy: +(yMax - yMin).toFixed(3), loaded: w.mag }; });
+  await E1(() => { const g = window.__occ, w = g.weapon; w.mag = 2; if (w.phase !== 'reloading') w.startReload(g.now); for (let j = 0; j < 200; j++) { g.stepSim(0.01); const r = w.reloadProgress(g.now); if (g.vm.anim.hand > 0.98 && r > 0.45 && r < 0.56) break; } g.player.pitch = -0.05; g['updateCamera'](0); g.debugFreeze = true; });
+  await shot1('v1-m12-mao-cartucho.png');
+  const back = await E1(() => { const g = window.__occ, w = g.weapon; w.phase = 'ready'; w.mag = 6; for (let j = 0; j < 20; j++) g.stepSim(0.03); const h0 = g.vm.anim.hand; w.pumpUntil = g.now + 450; w.pumpDur = 450; let hz = -9, pz = 0; for (let j = 0; j < 12; j++) { g.stepSim(0.03); hz = Math.max(hz, g.vm.anim.handZ); pz = Math.max(pz, g.vm.anim.pumpZ); } return { h0: +h0.toFixed(2), hz: +hz.toFixed(3), pz: +pz.toFixed(3) }; });
+  check('v1.0: M12 com corpo próprio (cano longo, tubo, telha com nervuras) e mão esquerda separada segurando o cartucho', m.id === 'm12' && m.lhand && m.shellInHand && m.muzzleZ < m.cr5Z - 0.1 && m.meshes <= 20, JSON.stringify(m));
+  check('v1.0: recarga — mão esquerda busca o cartucho e o empurra na janela (cartucho visível); volta à telha e acompanha o bombeamento', m.hand > 0.98 && m.vis && m.push > 0.9 && m.fetch > 0.9 && m.dy > 0.02 && m.loaded > 2 && back.h0 < 0.05 && back.pz > 0.04 && back.hz > -0.25, JSON.stringify({ m, back }));
+  // relatório → HUD oculto
+  const hudState = () => E1(() => { const h = document.getElementById('hud'); return { scr: window.__occ.menu.screen, vis: getComputedStyle(h).visibility, cls: document.body.classList.contains('menu-open') }; });
+  const rep = await E1(() => { const g = window.__occ, f = g.firefight, o = g.tac.occ; f.wave = f.waves; f.carWave = 0; for (const s of o.suspects) { s.state = 'cuffed'; s.pose = 'kneelCuffed'; s.hasWeapon = false; s.armed = false; } for (const e of o.evidence) e.secured = true; for (const v of o.victims) v.attended = true;
+    for (let j = 0; j < 6; j++) g.stepSim(0.1); const ok = o.phase === 'report' && g.tac.submitReport(); return { ok, ph: o.phase }; });
+  await frames(2); const hRep = await hudState();
+  await pk1('cont'); await frames(3); if (await E1(() => window.__occ.state !== 'playing')) { await E1(() => window.__occ.resumeGame()); await frames(3); }
+  const hPlay = await hudState();
+  await page.keyboard.press('Escape'); await frames(3); const hPause = await hudState(); const ver = await E1(() => ({ menu: document.querySelector('#menu .version')?.textContent, hud: document.querySelector('#obj .h')?.textContent, pkg: document.title }));
+  await pk1('career'); const hCar = await hudState(); await pk1('regions'); const hReg = await hudState();
+  await E1(() => { window.__occ.debugFreeze = true; }); await shot1('v1-mapa-regional-sem-hud.png');
+  const hBench = await E1(() => { const g = window.__occ; g.menu.benchResult = 'teste'; g.menu.show('bench'); const h = document.getElementById('hud'); const r = { scr: g.menu.screen, vis: getComputedStyle(h).visibility, cls: document.body.classList.contains('menu-open') }; g.menu.show('pause'); return r; });
+  const all = [hRep, hPause, hCar, hReg, hBench];
+  check('v1.0: HUD oculto atrás de TODOS os menus (relatório, pausa, carreira, mapa regional, benchmark) e volta no jogo', rep.ok && hRep.scr === 'report' && hPause.scr === 'pause' && hCar.scr === 'career' && hReg.scr === 'regions' && hBench.scr === 'bench' && all.every((h) => h.vis === 'hidden' && h.cls) && hPlay.scr === 'none' && hPlay.vis === 'visible' && !hPlay.cls, JSON.stringify({ rep, all, hPlay }));
+  check('v1.0: versão v1.0.0 no menu e no HUD', ver.menu === 'v1.0.0' && /v1\.0\.0/.test(ver.hud ?? ''), JSON.stringify(ver));
+  await E1(() => { const g = window.__occ; g.menu.show('none'); g.resumeGame(); g.firefight.active = false; g.firefight.clearCar(); g.side.active = null; g.tac.clearOcc(); g.tac.backToPatrol(8); g.setWeapons(['pt9', 'sm7', 'et1']); g.world.events = false; g.world.paused = true; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); });
+  if (await E1(() => window.__occ.state !== 'playing')) { await E1(() => window.__occ.resumeGame()); await frames(3); }
+  check('v1.0: orçamento nas cenas novas (draw calls ≤ 250, triângulos ≤ 350 mil)', bud1.dc > 0 && bud1.dc <= 250 && bud1.tri <= 350000, JSON.stringify(bud1));
+  console.log('V1', JSON.stringify({ bud1, v0, v1, m, back, all, ver }));
+  }
   // pausa
   await page.keyboard.press('Escape'); await frames(3);
   check('Esc pausa o jogo (pausa real)', await page.evaluate(() => window.__occ.state === 'paused' && window.__occ.menu.screen === 'pause'));
