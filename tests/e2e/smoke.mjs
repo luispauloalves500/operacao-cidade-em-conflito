@@ -938,7 +938,7 @@ try {
   {
   const E5 = (fn, a) => page.evaluate(fn, a); const pk5 = async (id) => { await E5((id) => window.__occ.menu.nav.focusId(id), id); await page.keyboard.press('Enter'); await frames(5); };
   const fi5 = () => E5(() => ({ calls: window.__occ.renderer.info.render.calls, tri: window.__occ.renderer.info.render.triangles }));
-  await E5(() => { const g = window.__occ; const w = g.world; w.events = false; w.paused = true; w.setHour(11); if (g.mode === 'car') g.exitCar(true); g.tac.occ.phase = 'done'; Object.assign(g.player.pos, { x: 0, y: 0.15, z: -40 }); g.stepSim(0.3); });
+  await E5(() => { const g = window.__occ; const w = g.world; w.events = false; w.paused = true; w.setHour(11); if (g.mode === 'car') g.exitCar(true); g.tac.occ.phase = 'done'; Object.assign(g.player.pos, { x: 100, y: 0.15, z: -40 }); for (let k = 0; k < 6; k++) g.stepSim(0.2); }); // longe (leste): histerese leva o Aurora a lo/off
   const far5 = await E5(() => window.__occ.aurora.debug().map((d) => d.state[0]).join(''));
   // estrada: anda (W + correr) do bairro central para oeste; nada de barreira na pista
   const road5 = await E5(() => { const g = window.__occ, B = g.layout.bounds, A = g.aurora.exp; const zc = (g.auroraLink[0] + g.auroraLink[1]) / 2;
