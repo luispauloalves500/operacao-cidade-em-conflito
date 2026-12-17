@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { buildPistol, buildCarbine, type Mats } from './gunmodels';
 
 const std = (color: number, rough = 0.6, metal = 0.2) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
-export interface GunModel { stock?: THREE.Object3D; root: THREE.Group; mag: THREE.Object3D; muzzle: THREE.Object3D; slide?: THREE.Object3D; hip: THREE.Vector3; ads: THREE.Vector3; }
+export interface GunModel { stock?: THREE.Object3D; root: THREE.Group; mag: THREE.Object3D; muzzle: THREE.Object3D; slide?: THREE.Object3D; hip: THREE.Vector3; ads: THREE.Vector3; /** CP10 */ pump?: THREE.Object3D; shell?: THREE.Object3D; }
 
 export class ViewModel {
   readonly scene = new THREE.Scene();
@@ -15,6 +15,8 @@ export class ViewModel {
   private recoil = { z: 0, vz: 0, rx: 0, vrx: 0, ry: 0 };
   private swapT = 1; private swapTo = -1;
   private lookLag = new THREE.Vector2();
+  /** CP10: estado legível da animação (testes/smoke): recuo da telha, cartucho visível, carregador fora, ferrolho */
+  anim = { pumpZ: 0, shellVis: false, shellY: 0, magOut: 0, rack: 0, bolt: 0, pumps: 0 }; private pumpWas = 0; private bolt = 0;
   readonly mats: THREE.Material[] = [];
 
   constructor(flashTex: THREE.Texture) {
@@ -45,8 +47,12 @@ export class ViewModel {
     const sg = buildCarbine(M); sg.mag.visible = false;
     { const bm = new THREE.CylinderGeometry(0.0115, 0.0115, 0.44, 12), tm = new THREE.CylinderGeometry(0.0105, 0.0105, 0.36, 12), pm = new THREE.CylinderGeometry(0.02, 0.02, 0.12, 12);
       const b = new THREE.Mesh(bm, M.dark); b.rotation.x = Math.PI / 2; b.position.set(0, 0.012, -0.36); const t = new THREE.Mesh(tm, M.metal); t.rotation.x = Math.PI / 2; t.position.set(0, -0.016, -0.31);
-      const pu = new THREE.Mesh(pm, M.poly); pu.rotation.x = Math.PI / 2; pu.position.set(0, -0.012, -0.27); sg.root.add(b, t, pu); sg.muzzle.position.z -= 0.06; }
-    this.guns.push({ root: sg.root, stock: sg.stock, mag: sg.mag, muzzle: sg.muzzle, hip: new THREE.Vector3(0.14, -0.13, -0.36), ads: new THREE.Vector3(0, -0.07, -0.3) });
+      const pu = new THREE.Mesh(pm, M.poly); pu.rotation.x = Math.PI / 2; pu.position.set(0, -0.012, -0.27); sg.root.add(b, t, pu); sg.muzzle.position.z -= 0.06;
+      // CP10: cartucho (vermelho, base de latão) que sobe até a janela de alimentação na recarga cartucho a cartucho
+      const shell = new THREE.Group(); const red = std(0xb3241c, 0.5, 0.1), brass = std(0xc9a13b, 0.3, 0.8); this.mats.push(red, brass);
+      const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.05, 10), red); const base = new THREE.Mesh(new THREE.CylinderGeometry(0.0102, 0.0102, 0.012, 10), brass); base.position.y = -0.028; shell.add(hull, base);
+      shell.rotation.x = Math.PI / 2; shell.position.set(0, -0.09, -0.16); shell.visible = false; sg.root.add(shell);
+      this.guns.push({ root: sg.root, stock: sg.stock, mag: sg.mag, muzzle: sg.muzzle, pump: pu, shell, hip: new THREE.Vector3(0.14, -0.13, -0.36), ads: new THREE.Vector3(0, -0.07, -0.3) }); }
     this.guns.forEach((gm, i) => { gm.root.visible = i === 0; gm.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.frustumCulled = false; }); this.holder.add(gm.root); });
     const fm = new THREE.SpriteMaterial({ map: flashTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, color: 0xffd9a0 }); this.mats.push(fm);
     this.flash = new THREE.Sprite(fm); this.flash.scale.setScalar(0.12); this.flash.visible = false;
@@ -62,9 +68,10 @@ export class ViewModel {
     this.flashT = 0.05; this.flash.visible = true; this.flash.material.rotation = Math.random() * 6.28; this.flash.scale.setScalar(0.09 + Math.random() * 0.06);
     this.gun.muzzle.add(this.flash);
     if (this.gun.slide) this.gun.slide.position.z = 0.03;
+    this.bolt = 1; // CP10: ferrolho/coronha recuam um pouco a cada tiro
   }
   /** aim 0..1, reload 0..1 (0 = não recarregando), move = velocidade normalizada, sprint 0..1. */
-  update(dt: number, s: { aim: number; reload: number; bob: number; move: number; sprint: number; crouch: number; lookX: number; lookY: number; land: number; headBob: boolean }): void {
+  update(dt: number, s: { aim: number; reload: number; pump?: number; shell?: boolean; bob: number; move: number; sprint: number; crouch: number; lookX: number; lookY: number; land: number; headBob: boolean }): void {
     // troca de arma: abaixa, troca, levanta
     if (this.swapTo >= 0) {
       this.swapT += dt / 0.4;
@@ -88,13 +95,27 @@ export class ViewModel {
     // pose de corrida + recarga
     const rl = s.reload; let rx = r.rx * 0.08 + this.lookLag.y * 0.03, ry = r.ry + this.lookLag.x * 0.04, rz = 0;
     rx -= s.sprint * 0.35; ry += s.sprint * 0.55; rz += s.sprint * 0.25;
-    if (rl > 0) {
+    const A = this.anim; A.shellVis = false; A.magOut = 0; A.rack = 0;
+    this.bolt = Math.max(0, this.bolt - dt * 9); A.bolt = this.bolt; this.holder.position.z += this.bolt * 0.012; rx += this.bolt * 0.02;
+    if (rl > 0 && s.shell) {
+      // CP10: espingarda — gira a arma para mostrar a janela, cartucho sobe e entra no tubo (um por ciclo)
+      rz += 0.42; rx += -0.12; this.holder.position.y -= 0.03; this.holder.position.x -= 0.02;
+      const k = Math.min(1, rl / 0.7); const push = rl > 0.55 ? Math.sin(Math.min(1, (rl - 0.55) / 0.45) * Math.PI) : 0; rx += push * 0.04;
+      if (g.shell) { g.shell.visible = rl < 0.8; g.shell.position.y = -0.09 + k * 0.07; g.shell.position.z = -0.16 - k * 0.03; A.shellVis = g.shell.visible; A.shellY = g.shell.position.y; }
+      g.mag.visible = false;
+    } else if (rl > 0) {
       const tilt = Math.sin(Math.min(1, rl * 1.15) * Math.PI);
-      rx += -0.25 * tilt; rz += 0.6 * tilt; this.holder.position.y -= 0.05 * tilt;
-      // carregador: sai (0.2–0.4), some, volta (0.55–0.8)
+      rx += -0.28 * tilt; rz += 0.7 * tilt; this.holder.position.y -= 0.06 * tilt;
+      // CP10: carregador cai com giro (0.2–0.4), some, o novo entra com tranco (0.55–0.8) e o ferrolho é puxado (0.82–0.98)
       const out = rl < 0.2 ? 0 : rl < 0.4 ? (rl - 0.2) / 0.2 : rl < 0.55 ? 1 : rl < 0.8 ? 1 - (rl - 0.55) / 0.25 : 0;
-      g.mag.position.y = -out * 0.25; g.mag.visible = out < 0.95;
-    } else { g.mag.position.y = 0; g.mag.visible = true; }
+      g.mag.position.y = -out * 0.32; g.mag.position.z = out * 0.04; g.mag.rotation.x = out * 0.5; g.mag.visible = out < 0.95; A.magOut = out;
+      const seat = rl > 0.76 && rl < 0.82 ? Math.sin(((rl - 0.76) / 0.06) * Math.PI) : 0; this.holder.position.y += seat * 0.012;
+      const rack = rl > 0.82 && rl < 0.98 ? Math.sin(((rl - 0.82) / 0.16) * Math.PI) : 0; A.rack = rack; this.holder.position.z += rack * 0.035; ry -= rack * 0.12; rz -= rack * 0.15;
+      if (g.slide) g.slide.position.z = Math.max(g.slide.position.z, rack * 0.03);
+    } else { g.mag.position.y = 0; g.mag.position.z = 0; g.mag.rotation.x = 0; g.mag.visible = !g.pump; }
+    if (g.shell && !(rl > 0 && s.shell)) g.shell.visible = false;
+    // CP10: bombeamento — telha vai para trás e volta; a arma sobe um pouco
+    const pp = s.pump ?? 0; if (g.pump) { const z = pp > 0 ? Math.sin(pp * Math.PI) * 0.075 : 0; g.pump.position.z = -0.27 + z; A.pumpZ = z; rx += z * 0.6; if (pp > 0 && this.pumpWas === 0) A.pumps++; } else A.pumpZ = 0; this.pumpWas = pp;
     this.holder.rotation.set(rx, ry, rz);
     if (g.stock) g.stock.visible = s.aim < 0.6; // coronha encostada no rosto: fora do quadro na mira
   }

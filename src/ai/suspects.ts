@@ -7,7 +7,7 @@ import { type Actor, type Target, EYE, los, findCover, complianceChance, moveAct
 export type SuspectState = 'idle' | 'alert' | 'fight' | 'flee' | 'surrender' | 'kneel' | 'stunned' | 'cuffed' | 'down' | 'escaped' | 'released';
 /** Resultado da revista (abordagem, CP04). */
 export type Frisk = 'none' | 'clean' | 'contraband';
-export interface Suspect extends Actor { /** CP09 */ flanks?: number; coverUses?: number;
+export interface Suspect extends Actor { /** CP09 */ flanks?: number; coverUses?: number; /** CP10: s mancando (tiro na perna) e tiros na perna recebidos */ limpT?: number; legHits?: number;
   state: SuspectState; aggression: number; hasWeapon: boolean; anchorX: number; anchorZ: number;
   timer: number; reaction: number; shotCd: number; yells: number; cover: { x: number; z: number } | null; coverT: number;
   /** A equipe não atira por conta própria (ex.: dono do morro acuado — a decisão captura × neutralização é do jogador). */
@@ -88,9 +88,13 @@ export function hitChance(d: number, target: Target, crouched: boolean): number 
   let p = 0.5 - d * 0.011; if (target.crouch) p -= 0.1; if (target.moving) p -= 0.1; if (crouched) p -= 0.04; return Math.max(0.07, Math.min(0.55, p));
 }
 
+/** CP10: tiro na perna — manca (velocidade × LIMP.mul) por LIMP.time s; acumula (2+ tiros = mais tempo). */
+export const LIMP = { time: 8, mul: 0.42 };
+export function limp(s: Suspect): void { s.legHits = (s.legHits ?? 0) + 1; s.limpT = Math.min(LIMP.time * 2, (s.limpT ?? 0) + LIMP.time); if (s.cover) s.coverT = Math.max(s.coverT, 2.5); }
+export function limpFactor(s: Suspect): number { return s.limpT && s.limpT > 0 ? LIMP.mul : 1; }
 export function updateSuspect(s: Suspect, dt: number, ctx: SuspectCtx, out: SuspectEvent[]): void {
   if (!s.active) return;
-  s.timer -= dt; s.shotCd -= dt; s.coverT -= dt;
+  s.timer -= dt; s.shotCd -= dt; s.coverT -= dt; if (s.limpT && s.limpT > 0) s.limpT = Math.max(0, s.limpT - dt); const lm = limpFactor(s);
   const drop = () => { if (s.hasWeapon) { s.hasWeapon = false; s.armed = false; out.push({ type: 'drop', s, x: s.x + Math.sin(s.yaw) * -0.7, z: s.z + Math.cos(s.yaw) * -0.7 }); } };
   switch (s.state) {
     case 'idle': {
@@ -122,7 +126,7 @@ export function updateSuspect(s: Suspect, dt: number, ctx: SuspectCtx, out: Susp
       }
       const c = s.cover; const dc = c ? Math.hypot(c.x - s.x, c.z - s.z) : 0;
       if (c && dc > 0.35) {
-        const sp = 3.6; moveActor(ctx.world, s, ((c.x - s.x) / dc) * sp, ((c.z - s.z) / dc) * sp, dt, ctx.bounds); s.pose = 'aim';
+        const sp = 3.6; moveActor(ctx.world, s, ((c.x - s.x) / dc) * sp * lm, ((c.z - s.z) / dc) * sp * lm, dt, ctx.bounds); s.pose = 'aim';
       } else { s.speed = 0; s.pose = c ? 'crouchAim' : 'aim'; }
       faceTo(s, any.t.x, any.t.z);
       if (vis && s.shotCd <= 0) {
@@ -138,7 +142,7 @@ export function updateSuspect(s: Suspect, dt: number, ctx: SuspectCtx, out: Susp
       s.pose = 'walk'; const n = nearestTarget(s, ctx, false); s.fleeT += dt; const sp = s.fleeT > 9 ? 3.4 : 5.2; // cansa
       let dx = s.x - (n ? n.t.x : s.anchorX), dz = s.z - (n ? n.t.z : s.anchorZ); const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
       // contorna obstáculos girando a direção quando trava
-      const moved = moveActor(ctx.world, s, dx * sp + Math.cos(s.timer) * 0.6, dz * sp + Math.sin(s.timer) * 0.6, dt, ctx.bounds);
+      const moved = moveActor(ctx.world, s, (dx * sp + Math.cos(s.timer) * 0.6) * lm, (dz * sp + Math.sin(s.timer) * 0.6) * lm, dt, ctx.bounds);
       if (moved < 0.02) s.timer = ctx.rng.next() * 6.28;
       if (Math.hypot(s.x - s.anchorX, s.z - s.anchorZ) > s.escapeR || (n && n.d > Math.min(60, s.escapeR))) { s.state = 'escaped'; s.active = false; out.push({ type: 'escaped', s }); }
       break;
@@ -159,7 +163,7 @@ export function updateSuspect(s: Suspect, dt: number, ctx: SuspectCtx, out: Susp
     case 'released': {
       s.pose = 'walk'; s.fleeT += dt; const dx = s.x - s.anchorX, dz = s.z - s.anchorZ; const d = Math.hypot(dx, dz) || 1;
       const ux = d > 0.5 ? dx / d : Math.sin(s.yaw), uz = d > 0.5 ? dz / d : Math.cos(s.yaw);
-      if (moveActor(ctx.world, s, ux * 1.5, uz * 1.5, dt, ctx.bounds) < 0.005) s.yaw += 0.8;
+      if (moveActor(ctx.world, s, ux * 1.5 * lm, uz * 1.5 * lm, dt, ctx.bounds) < 0.005) s.yaw += 0.8;
       if (s.fleeT > 25 || d > 30) s.active = false;
       break;
     }

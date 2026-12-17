@@ -4,13 +4,13 @@ import * as THREE from 'three';
 import type { Game } from './Game';
 import { Rng } from '../util/rng';
 import { Vitals } from '../combat/status';
-import { damageAngle, intensityParams } from '../combat/gunplay';
+import { hitZone, ZONE_MUL, type HitZone, damageAngle, intensityParams } from '../combat/gunplay';
 import { FF_SITES } from './firefight';
 import { allowedPrimary, allowedArmor, allowedProfiles, caps } from '../career/career';
 import { type Loadout, loadLoadout, saveLoadout, weaponIds, armorValue, speedMul, HANDCUFFS, PRIMARY_LABEL, ARMOR_LABEL, PROFILE_LABEL, } from '../combat/loadout';
 import { WEAPONS, weaponById, type WeaponDef } from '../combat/weapons';
 import { makeActor, los, freeSpot, type Actor, type Target, EYE } from '../ai/tactical';
-import { type Suspect, type SuspectEvent, type SuspectCtx, updateSuspect, yellAt, canCuff, cuff, stun, hitSuspect, isThreat, isSubdued, frisk, release, tackle, SUSPECT_DMG } from '../ai/suspects';
+import { type Suspect, type SuspectEvent, type SuspectCtx, updateSuspect, yellAt, canCuff, cuff, stun, hitSuspect, isThreat, isSubdued, frisk, release, tackle, limp, SUSPECT_DMG } from '../ai/suspects';
 import { Squad, type Bot, type Victim, type SquadEvent, ORDER_LABEL, STATE_LABEL } from '../ai/squad';
 import { Occurrence, type Evidence, type EncKind, ENC_ORDER, ENC_LABEL } from '../missions/occurrence';
 import { EVENT_LABEL, EVENT_HINT, type EventSub } from '../missions/streetEvents';
@@ -47,7 +47,7 @@ export class Tactical {
   // ---- CP04 ----
   nav!: NavGrid; galpao: Galpao | null = null; flee: FleeCar | null = null; wheel!: OrderWheel; kind: EncKind = ENC_ORDER[0]; encIdx = 0;
   nextDispatchT = -1; private chaseSite!: Incident & { yaw: number }; private fleeMesh!: THREE.Mesh; private farT = 0; private breachT = -1; private botDownT = [0, 0, 0];
-  lastWheel: WheelId | null = null; navMs = 0; private prevPhase = 'dispatch';
+  lastWheel: WheelId | null = null; navMs = 0; /** CP10 */ legHits = 0; private prevPhase = 'dispatch';
   // ---- CP05 ----
   sp!: SpecialOp;
   get morroOp(): MorroOp | null { return this.occ instanceof MorroOp ? this.occ : null; }
@@ -356,25 +356,28 @@ export class Tactical {
     this.medkits--; this.vitals.heal(50); g.sfx.ding(); g.hud.toast('KIT MÉDICO +50', 1.5);
   }
   /** Tiro do jogador contra atores (suspeitos, equipe, vítimas). */
-  rayActors(o: THREE.Vector3, d: THREE.Vector3, maxT: number): { t: number; a: Actor; head: boolean } | null {
-    let best: { t: number; a: Actor; head: boolean } | null = null;
+  rayActors(o: THREE.Vector3, d: THREE.Vector3, maxT: number): { t: number; a: Actor; head: boolean; zone: HitZone } | null {
+    let best: { t: number; a: Actor; head: boolean; zone: HitZone } | null = null;
     const all: Actor[] = [...this.occ.suspects, ...this.squad.bots, ...this.occ.victims];
     for (const a of all) {
       if (!a.active) continue; const pose = POSES[a.pose]; const down = a.pose === 'down';
       const top = down ? 0.45 : (1.78 - pose[4]) * a.height; const r = down ? 0.55 : 0.33;
       const t = rayCircles(o, d, best ? best.t : maxT, [{ x: a.x, z: a.z, r, h: top }], a.y); if (t === null) continue;
-      const y = o.y + d.y * t - a.y; best = { t, a, head: !down && y > top - 0.27 };
+      const y = o.y + d.y * t - a.y; const zone = hitZone(y, top, down); best = { t, a, head: zone === 'head', zone }; // CP10: pernas = zona própria
     }
     return best;
   }
   /** Efeito do acerto do jogador; registra conduta (força contra rendido, fogo amigo, civil). */
-  onPlayerHit(h: { a: Actor; head: boolean }, def: WeaponDef): string {
+  onPlayerHit(h: { a: Actor; head: boolean; zone?: HitZone }, def: WeaponDef): string {
     const g = this.g, a = h.a, occ = this.occ; const less = !!def.stun;
     if (a.kind === 'suspect') {
       const s = a as Suspect; const justified = isThreat(s) || (s.state === 'flee' && s.hasWeapon);
       if (!justified && (isSubdued(s) || s.state === 'cuffed' || !s.hasWeapon)) { occ.conduct.unjustified++; g.hud.toast('USO DE FORÇA INJUSTIFICADO<br><small>Suspeito sem ameaça — conduta registrada</small>', 2.5); }
       if (less) { stun(s, def.stun!); g.hud.toast('SUSPEITO ATORDOADO<br><small>Ordene a rendição (F) ou algeme (E)</small>', 2); return 'stun'; }
-      const r = hitSuspect(s, def.damage * (h.head ? 2 : 1)); g.hud.hitmarker();
+      const zone: HitZone = h.zone ?? (h.head ? 'head' : 'body');
+      const r = hitSuspect(s, def.damage * ZONE_MUL[zone]); g.hud.hitmarker();
+      // CP10: tiro na perna — dano reduzido e o suspeito manca (lento), chance de largar a briga (tático, sem matar)
+      if (zone === 'legs' && r !== 'down') { const first = !(s.limpT && s.limpT > 0); limp(s); this.legHits++; if (first) g.hud.toast(`${s.name.toUpperCase()} ATINGIDO NA PERNA<br><small>Mancando · ordene a rendição (F)</small>`, 1.8); }
       if (r === 'down') { g.hud.toast(`${s.name.toUpperCase()} NEUTRALIZADO`, 2); occ.note(`${s.name} neutralizado.`); }
       return r;
     }

@@ -49,6 +49,10 @@ export class Sfx {
   /** Bala passando perto (assobio + estalo). */
   whiz(): void { this.noise(0.12, 'bandpass', 2400, 6, 0.35, 0.03); this.tone(3200, 0.1, 0.05, 'sine', 0.5); }
   /** Bombeamento da espingarda e cápsula caindo. */
+  /** CP10: cartucho entrando no tubo (clique metálico + atrito) */
+  shell(): void { this.noise(0.04, 'bandpass', 2600, 4, 0.3, 0.001, undefined, 0); this.tone(1800, 0.03, 0.12, 'square', 0.5, 0.02); this.noise(0.05, 'bandpass', 900, 2, 0.25, 0.001, undefined, 0.06); }
+  /** CP10: motor/derrapagem do carro de reforço chegando */
+  skid(): void { this.noise(0.6, 'bandpass', 1300, 2, 0.4, 0.05, undefined, 0); this.tone(110, 0.5, 0.25, 'sawtooth', 0.6, 0); }
   pump(): void { this.noise(0.06, 'bandpass', 1500, 3, 0.35, 0.001, undefined, 0.32); this.noise(0.07, 'bandpass', 1100, 3, 0.35, 0.001, undefined, 0.46); this.tone(3400, 0.05, 0.05, 'sine', 0.8, 0.7); }
   /** Ordem verbal sintetizada (ruído com formantes, sem gravação de voz). */
   yell(): void { for (let k = 0; k < 3; k++) { this.noise(0.16, 'bandpass', 650 + k * 260, 6, 0.35, 0.02, undefined, k * 0.19); this.tone(190 + k * 12, 0.16, 0.12, 'sawtooth', 0.85, k * 0.19); } }

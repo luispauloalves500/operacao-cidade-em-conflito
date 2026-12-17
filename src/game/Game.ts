@@ -362,6 +362,7 @@ export class Game {
     // armas
     const w = this.weapon;
     if (w.update(this.now, dt)) this.events.emit('reload', { weapon: w.def.id });
+    if (w.shellTick !== w.shellHeard) { w.shellHeard = w.shellTick; this.sfx.shell(); if (w.phase !== 'reloading') this.sfx.pump(); } // CP10: cartucho a cartucho
     if (inp.keyPressed('Digit1')) this.switchWeapon(0); else if (inp.keyPressed('Digit2')) this.switchWeapon(1); else if (inp.keyPressed('Digit3')) this.switchWeapon(2);
     else if (inp.pressed('switch') && !inp.keyPressed('Digit1') && !inp.keyPressed('Digit2') && !inp.keyPressed('Digit3')) this.switchWeapon((this.wi + 1) % this.weapons.length);
     if (inp.wheel) this.switchWeapon((this.wi + (inp.wheel > 0 ? 1 : this.weapons.length - 1)) % this.weapons.length);
@@ -380,7 +381,7 @@ export class Game {
     this.updateWorld(dt, pl.pos.x, pl.pos.z, -Math.sin(pl.yaw), -Math.cos(pl.yaw));
     this.updatePatrol(dt, tf.prompt || (nearCar ? `<b>${this.input.lastDevice === 'pad' ? 'X' : 'E'}</b> — ${reporting ? `Entrar no${this.vehicle === this.blindado ? ' blindado' : 'a viatura'} e enviar o relatório` : this.vehicle === this.blindado ? 'Embarcar no blindado (equipe embarca junto)' : 'Entrar na viatura'}` : ''));
     const speedN = Math.min(1, pl.horizontalSpeed / 7);
-    this.vm.update(dt, { aim: this.aim, reload: w.reloadProgress(this.now), bob: pl.bobPhase, move: pl.grounded ? speedN : 0, sprint: pl.sprinting ? 1 : 0, crouch: pl.crouching ? 1 : 0,
+    this.vm.update(dt, { aim: this.aim, reload: w.reloadProgress(this.now), pump: w.pumpProgress(this.now), shell: w.shellReload, bob: pl.bobPhase, move: pl.grounded ? speedN : 0, sprint: pl.sprinting ? 1 : 0, crouch: pl.crouching ? 1 : 0,
       lookX: (inp.mouseDX * 0.002 + lx * 0.05), lookY: (inp.mouseDY * 0.002 + ly * 0.05), land: pl.landKick, headBob: s.headBob });
     // objetivo
     const total = this.range.targets.length;
@@ -446,7 +447,7 @@ export class Game {
     } else if (ah) {
       this._p.copy(this._o).addScaledVector(this._dir, ah.t); const dmgMul = w.def.pellets ? pelletDamage(1, ah.t, w.def.range) : 1;
       this.lastActorHit = this.tac.onPlayerHit(ah, dmgMul === 1 ? w.def : { ...w.def, damage: w.def.damage * dmgMul });
-      if (ah.a.kind === 'suspect' && !w.def.stun) { const k = markerFor(ah.head ? 'head' : 'body', this.lastActorHit); this.shotHits[k]++; this._n.copy(this._dir).negate(); this.fx.blood(this._p, this._n); }
+      if (ah.a.kind === 'suspect' && !w.def.stun) { const k = markerFor(ah.zone, this.lastActorHit); this.shotHits[k]++; this._n.copy(this._dir).negate(); this.fx.blood(this._p, this._n); }
       tr();
     } else if (vt !== null) {
       this._p.copy(this._o).addScaledVector(this._dir, vt); this._n.copy(this._dir).negate(); this.fx.impact(this._p, this._n, true); this.sfx.thud(); this.viaturaHits++; tr();
@@ -737,11 +738,12 @@ export class Game {
     const aimHeld = inp.held('aim'); if (s.aimToggle) { if (inp.pressed('aim')) this.aimToggled = !this.aimToggled; } else this.aimToggled = aimHeld;
     this.aim += ((this.aimToggled && w.phase !== 'reloading' ? 1 : 0) - this.aim) * Math.min(1, dt * 14);
     if (w.update(this.now, dt)) this.events.emit('reload', { weapon: w.def.id });
+    if (w.shellTick !== w.shellHeard) { w.shellHeard = w.shellTick; this.sfx.shell(); }
     if (inp.keyPressed('Digit1')) this.switchWeapon(0); else if (inp.keyPressed('Digit2')) this.switchWeapon(1); else if (inp.keyPressed('Digit3')) this.switchWeapon(2);
     if (inp.pressed('reload') && w.startReload(this.now)) this.sfx.reload(w.mag === 0);
     if (!this.vm.switching) { const r = w.trigger(this.now, inp.held('fire')); if (r === 'fired') this.fire(); else if (r === 'empty') { this.sfx.dry(); if (w.startReload(this.now)) this.sfx.reload(true); } } else w.trigger(this.now, false);
     const rec = w.def.recoilRecover * dt; const dp = Math.min(Math.max(0, this.recoil.pitch), rec); this.recoil.pitch -= dp; pl.pitch -= dp * 0.6;
-    this.vm.update(dt, { aim: this.aim, reload: w.reloadProgress(this.now), bob: 0, move: Math.min(1, this.vehicle.speed / 10) * 0.3, sprint: 0, crouch: 0, lookX: inp.mouseDX * 0.002 + lx * 0.05, lookY: inp.mouseDY * 0.002 + ly * 0.05, land: 0, headBob: s.headBob });
+    this.vm.update(dt, { aim: this.aim, reload: w.reloadProgress(this.now), pump: w.pumpProgress(this.now), shell: w.shellReload, bob: 0, move: Math.min(1, this.vehicle.speed / 10) * 0.3, sprint: 0, crouch: 0, lookX: inp.mouseDX * 0.002 + lx * 0.05, lookY: inp.mouseDY * 0.002 + ly * 0.05, land: 0, headBob: s.headBob });
   }
   private hudDrive: { kmh: number; gear: string; siren: boolean; damage: number } | null = null;
   private updateCarCamera(dt: number): void {
