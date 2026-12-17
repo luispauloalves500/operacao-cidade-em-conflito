@@ -1,4 +1,5 @@
 /** Orquestra renderização, mundo, jogador, combate, viatura, trânsito, pedestres, GPS, UI e benchmark (CP02) + equipe/ocorrência (CP03). */
+import { roadSegs, type RoadSeg } from './reinforce';
 import * as THREE from 'three';
 import { Input } from '../core/input';
 import { EventBus } from '../core/events';
@@ -223,7 +224,10 @@ export class Game {
     this.lock();
   }
   /** Abre uma tela de menu sobre o jogo (armário, relatório): pausa e libera o cursor. */
-  openScreen(fn: () => void): void { this.state = 'paused'; this.skipMenuInput = true; if (document.pointerLockElement) { this.lockWanted = false; document.exitPointerLock(); } fn(); }
+  /** v1.0.0: eixos de TODAS as malhas de ruas (bairro + Industrial + Porto + Aurora) em coordenadas de mundo — rota dos reforços. */
+  private segsCache: RoadSeg[] | null = null;
+  roadSegs(): RoadSeg[] { return this.segsCache ??= [this.traffic, this.indTraffic, this.portoTraffic, this.auroraTraffic].filter((t): t is Traffic => !!t).flatMap((t) => roadSegs(t.net, t.oz)); }
+  openScreen(fn: () => void): void { this.state = 'paused'; this.sfx.reinSiren(0, 0); this.skipMenuInput = true; if (document.pointerLockElement) { this.lockWanted = false; document.exitPointerLock(); } fn(); }
   resumeGame(): void { this.resume(); }
   setWeapons(ids: string[]): void { this.weapons = ids.map((id) => new WeaponState(weaponById(id))); this.wi = 0; this.vm.setGun(this.tac ? this.tac.vmIndex(this.weapons[0].def) : 0); }
   /** CP05: despacha a operação especial (menu principal ou pausa). */
@@ -256,7 +260,7 @@ export class Game {
   restartOccurrence(): void { this.resetRange(); this.tac.reset(); this.stage = 0; this.resume(); this.hud.toast(`OCORRÊNCIA REINICIADA<br><small>${this.tac.occ.name}</small>`, 2.5); }
   respawnAtBase(): void { this.resetRange(); this.tac.vitals.revive(100); const p = this.player.pos; this.tac.squad.resetTrail(p.x, p.z); for (const b of this.tac.squad.bots) { b.vitals.revive(100); b.state = 'idle'; b.active = true; b.x = p.x + (b.slot - 1) * 1.2; b.z = p.z + 2.5; b.y = p.y; } }
   private resume(): void { this.state = 'playing'; this.menu.show('none'); this.hud.show(true); this.lock(); this.skipMenuInput = true; }
-  private pause(): void { if (this.state !== 'playing') return; this.state = 'paused'; this.menu.show('pause'); this.skipMenuInput = true; if (document.pointerLockElement) { this.lockWanted = false; document.exitPointerLock(); } }
+  private pause(): void { if (this.state !== 'playing') return; this.state = 'paused'; this.sfx.reinSiren(0, 0); this.menu.show('pause'); this.skipMenuInput = true; if (document.pointerLockElement) { this.lockWanted = false; document.exitPointerLock(); } }
   private toMenu(): void { this.state = 'menu'; this.hud.show(false); this.menu.show('main'); }
   private skipMenuInput = false;
   resetRange(): void {

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { carModel, CAR_LEN, type CarType } from '../vehicles/carModels';
 import type { Box, CollisionWorld } from '../world/collision';
+import type { RoadNet } from '../world/roadnet';
 
 export interface Arrival { sx: number; sz: number; ex: number; ez: number; yaw0: number; skid: number; T: number; type: CarType; len: number; }
 export type ReinState = 'arriving' | 'parked' | 'gone';
@@ -33,28 +34,111 @@ export function carAabb(x: number, z: number, yaw: number, len: number, w = REIN
   return { x0: x - hx * 0.85, z0: z - hz * 0.85, x1: x + hx * 0.85, z1: z + hz * 0.85 };
 }
 
+// ---------- v1.0.0: rota pela malha de ruas, sirene e giroflex (puros) ----------
+export type Pt = [number, number];
+export interface RoadSeg { axis: 'v' | 'h'; c: number; lo: number; hi: number; }
+/** Eixos das ruas de uma malha em coordenadas de mundo (oz = deslocamento em z da malha local). Puro. */
+export function roadSegs(net: RoadNet, oz = 0): RoadSeg[] {
+  return [...net.v.map((r) => ({ axis: 'v' as const, c: r.c, lo: r.road.z0 + oz, hi: r.road.z1 + oz })), ...net.h.map((r) => ({ axis: 'h' as const, c: r.c + oz, lo: r.road.x0, hi: r.road.x1 }))];
+}
+const segPt = (g: RoadSeg, s: number): Pt => (g.axis === 'v' ? [g.c, s] : [s, g.c]);
+/** Ponto mais próximo no eixo de alguma rua (respeita a extensão real de cada rua). Puro. */
+export function nearestSeg(segs: RoadSeg[], x: number, z: number): { g: RoadSeg; s: number; d: number } | null {
+  let best: { g: RoadSeg; s: number; d: number } | null = null;
+  for (const g of segs) { const along = g.axis === 'v' ? z : x, across = g.axis === 'v' ? x : z; const s = Math.max(g.lo + 1, Math.min(g.hi - 1, along)); const p = segPt(g, s); const d = Math.hypot(p[0] - x, p[1] - z); void across; if (!best || d < best.d) best = { g, s, d }; }
+  return best;
+}
+/** Rota de chegada pelas ruas: vem por uma rua transversal, vira no cruzamento e para no eixo da rua do local,
+ *  deslocado REIN_ROAD.shift m para o lado mais longe do jogador (não para em cima dele). Puro. */
+export const REIN_ROAD = { shift: 10, cross: 14, approach: 45, cruise: 13, corner: 6, accel: 5, brake: 6 };
+export function roadRoute(segs: RoadSeg[], tx: number, tz: number, px: number, pz: number): { pts: Pt[]; stop: Pt; turned: boolean } | null {
+  const n = nearestSeg(segs, tx, tz); if (!n) return null; const g = n.g;
+  const cands = [n.s + REIN_ROAD.shift, n.s - REIN_ROAD.shift].map((s) => Math.max(g.lo + 2, Math.min(g.hi - 2, s)));
+  const far = (s: number) => { const p = segPt(g, s); return Math.hypot(p[0] - px, p[1] - pz); };
+  const s0 = far(cands[0]) >= far(cands[1]) ? cands[0] : cands[1]; const stop = segPt(g, s0);
+  // cruzamentos: ruas perpendiculares que cruzam esta (dentro das duas extensões)
+  const cross = segs.filter((q) => q.axis !== g.axis && g.c >= q.lo - 0.5 && g.c <= q.hi + 0.5 && q.c >= g.lo - 0.5 && q.c <= g.hi + 0.5);
+  // escolhe o cruzamento a ≥ REIN_ROAD.cross m do ponto de parada, do lado oposto ao jogador quando possível
+  const sideP = Math.sign((g.axis === 'v' ? pz : px) - s0) || 1;
+  let best: RoadSeg | null = null, bs = Infinity;
+  for (const q of cross) { const d = Math.abs(q.c - s0); if (d < REIN_ROAD.cross || d > 140) continue; const away = Math.sign(q.c - s0) !== sideP ? 0 : 25; const sc = d + away; if (sc < bs) { bs = sc; best = q; } }
+  if (best) {
+    const C = segPt(g, best.c); // cruzamento (na rua do local)
+    // início na transversal, REIN_ROAD.approach m para um dos lados (o que couber)
+    const opts = [best.c + 0, 0].map(() => 0); void opts; const room = [best.hi - g.c, g.c - best.lo]; const dir = room[0] >= room[1] ? 1 : -1; const len = Math.min(REIN_ROAD.approach, Math.max(18, room[dir > 0 ? 0 : 1] - 2));
+    const S = segPt(best, g.c + dir * len); return { pts: [S, C, stop], stop, turned: true };
+  }
+  // sem cruzamento: reta pela própria rua
+  const sd = s0 - sideP * REIN_ROAD.approach; const S = segPt(g, Math.max(g.lo + 1, Math.min(g.hi - 1, sd))); return { pts: [S, stop], stop, turned: false };
+}
+export function pathLength(pts: Pt[]): number { let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return L; }
+export function pointAt(pts: Pt[], s: number): Pt {
+  let acc = 0; for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i]; const l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (acc + l >= s || i === pts.length - 1) { const k = l > 0 ? Math.max(0, Math.min(1, (s - acc) / l)) : 0; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]; } acc += l; }
+  return pts[pts.length - 1];
+}
+/** Segue a rota: acelera até o cruzeiro, reduz nas curvas (vértices internos) e freia até parar no fim. Puro. */
+export class PathFollower {
+  s = 0; v: number; L: number; yaw: number; done = false; maxCornerV = 0; private verts: number[] = [];
+  constructor(readonly pts: Pt[], v0 = REIN_ROAD.cruise) {
+    this.L = pathLength(pts); this.v = v0; let acc = 0; for (let i = 1; i < pts.length - 1; i++) { acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); this.verts.push(acc); }
+    const a = pts[0], b = pts[1] ?? pts[0]; this.yaw = Math.atan2(-(b[0] - a[0]), -(b[1] - a[1]));
+  }
+  get pos(): Pt { return pointAt(this.pts, this.s); }
+  update(dt: number): { x: number; z: number; yaw: number; speed: number; done: boolean } {
+    if (!this.done) {
+      const rem = this.L - this.s; let vmax = Math.min(REIN_ROAD.cruise, Math.sqrt(2 * REIN_ROAD.brake * Math.max(0, rem)) + 0.4);
+      for (const c of this.verts) { const d = c - this.s; if (d >= -2 && d < 30) vmax = Math.min(vmax, Math.sqrt(REIN_ROAD.corner ** 2 + 2 * 7 * Math.max(0, d))); }
+      this.v = this.v < vmax ? Math.min(vmax, this.v + REIN_ROAD.accel * dt) : Math.max(vmax, this.v - REIN_ROAD.brake * 1.8 * dt);
+      for (const c of this.verts) if (Math.abs(c - this.s) < 1.2) this.maxCornerV = Math.max(this.maxCornerV, this.v);
+      this.s = Math.min(this.L, this.s + this.v * dt); if (this.L - this.s < 0.05) { this.s = this.L; this.v = 0; this.done = true; }
+      const p = this.pos, q = pointAt(this.pts, Math.min(this.L, this.s + 3.5)); const dx = q[0] - p[0], dz = q[1] - p[1];
+      if (Math.hypot(dx, dz) > 0.2) { const ty = Math.atan2(-dx, -dz); let dy = ty - this.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI; this.yaw += dy * Math.min(1, dt * 6); }
+    }
+    const p = this.pos; return { x: p[0], z: p[1], yaw: this.yaw, speed: this.v, done: this.done };
+  }
+}
+/** Giroflex: alterna vermelho/azul (duplo flash) — fase pelo tempo. Puro. */
+export function lightbar(t: number): { red: boolean; blue: boolean } { const k = Math.floor(t / 0.09) % 8; return { red: k === 0 || k === 2, blue: k === 4 || k === 6 }; }
+/** Volume da sirene: cheio chegando; some em 1,5 s depois de parar. Puro. */
+export function sirenLevel(state: ReinState, sinceParked: number): number { return state === 'arriving' ? 1 : state === 'parked' ? Math.max(0, 1 - sinceParked / 1.5) : 0; }
+
 const BODY: Record<string, number> = { pickup: 0x26282b, sedan: 0x4a4f55, hatch: 0x6b1d1d, van: 0x2b3a4a };
-/** Carro de reforço (1 draw call, material do trânsito). */
+/** Carro de reforço: segue a rota pelas ruas (PathFollower), giroflex no teto e sirene; 2 draw calls (carro + giroflex). */
 export class ReinforcementCar {
-  readonly mesh: THREE.Mesh; state: ReinState = 'arriving'; t = 0; box: Box | null = null; x: number; z: number; yaw: number; speed = 0; disembarked = false;
-  private st: THREE.BufferAttribute;
-  constructor(readonly a: Arrival, mat: THREE.Material, private world: CollisionWorld, private ground: number) {
-    const g = carModel(a.type); const col = g.attributes.color as THREE.BufferAttribute, k = g.attributes.aKind as THREE.BufferAttribute;
-    const c = new THREE.Color(BODY[a.type] ?? 0x2a2a2a); for (let i = 0; i < col.count; i++) if (k.getX(i) < 0.5) col.setXYZ(i, col.getX(i) * c.r, col.getY(i) * c.g, col.getZ(i) * c.b);
+  readonly mesh: THREE.Mesh; readonly bar: THREE.Mesh; state: ReinState = 'arriving'; t = 0; parkedT = 0; box: Box | null = null; x: number; z: number; yaw: number; speed = 0; disembarked = false;
+  readonly f: PathFollower; readonly a: { ex: number; ez: number; len: number; type: CarType }; flashes = 0;
+  private st: THREE.BufferAttribute; private barCol: THREE.BufferAttribute; private barSide: Float32Array; private lastLB = '';
+  constructor(pts: Pt[], type: CarType, mat: THREE.Material, private world: CollisionWorld, private ground: number) {
+    this.f = new PathFollower(pts); const e = pts[pts.length - 1]; this.a = { ex: e[0], ez: e[1], len: CAR_LEN[type], type };
+    const g = carModel(type); const col = g.attributes.color as THREE.BufferAttribute, k = g.attributes.aKind as THREE.BufferAttribute;
+    const c = new THREE.Color(BODY[type] ?? 0x2a2a2a); for (let i = 0; i < col.count; i++) if (k.getX(i) < 0.5) col.setXYZ(i, col.getX(i) * c.r, col.getY(i) * c.g, col.getZ(i) * c.b);
     g.setAttribute('aUv', g.attributes.uv.clone()); this.st = new THREE.BufferAttribute(new Float32Array(col.count * 4), 4); g.setAttribute('aState', this.st); this.lights(1, 0);
     this.mesh = new THREE.Mesh(g, mat); this.mesh.name = 'carro de reforço'; this.mesh.castShadow = false; this.mesh.receiveShadow = true;
-    this.x = a.sx; this.z = a.sz; this.yaw = a.yaw0; this.place();
+    // giroflex: barra no teto, metade vermelha (x<0) e metade azul (x>0), cores trocadas por vértice
+    g.computeBoundingBox(); const top = g.boundingBox!.max.y; const zc = type === 'pickup' ? -0.2 : 0.1;
+    const bg = new THREE.BoxGeometry(1.1, 0.14, 0.28).toNonIndexed(); const n = bg.attributes.position.count; this.barCol = new THREE.BufferAttribute(new Float32Array(n * 3), 3); bg.setAttribute('color', this.barCol);
+    this.barSide = new Float32Array(n); for (let i = 0; i < n; i++) this.barSide[i] = bg.attributes.position.getX(i) < 0 ? -1 : 1;
+    this.bar = new THREE.Mesh(bg, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })); this.bar.position.set(0, top + 0.07, zc); this.bar.name = 'giroflex'; this.mesh.add(this.bar); this.setBar(0);
+    const p0 = this.f.update(0); this.x = p0.x; this.z = p0.z; this.yaw = p0.yaw; this.place();
   }
-  /** faróis (x) e freio (y) via aState, como no trânsito */
   private lights(head: number, brake: number): void { const s = this.st; for (let i = 0; i < s.count; i++) s.setXYZW(i, head, brake, 0, 0); s.needsUpdate = true; }
+  private setBar(t: number): void {
+    const lb = lightbar(t); const key = `${lb.red}${lb.blue}`; if (key === this.lastLB) return; this.lastLB = key; if (lb.red || lb.blue) this.flashes++;
+    for (let i = 0; i < this.barSide.length; i++) { const red = this.barSide[i] < 0; const on = red ? lb.red : lb.blue; if (red) this.barCol.setXYZ(i, on ? 1 : 0.25, on ? 0.08 : 0.02, on ? 0.05 : 0.02); else this.barCol.setXYZ(i, on ? 0.1 : 0.02, on ? 0.35 : 0.04, on ? 1 : 0.25); }
+    this.barCol.needsUpdate = true;
+  }
+  get light(): { red: boolean; blue: boolean } { return lightbar(this.t); }
+  get siren(): number { return sirenLevel(this.state, this.parkedT); }
   private place(): void { this.mesh.position.set(this.x, this.ground, this.z); this.mesh.rotation.set(0, this.yaw, 0); }
   /** Avança; retorna true no quadro em que para (hora de desembarcar). */
   update(dt: number): boolean {
-    if (this.state !== 'arriving') return false; const was = this.t; this.t += dt; const p = carPose(this.a, this.t);
+    this.t += dt; if (this.state !== 'gone') this.setBar(this.t);
+    if (this.state === 'parked') { this.parkedT += dt; return false; }
+    if (this.state !== 'arriving') return false; const p = this.f.update(dt);
     this.x = p.x; this.z = p.z; this.yaw = p.yaw; this.speed = p.speed; this.place();
-    if (was < this.a.T * 0.72 && this.t >= this.a.T * 0.72) this.lights(1, 1);
+    if (this.f.L - this.f.s < 14) this.lights(1, 1);
     if (p.done) { this.state = 'parked'; const b = carAabb(this.x, this.z, this.yaw, this.a.len); this.box = this.world.addRect(b.x0, b.z0, b.x1, b.z1, this.ground, this.ground + 1.25, 'carro'); return true; }
     return false;
   }
-  dispose(scene: THREE.Object3D): void { if (this.box) { this.world.remove(this.box); this.box = null; } scene.remove(this.mesh); this.mesh.geometry.dispose(); this.state = 'gone'; }
+  dispose(scene: THREE.Object3D): void { if (this.box) { this.world.remove(this.box); this.box = null; } scene.remove(this.mesh); this.mesh.geometry.dispose(); this.bar.geometry.dispose(); (this.bar.material as THREE.Material).dispose(); this.state = 'gone'; }
 }

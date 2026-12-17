@@ -8,7 +8,7 @@ import { makeActor } from '../ai/tactical';
 import { makeSuspect, type Suspect } from '../ai/suspects';
 import { intensityParams } from '../combat/gunplay';
 import { Rng } from '../util/rng';
-import { ReinforcementCar, arrivalFor, exitPoints } from './reinforce';
+import { ReinforcementCar, arrivalFor, exitPoints, roadRoute, nearestSeg, type Pt } from './reinforce';
 import type { CarType } from '../vehicles/carModels';
 
 export type FFSite = 'orla' | 'industrial' | 'aurora';
@@ -27,7 +27,7 @@ export function waveSpec(site: FFSite, n: number, mul = 1): SuspectSpec[] {
 
 export class FirefightLayer {
   active = false; quick = false; site: FFSite = 'orla'; wave = 0; waves = 3; o: ScriptedOcc | null = null; private attempt = 0;
-  stats = { started: 0, waves: 0, completed: 0, patrol: 0, cars: 0, disembarked: 0, cleaned: 0 };
+  stats = { started: 0, waves: 0, completed: 0, patrol: 0, cars: 0, disembarked: 0, cleaned: 0, routed: 0 }; lastRoute: { pts: Pt[]; stop: Pt; turned: boolean } | null = null;
   /** CP10: carro de reforço em cena (chegando ou estacionado como cobertura) e onda que ele traz */
   car: ReinforcementCar | null = null; carWave = 0;
   constructor(private g: Game) {}
@@ -69,21 +69,28 @@ export class FirefightLayer {
   squadHere(): void { const g = this.g, p = g.player.pos; g.tac.vitals.revive(100); g.tac.squad.resetTrail(p.x, p.z); for (const b of g.tac.squad.bots) { b.vitals.revive(100); b.state = 'idle'; b.active = true; b.x = p.x + (b.slot - 1) * 1.6 - g.tac.occ.site.nz * 0; b.z = p.z + 2 + b.slot * 0.6; b.y = p.y; } }
   get alive(): number { return this.o ? this.o.suspects.filter((s) => s.active && !['cuffed', 'down', 'escaped', 'released', 'kneel', 'surrender'].includes(s.state)).length : 0; }
   /** CP10: remove o carro de reforço (fim do confronto / novo confronto): sem lixo nas ruas nem draw call sobrando. */
-  clearCar(): void { if (this.car) { this.car.dispose(this.g.scene); this.car = null; this.stats.cleaned++; } this.carWave = 0; }
+  clearCar(): void { this.g.sfx.reinSiren(0, 0); if (this.car) { this.car.dispose(this.g.scene); this.car = null; this.stats.cleaned++; } this.carWave = 0; }
   update(dt = 1 / 60): void {
     if (!this.active) { if (this.car) this.clearCar(); return; } const g = this.g, o = this.o!;
     if (g.tac.occ !== o || o.phase === 'done' || o.phase === 'failed') { if (o.phase === 'done') this.stats.completed++; this.active = false; this.clearCar(); return; }
     if (o.attempt !== this.attempt) { this.attempt = o.attempt; this.wave = 1; this.clearCar(); }
     // carro chegando: ao parar, desembarca a onda do lado protegido
-    if (this.car && this.carWave && this.car.update(dt)) this.disembark();
+    if (this.car && this.car.state !== 'gone') { if (this.car.update(dt) && this.carWave) this.disembark(); const p = g.player.pos; g.sfx.reinSiren(this.car.siren, Math.hypot(this.car.x - p.x, this.car.z - p.z)); }
     if (this.carWave) return; // onda a caminho
     if (o.phase !== 'onsite' || this.wave >= this.waves || this.alive > 0) return;
     // onda resolvida → reforços de carro pela rua (faróis acesos, freada com derrapagem)
     this.wave++; this.stats.waves++; this.carWave = this.wave;
     if (this.car) { this.car.dispose(g.scene); this.car = null; this.stats.cleaned++; }
     const types: CarType[] = ['pickup', 'sedan', 'van']; const side = (this.wave % 2 ? 1 : -1) as 1 | -1;
-    this.car = new ReinforcementCar(arrivalFor(o.site, side, types[(this.wave + this.stats.started) % types.length]), g.trafficView.material, g.district.collision, o.ground); g.scene.add(this.car.mesh); this.stats.cars++;
-    g.sfx.radio(); g.sfx.skid(); g.hud.toast(`REFORÇOS CHEGANDO DE CARRO!<br><small>Onda ${this.wave}/${this.waves} · veículo pela rua — prepare-se</small>`, 2.5); o.note(`Onda ${this.wave}: carro com reforços armados.`);
+    const type = types[(this.wave + this.stats.started) % types.length]; const pts = this.routeFor(o.site, side, type);
+    this.car = new ReinforcementCar(pts, type, g.trafficView.material, g.district.collision, o.ground); g.scene.add(this.car.mesh); this.stats.cars++;
+    g.sfx.radio(); g.hud.toast(`REFORÇOS CHEGANDO DE CARRO!<br><small>Onda ${this.wave}/${this.waves} · veículo pela rua — prepare-se</small>`, 2.5); o.note(`Onda ${this.wave}: carro com reforços armados.`);
+  }
+  /** v1.0.0: rota do carro pelas ruas (vira no cruzamento e para no eixo da rua); sem rua perto → reta antiga pela frente do prédio. */
+  routeFor(f: Incident, side: 1 | -1, type: CarType): Pt[] {
+    const g = this.g, segs = g.roadSegs(), p = g.player.pos; const n = nearestSeg(segs, f.x, f.z);
+    if (n && n.d < 26) { const r = roadRoute(segs, f.x, f.z, p.x, p.z); if (r) { this.stats.routed++; this.lastRoute = r; return r.pts; } }
+    const a = arrivalFor(f, side, type); this.lastRoute = null; return [[a.sx, a.sz], [a.ex, a.ez]];
   }
   /** Desembarque da onda atual junto ao carro parado (o carro fica como cobertura). */
   disembark(): void {

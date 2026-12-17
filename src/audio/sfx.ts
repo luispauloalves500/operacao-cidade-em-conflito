@@ -99,6 +99,20 @@ export class Sfx {
       o.connect(f).connect(g).connect(this.fx); o.start(); lfo.start(); e.sir = { o, lfo, g };
     } else if (!on && e.sir) { const s = e.sir; s.g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.05); setTimeout(() => { try { s.o.stop(); s.lfo.stop(); } catch { /* ok */ } }, 300); e.sir = null; }
   }
+  /** v1.0.0: sirene procedural do carro de reforço (wail ↔ yelp), volume por nível (0..1) e distância; desliga sozinha em 0. */
+  private rs: { o: OscillatorNode; lfo: OscillatorNode; lg: GainNode; g: GainNode } | null = null; reinLevel = 0;
+  reinSiren(level: number, dist: number): void {
+    const ctx = this.ctx; this.reinLevel = level; if (!ctx) return;
+    if (level > 0.001 && !this.rs) {
+      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 820; const lfo = ctx.createOscillator(); lfo.type = 'triangle'; lfo.frequency.value = 0.55; const lg = ctx.createGain(); lg.gain.value = 420;
+      lfo.connect(lg).connect(o.frequency); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2200; const g = ctx.createGain(); g.gain.value = 0;
+      o.connect(f).connect(g).connect(this.fx); o.start(); lfo.start(); this.rs = { o, lfo, lg, g };
+    }
+    const r = this.rs; if (!r) return; const t = ctx.currentTime;
+    if (level <= 0.001) { r.g.gain.setTargetAtTime(0.0001, t, 0.08); const rr = r; this.rs = null; setTimeout(() => { try { rr.o.stop(); rr.lfo.stop(); } catch { /* ok */ } }, 400); return; }
+    const near = dist < 30; r.lfo.frequency.setTargetAtTime(near ? 3.2 : 0.55, t, 0.3); // yelp quando perto
+    r.g.gain.setTargetAtTime(level * Math.max(0.012, 0.07 - dist * 0.0006), t, 0.1);
+  }
   horn(): void { this.tone(415, 0.35, 0.16, 'sawtooth'); this.tone(520, 0.35, 0.12, 'sawtooth'); }
   honk(dist: number): void { const g = Math.max(0.02, 0.12 - dist * 0.002); this.tone(380, 0.25, g, 'sawtooth'); this.tone(470, 0.25, g * 0.7, 'sawtooth'); }
   crash(power: number): void { const g = Math.min(1, 0.25 + power * 0.06); this.noise(0.35, 'lowpass', 900, 0.7, g); this.noise(0.5, 'bandpass', 2500, 2, g * 0.35, 0.005); this.tone(90, 0.2, g * 0.5, 'triangle', 0.5); }

@@ -1168,7 +1168,7 @@ try {
   await E10(() => { const g = window.__occ, f = g.firefight; for (let j = 0; j < 20; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; } const c = f.car; if (c) { const p = g.player.pos; g.lookAtPoint(c.x, 1.0, c.z); } g['updateCamera'](0); });
   await frames(3); await samp10(); await page.screenshot({ path: SHOTS + 'cp10-reforco-carro-chegando.png' });
   const c1 = await E10(() => { const g = window.__occ, f = g.firefight, o = g.tac.occ; const mid = { st: f.car?.state, speed: +(f.car?.speed ?? 0).toFixed(1), n: o.suspects.length };
-    for (let j = 0; j < 25 && f.carWave; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; } const car = f.car; const p = g.player.pos;
+    for (let j = 0; j < 90 && f.carWave; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; } const car = f.car; const p = g.player.pos;
     const sus = o.suspects.slice(-4); const behind = car ? sus.filter((s) => Math.hypot(s.x - p.x, s.z - p.z) > Math.hypot(car.x - p.x, car.z - p.z) - 0.5).length : 0;
     if (car) g.lookAtPoint(car.x, 1.0, car.z); g['updateCamera'](0);
     return { mid, st: car?.state, dis: car?.disembarked, n3: o.suspects.length, fight: o.suspects.filter((s) => s.state === 'fight').length, behind, box: !!car?.box, boxes: g.district.collision.boxes.length, stopD: car ? +Math.hypot(car.x - car.a.ex, car.z - car.a.ez).toFixed(2) : -1, wave: f.wave, phase: o.phase, stats: f.stats }; });
