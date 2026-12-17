@@ -630,7 +630,7 @@ try {
   const pk = async (id) => { await E((id) => window.__occ.menu.nav.focusId(id), id); await page.keyboard.press('Enter'); await frames(5); };
   await E(() => { const w = window.__occ.world; w.events = false; w.paused = true; });
   const sv = await E(() => { const c = window.__occ.career.c; return { v: c.schemaVersion, hour: c.world.hour, day: c.world.day, regs: Object.keys(c.regions).length }; });
-  check('CP07: save schema 3 com hora do mundo e índices regionais (hora restaurada após recarregar)', sv.v === 3 && Math.abs(sv.hour - 21.25) < 0.05 && sv.regs >= 6, JSON.stringify(sv));
+  check('CP07: save (schema 4 desde o CP08) com hora do mundo e índices regionais (hora restaurada após recarregar)', sv.v === 4 && Math.abs(sv.hour - 21.25) < 0.05 && sv.regs >= 6, JSON.stringify(sv));
   // rua com vista longa para as fotos
   const spot = await E(() => { const g = window.__occ; const r = g.layout.roads.filter((q) => q.axis === 'z')[1]; const x = (r.x0 + r.x1) / 2; Object.assign(g.player.pos, { x: x + 2.2, y: 0, z: 40 }); g.lookAtPoint(x - 2, 2.5, -40); return { x }; });
   await E(() => window.__occ.world.setHour(12.5)); await frames(12);
@@ -996,6 +996,89 @@ try {
   await E5(() => { const g = window.__occ; g.world.events = false; g.world.eventT = -1; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); });
   playInfo.v075 = { road5, fRoad, fIn, fBack, fFar, maxDc5, maxTri5, lod5, night5, life5, seam5, reg5, in5, maxDcI5, maxTriI5, ev5 };
   console.log('V075', JSON.stringify(playInfo.v075));
+  }
+  // ===== CP08: campanha "Linha de Ruptura" — save v4, menu/seleção de capítulos, briefing, missões (noite, Jardim Aurora), cenas, escolhas, relatório, ramificação =====
+  {
+  const E8 = (fn, a) => page.evaluate(fn, a); const pk8 = async (id) => { await E8((id) => window.__occ.menu.nav.focusId(id), id); await page.keyboard.press('Enter'); await frames(5); };
+  const st8 = () => E8(() => { const g = window.__occ, c = g.campaign; return { state: g.state, scr: g.menu.screen, act: !!c.m, id: c.m?.id ?? '', i: c.i, lab: c.stage?.label ?? '', scene: !!c.scene, h2: document.querySelector('#menu h2')?.textContent ?? '', rows: g.menu.rows.map((r) => r.id) }; });
+  const budget8 = { dc: 0, tri: 0 }; const sample8 = async () => { const b = await E8(() => ({ dc: window.__occ.renderer.info.render.calls, tri: window.__occ.renderer.info.render.triangles })); budget8.dc = Math.max(budget8.dc, b.dc); budget8.tri = Math.max(budget8.tri, b.tri); };
+  // joga a missão atual etapa por etapa (debugAdvance = o que o jogador faria: ir ao alvo, embarcar, render/algemar, atender, apreender; armário e estande pela ação real)
+  const play8 = async (hook) => { const log = [];
+    for (let k = 0; k < 60; k++) {
+      const s = await st8(); if (!s.act) return { log, end: s };
+      if (s.state !== 'playing') { if (s.lab === 'Decisão') { log.push('choice:' + s.rows.join('/')); await E8(() => { const m = window.__occ.menu; m.nav.focusId(m.rows.find((r) => !r.disabled?.()).id); }); await page.keyboard.press('Enter'); await frames(5); continue; } return { log, end: s }; }
+      if (hook) await hook(s);
+      const r = await E8(() => { const g = window.__occ, c = g.campaign; const r = c.debugAdvance(); const l = c.stage?.label ?? '';
+        if (/arm[aá]rio/i.test(l)) g.tac.armoryUses++; else if (/estande/i.test(l)) for (let j = 0; j < 6; j++) g.hitIds.add(900 + j);
+        for (let j = 0; j < 6; j++) g.stepSim(0.1); return r; });
+      log.push(`${s.i}:${r}`); await frames(3); await sample8();
+    }
+    return { log, end: await st8() }; };
+  await E8(() => { const w = window.__occ.world; w.events = false; w.eventT = -1; });
+  const snap8 = await E8(() => JSON.stringify(window.__occ.career.c));
+  // save v3 → v4
+  const mig8 = await E8(async () => { const g = window.__occ; const o = JSON.parse(JSON.stringify(g.career.c)); delete o.campaign; o.schemaVersion = 3; o.xp = Math.max(o.xp, 2400); o.rank = 2; o.money = 4321; o.owned = ['sm7']; o.world = { hour: 20.5, day: 3 }; o.regions.aurora.trust = 46; o.regions.porto.crime = 66;
+    const msg = await g.career.importText(JSON.stringify(o)); const c = g.career.c;
+    return { msg: msg.slice(0, 20), v: c.schemaVersion, from: c.migratedFrom, regs: Object.keys(c.regions).length, aur: c.regions.aurora.trust, porto: c.regions.porto.crime, rank: c.rank, money: c.money, owned: c.owned.join(), hour: c.world.hour, day: c.world.day, camp: Object.keys(c.campaign.done).length, trust: c.campaign.trust }; });
+  check('CP08: save v3 → v4 migra limpo (7 regiões, patente, itens, saldo e hora preservados; campanha começa no Ato I)', mig8.v === 4 && mig8.from >= 3 && mig8.regs === 7 && mig8.aur === 46 && mig8.porto === 66 && mig8.rank === 2 && mig8.money === 4321 && mig8.owned === 'sm7' && Math.abs(mig8.hour - 20.5) < 0.01 && mig8.day === 3 && mig8.camp === 0 && mig8.trust === 50, JSON.stringify(mig8));
+  // pausa → Campanha → seleção de capítulos
+  await page.keyboard.press('Escape'); await frames(3);
+  const pr8 = await E8(() => window.__occ.menu.rows.map((r) => r.id)); await pk8('campaign');
+  const sel8 = await E8(() => { const g = window.__occ, m = g.menu; const row = (id) => m.rows.find((r) => r.id === id); return { scr: m.screen, h2: document.querySelector('#menu h2')?.textContent, ids: m.rows.map((r) => r.id).join(), m01: !row('m01').disabled?.(), m02: !!row('m02').disabled?.(), ch2: row('ch2').value?.(), night: document.querySelector('#menu .menu').innerHTML.includes('noite') }; });
+  await page.screenshot({ path: SHOTS + 'cp08-campanha-selecao.png' });
+  check('CP08: "Campanha" no menu de pausa abre a seleção de capítulos (Ato I liberado; m02 e Ato II bloqueados; missões noturnas marcadas)', pr8.includes('campaign') && sel8.scr === 'campaign' && /capítulos/.test(sel8.h2) && sel8.ids.startsWith('ch1,m01,m02,m03,m04,ch2,ch3') && sel8.m01 && sel8.m02 && sel8.ch2 === 'Bloqueado' && sel8.night, JSON.stringify({ pr8, sel8 }));
+  const mainRow8 = await E8(() => window.__occ.menu['cb'].mainExtra().some((r) => r.id === 'campaign' && /Campanha/.test(r.label)));
+  check('CP08: menu principal tem a entrada "Campanha"', mainRow8);
+  // briefing m01 → missão 1 (cena de diálogo, armário, estande, viatura, patrulha, abordagem)
+  await pk8('m01');
+  const br1 = await E8(() => { const b = document.querySelector('#menu .briefing'); return { scr: window.__occ.menu.screen, h2: document.querySelector('#menu h2')?.textContent, says: b?.querySelectorAll('.say').length ?? 0, objs: b?.querySelectorAll('.objs li').length ?? 0, rows: window.__occ.menu.rows.map((r) => r.id).join() }; });
+  check('CP08: briefing com elenco, local/hora e objetivos encadeados (Iniciar/Voltar)', /Briefing/.test(br1.h2) && br1.says >= 2 && br1.objs >= 3 && br1.rows === 'startMission,back', JSON.stringify(br1));
+  const xp0 = await E8(() => window.__occ.career.c.xp);
+  await pk8('startMission'); await frames(25);
+  const sc1 = await E8(() => { const g = window.__occ, el = document.getElementById('cutscene'); return { state: g.state, scene: !!g.campaign.scene, vis: !!el && !el.classList.contains('hidden') && el.textContent.length > 10, txt: el?.textContent.slice(0, 80), hud: document.querySelector('#obj .h')?.textContent }; });
+  await page.screenshot({ path: SHOTS + 'cp08-cena-dialogo.png' });
+  check('CP08: missão começa com cena in-engine (câmera + legenda do elenco) e HUD da versão', sc1.state === 'playing' && sc1.scene && sc1.vis && /CP08 · v0\.8\.0/.test(sc1.hud), JSON.stringify(sc1));
+  const p1 = await play8();
+  const rp1 = await E8(() => { const g = window.__occ, c = g.career.c; return { scr: g.menu.screen, h2: document.querySelector('#menu h2')?.textContent, grade: document.querySelector('#menu .report .grade')?.textContent, done: Object.keys(c.campaign.done).join(), xp: c.xp, rows: g.menu.rows.map((r) => r.id).join(), stats: g.campaign.stats }; });
+  check('CP08: missão 1 jogada até o fim com objetivos encadeados (cena → armário → estande → viatura → patrulha → abordagem → cena)', rp1.done === 'm01' && p1.log.length >= 6 && p1.log.some((l) => l.endsWith(':occ')) && p1.log.some((l) => l.endsWith(':drive')), JSON.stringify(p1.log));
+  check('CP08: relatório da missão (nota, XP/R$/PR na carreira) e "Próxima missão" liberada', rp1.scr === 'report' && /Relatório/.test(rp1.h2) && !!rp1.grade && rp1.xp > xp0 && rp1.rows.startsWith('nextMission'), JSON.stringify({ ...rp1, xp0 }));
+  await page.screenshot({ path: SHOTS + 'cp08-relatorio.png' });
+  // missão 2: noite (21h) no Jardim Aurora
+  await pk8('nextMission');
+  const br2 = await E8(() => document.querySelector('#menu .briefing .meta')?.textContent ?? '');
+  await page.screenshot({ path: SHOTS + 'cp08-briefing.png' });
+  check('CP08: briefing da missão 2 — Jardim Aurora, 21:00, noite', /Jardim Aurora/.test(br2) && /21:00/.test(br2) && /noite/.test(br2), br2);
+  await pk8('startMission'); await frames(5);
+  let aur8 = null;
+  const p2 = await play8(async (s) => { if (aur8 || !/Jardim Aurora/.test(s.lab)) return;
+    aur8 = await E8(() => { const g = window.__occ; const c = g.tac.center(); const o = g.tac.occ; if (g.mode === 'car') g.exitCar(true);
+      Object.assign(g.player.pos, { x: c.x + o.site.nx * 9, y: g.district.collision.groundAt(c.x + o.site.nx * 9, c.z + o.site.nz * 9, 0.35, 1), z: c.z + o.site.nz * 9 }); g.lookAtPoint(c.x, 1.4, c.z); for (let j = 0; j < 4; j++) g.stepSim(0.05);
+      return { region: g.world.regionAt(g.player.pos.x, g.player.pos.z), hour: g.world.hour, night: g.world.hour >= 19 || g.world.hour < 5, sus: o.suspects.length, vic: o.victims.length }; });
+    await frames(12); await sample8(); await page.screenshot({ path: SHOTS + 'cp08-missao-aurora-noite.png' }); });
+  const rp2 = await E8(() => Object.keys(window.__occ.career.c.campaign.done).join());
+  check('CP08: missão 2 (noite, Jardim Aurora) jogada: assalto com reféns no mercadinho contido e relatório', !!aur8 && aur8.region === 'aurora' && aur8.night && aur8.sus === 3 && aur8.vic === 3 && rp2 === 'm01,m02', JSON.stringify({ aur8, rp2, log: p2.log }));
+  // missões 3 e 4 (escolha da cadeia de custódia; perseguição) → Ato I concluído
+  await pk8('nextMission'); await pk8('startMission'); await frames(5); const p3 = await play8();
+  await pk8('nextMission'); await pk8('startMission'); await frames(5); const p4 = await play8();
+  const ch8 = await E8(() => { const g = window.__occ, c = g.career.c.campaign; return { done: Object.keys(c.done).length, flags: c.flags, ending: document.querySelector('#menu .report .ending')?.textContent ?? '', next: g.menu.rows[0]?.label ?? '', regs: g.career.c.regions.aurora.trust }; });
+  check('CP08: escolha em cena (cadeia de custódia) e perseguição; Ato I concluído libera o Ato II', p3.log.some((l) => l.startsWith('choice:')) && !!ch8.flags.evidence && ch8.done === 4 && /Ato I.*concluído/.test(ch8.ending) && /5\./.test(ch8.next), JSON.stringify({ ch8, p3: p3.log, p4: p4.log }));
+  // missão 5 (19h, Conjunto Aurora): confiança do Jardim Aurora ≥ 40 → Dona Cida avisa e a emboscada tem 1 atirador a menos
+  await pk8('nextMission');
+  const br5 = await E8(() => document.querySelector('#menu .briefing .alt')?.textContent ?? '');
+  await pk8('startMission'); await frames(5); let amb8 = null;
+  const p5 = await play8(async (s) => { if (!amb8 && /Emboscada/.test(s.lab)) { amb8 = await E8(() => ({ sus: window.__occ.tac.occ.suspects.length, hour: window.__occ.world.hour })); await page.screenshot({ path: SHOTS + 'cp08-emboscada-noite.png' }); } });
+  const f5 = await E8(() => window.__occ.career.c.campaign.flags.m05);
+  check('CP08: ramificação por índice regional — confiança do Jardim Aurora libera o aviso (flag "avisado", 2 atiradores em vez de 3)', /LIBERADA/.test(br5) && f5 === 'avisado' && amb8?.sus === 2, JSON.stringify({ br5: br5.slice(0, 120), f5, amb8, log: p5.log }));
+  const stats8 = await E8(() => window.__occ.campaign.stats);
+  check('CP08: cenas e escolhas registradas; ≤ 250 draw calls e ≤ 350 mil triângulos durante as missões', stats8.completed >= 5 && stats8.scenes >= 8 && stats8.choices >= 1 && budget8.dc <= 250 && budget8.tri <= 350000, JSON.stringify({ stats8, budget8 }));
+  // seleção mostra o progresso; volta à patrulha e restaura a carreira do smoke
+  await pk8('select'); const sel8b = await E8(() => ({ ch1: window.__occ.menu.rows.find((r) => r.id === 'ch1').value(), m05: window.__occ.menu.rows.find((r) => r.id === 'm05')?.value?.() }));
+  check('CP08: seleção de capítulos mostra Ato I concluído e notas (replay disponível)', sel8b.ch1 === 'Concluído' && /Nota/.test(sel8b.m05 ?? ''), JSON.stringify(sel8b));
+  await pk8('back'); await frames(3);
+  await E8(async (j) => { const g = window.__occ; await g.career.importText(j); g.world.events = false; g.world.paused = true; g.tac.occ.phase = 'done'; g.tac.backToPatrol(8); Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); }, snap8);
+  playInfo.cp08 = { mig8, sel8, br1, p1: p1.log, aur8, p2: p2.log, ch8, amb8, f5, stats8, budget8 };
+  console.log('CP08', JSON.stringify(playInfo.cp08));
+  if (await E8(() => window.__occ.state !== 'playing')) { await E8(() => window.__occ.resumeGame()); await frames(3); }
   }
   // pausa
   await page.keyboard.press('Escape'); await frames(3);
