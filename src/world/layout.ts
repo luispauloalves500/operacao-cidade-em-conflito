@@ -28,7 +28,7 @@ export interface Layout {
 
 export const SHOP_SIGNS = ['PADARIA ESPERANÇA', 'MERCADINHO DO ZÉ', 'FARMÁCIA BEM-ESTAR', 'BAR DO TONHÃO', 'AÇAÍ DA VILA', 'OFICINA DOIS IRMÃOS', 'SALÃO BELA VISTA', 'LANCHONETE GUANABARA', 'ARMARINHO CRUZEIRO', 'CHAVEIRO 24H', 'PAPELARIA ESTRELA', 'LAN HOUSE CONECTA'] as const;
 /** Letreiros do atlas: lojas + placa do batalhão (índice 12). */
-export const SIGN_TEXTS = [...SHOP_SIGNS, 'UOE · 1º BATALHÃO'] as const;
+export const SIGN_TEXTS = [...SHOP_SIGNS, 'UOE · 1º BATALHÃO', 'BAR DA CIDA'] as const; // v0.7.5: 13 = Bar da Cida (Jardim Aurora)
 export const BATTALION_SIGN = SHOP_SIGNS.length;
 const PALETTE = [0xe8d3a0, 0xd9a47a, 0xb9cfa4, 0x9fc0c8, 0xe6b8b0, 0xf1e6cf, 0xc7b6d6, 0xd6c27a, 0xa9b8a0, 0xe3c9a8, 0x8fb3b0, 0xf0cfa0, 0xd98c6a, 0x7fa7c9, 0xe9e07a, 0xb7d98c, 0xf2b5c4, 0x9ad1c1]; // v0.7.2: paleta mais variada
 const CAR_COLORS = [0xd9d9d9, 0x1d1f22, 0x8a1c1c, 0x2c4a7a, 0xe2e2e2, 0x6b6f72, 0x35553a, 0xb8a46a, 0xf2f2f2, 0x3a3a46];

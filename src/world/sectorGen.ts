@@ -7,8 +7,10 @@ export const EXP_DEPTH = 256;
 export interface Sector {
   id: number; name: string; rect: Rect; cx: number; cz: number;
   roads: Road[]; blocks: Rect[]; buildings: Building[]; lamps: PropXZ[]; walls: (Rect & { h: number })[]; cars: (PropXZ & { color: number })[];
+  /** v0.7.5 (Jardim Aurora): árvores, gramados/quadras e peças soltas (caixa d'água, ponto de ônibus, bancos) */
+  trees?: PropXZ[]; fields?: (Rect & { color: number })[]; deco?: { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; color: number; solid?: boolean }[];
 }
-export interface Expansion { B: number; z0: number; z1: number; /** v0.7.3: área total (setor ao sul ou a leste) */ rect?: Rect; name?: string; water?: Rect; sectors: Sector[]; roads: Road[]; /** v0.7.2: depósito com escritório visitável */ interiors: { kind: 'deposito' | 'oficina'; name: string; b: Building }[]; }
+export interface Expansion { B: number; z0: number; z1: number; /** v0.7.3: área total (setor ao sul ou a leste) */ rect?: Rect; name?: string; water?: Rect; sectors: Sector[]; roads: Road[]; /** v0.7.2: depósito com escritório visitável */ interiors: { kind: 'deposito' | 'oficina' | 'bar' | 'mercadinho' | 'predio'; name: string; b: Building }[]; }
 export const PORTO_W = 160, PORTO_PROM = 22;
 const CAR_COLORS = [0x9a9a9a, 0x1c1c1c, 0xe8e8e8, 0x7a1f1f, 0x2c3e50, 0x5d6d3a, 0x8a6d3b];
 const IND = [0x9aa0a0, 0x8a8f86, 0xa59f8c, 0x7f8a92, 0xb0a896];

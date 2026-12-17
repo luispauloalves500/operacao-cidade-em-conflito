@@ -6,6 +6,7 @@
  *  Colisão entra na primeira carga e é "desligada" (caixas colapsadas) ao descarregar. */
 import * as THREE from 'three';
 import type { District } from './district';
+import { farBuilding } from './district';
 import { FLOOR_H } from './district';
 import { GeoBuilder } from './builder';
 import { SIDEWALK_H, type Layout } from './layout';
@@ -25,7 +26,7 @@ export class SectorStreamer {
   /** Limiares por instância (a carga acompanha o alcance de visão do perfil gráfico: lo entra antes da neblina/plano distante). */
   cfg = { ...LOD };
   budgetMs = 3; stats = { loads: 0, unloads: 0, hiSwaps: 0, loSwaps: 0, maxSliceMs: 0, jobsDone: 0 };
-  private lampGeo = P.lampGeo(); private carGeo = P.carGeo();
+  private lampGeo = P.lampGeo(); private carGeo = P.carGeo(); private treeGeo = P.treeGeo();
   constructor(L: Layout, private d: District, private col: CollisionWorld, private lamps: LampLights | null, exp?: Expansion) {
     this.exp = exp ?? generateExpansion(L); this.st = this.exp.sectors.map((s) => ({ s, state: 'off', lo: [], hi: [], hiReady: false, job: null, boxes: [], boxY: [], colOn: false, lampStart: -1, loads: 0, buildMs: 0 }));
     this.group.name = 'setores';
@@ -65,11 +66,18 @@ export class SectorStreamer {
     // lo: calçadas + caixas dos prédios + muros (1 malha, material "detail" com cor por vértice)
     const lo = new GeoBuilder();
     for (const b of s.blocks) lo.box(b.x0, 0, b.z0, b.x1, SIDEWALK_H, b.z1, 0x9a968c, 1, 1, 'NSEWT');
-    for (const b of s.buildings) { const c = new THREE.Color(b.style === 'tijolo' ? 0xa0603c : b.color).multiplyScalar(0.8); lo.box(b.x0, SIDEWALK_H, b.z0, b.x1, SIDEWALK_H + b.floors * FLOOR_H, b.z1, c, 1, 1, 'NSEWT'); }
+    // v0.7.5: prédios no lo = impostor do bairro (textura de janelas, acendem à noite), 1 malha por setor
+    const fb = new GeoBuilder(), shDummy = new GeoBuilder(); for (const b of s.buildings) farBuilding(b, fb, shDummy);
+    for (const d of s.deco ?? []) lo.box(d.x0, d.y0, d.z0, d.x1, d.y1, d.z1, d.color, 1, 1, 'NSEWT');
     for (const w of s.walls) lo.box(w.x0, 0, w.z0, w.x1, w.h, w.z1, 0xb8b0a0, 1, 1, 'NSEWT');
     for (const rd of s.roads) { const along = rd.axis === 'z'; const c = along ? (rd.x0 + rd.x1) / 2 : (rd.z0 + rd.z1) / 2; for (let a = (along ? rd.z0 : rd.x0) + 2; a < (along ? rd.z1 : rd.x1) - 2; a += 6) lo.box(along ? c - 0.06 : a, 0.005, along ? a : c - 0.06, along ? c + 0.06 : a + 3, 0.012, along ? a + 3 : c + 0.06, 0xd9d2b0, 1, 1, 'T'); }
     const lm = new THREE.Mesh(lo.build()!, M.detail); lm.matrixAutoUpdate = false; lm.receiveShadow = true; lm.userData.lo = true;
     t.lo = [ground, lm]; this.group.add(ground, lm);
+    const fg = fb.build(); if (fg) { const fm = new THREE.Mesh(fg, this.d.farMat); fm.name = 'impostor-setor'; fm.matrixAutoUpdate = false; fm.receiveShadow = true; fm.castShadow = true; fm.userData.lo = true; t.lo.push(fm); this.group.add(fm); }
+    if (s.fields?.length) { // v0.7.5: gramados, quadra, acostamento (sempre visíveis enquanto o setor está carregado)
+      const gg = new GeoBuilder(); for (const f of s.fields) gg.quad([f.x0, 0.004, f.z1], [f.x1, 0.004, f.z1], [f.x1, 0.004, f.z0], [f.x0, 0.004, f.z0], [0, 1, 0], [0, 0, 1, 1], f.color);
+      const gm = new THREE.Mesh(gg.build()!, M.detail); gm.matrixAutoUpdate = false; gm.receiveShadow = true; gm.userData.lo = false; gm.name = 'gramados'; t.lo.push(gm); this.group.add(gm);
+    }
     const wr = this.exp.water; if (wr && r.x1 >= wr.x0 - 1) { // v0.7.3: mar além do cais (plano escuro) + paredão
       const za = r.z0 - (r.z0 <= this.exp.z0 ? 300 : 0), zb = r.z1 + (r.z1 >= this.exp.z1 ? 300 : 0); const wg = new GeoBuilder();
       wg.quad([wr.x0, -1.2, zb], [wr.x1, -1.2, zb], [wr.x1, -1.2, za], [wr.x0, -1.2, za], [0, 1, 0], [0, 0, 1, 1], 0x1d4a5e);
@@ -82,6 +90,8 @@ export class SectorStreamer {
       for (const b of s.blocks) add(C.addRect(b.x0, b.z0, b.x1, b.z1, 0, SIDEWALK_H, 'calcada'));
       for (const b of s.buildings) if (!b.interior) add(C.addRect(b.x0, b.z0, b.x1, b.z1, 0, SIDEWALK_H + b.floors * FLOOR_H + 0.5, 'predio'));
       for (const w of s.walls) add(C.addRect(w.x0, w.z0, w.x1, w.z1, 0, 30, 'limite'));
+      for (const d of s.deco ?? []) if (d.solid) add(C.addRect(d.x0, d.z0, d.x1, d.z1, 0, d.y1, 'muro'));
+      for (const p of s.trees ?? []) add(C.addRect(p.x - 0.25, p.z - 0.25, p.x + 0.25, p.z + 0.25, 0, 5, 'poste'));
       for (const p of s.lamps) add(C.addRect(p.x - 0.15, p.z - 0.15, p.x + 0.15, p.z + 0.15, 0, 7.5, 'poste'));
       for (const c of s.cars) { const along = Math.abs(Math.sin(c.rot)) < 0.5; const hw = along ? 0.88 : 2.02, hd = along ? 2.02 : 0.88; add(C.addRect(c.x - hw, c.z - hd, c.x + hw, c.z + hd, 0, 1.45, 'carro')); }
     } else t.boxes.forEach((b, i) => { b.minY = t.boxY[i][0]; b.maxY = t.boxY[i][1]; });
@@ -90,7 +100,7 @@ export class SectorStreamer {
   }
   private unload(t: SState): void {
     for (const m of t.lo) { this.group.remove(m); m.geometry.dispose(); }
-    for (const o of t.hi) { this.group.remove(o); const m = o as THREE.Mesh; if (m.geometry && m.geometry !== this.lampGeo && m.geometry !== this.carGeo) m.geometry.dispose(); if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose(); }
+    for (const o of t.hi) { this.group.remove(o); const m = o as THREE.Mesh; if (m.geometry && m.geometry !== this.lampGeo && m.geometry !== this.carGeo && m.geometry !== this.treeGeo) m.geometry.dispose(); if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose(); }
     t.lo = []; t.hi = []; t.hiReady = false; t.job = null; this.stats.unloads++;
     for (const b of t.boxes) { b.minY = -60; b.maxY = -59; } t.colOn = false;
     if (this.lamps && t.lampStart >= 0) this.lamps.hide(t.lampStart, t.s.lamps.length); t.lampStart = -1;
@@ -103,6 +113,7 @@ export class SectorStreamer {
     for (const w of s.walls) { cb.facade.box(w.x0, 0, w.z0, w.x1, w.h, w.z1, 0xd6cfc0, 6.4, 45, 'NSEW', 0, 0.93); cb.roof.box(w.x0 - 0.03, w.h, w.z0 - 0.03, w.x1 + 0.03, w.h + 0.06, w.z1 + 0.03, 0xbdb6a8, 3, 3, 'NSEWT'); }
     yield;
     for (const b of s.buildings) { this.d.buildBuilding(b, cb as unknown as Record<string, GeoBuilder>, rng, [], false); yield; }
+    for (const d of s.deco ?? []) cb.detail.box(d.x0, d.y0, d.z0, d.x1, d.y1, d.z1, d.color, 1, 1, 'NSEWT');
     for (const rd of s.roads) { const along = rd.axis === 'z'; const c = along ? (rd.x0 + rd.x1) / 2 : (rd.z0 + rd.z1) / 2; for (let a = (along ? rd.z0 : rd.x0) + 2; a < (along ? rd.z1 : rd.x1) - 2; a += 6) cb.detail.box(along ? c - 0.06 : a, 0.005, along ? a : c - 0.06, along ? c + 0.06 : a + 3, 0.012, along ? a + 3 : c + 0.06, 0xd9d2b0, 1, 1, 'T'); }
     yield;
     const out: THREE.Object3D[] = [];
@@ -113,7 +124,7 @@ export class SectorStreamer {
       items.forEach((it, i) => { m.compose(new THREE.Vector3(it.x, it.y, it.z), q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, it.rot), new THREE.Vector3(1, 1, 1)); im.setMatrixAt(i, m); if (it.color !== undefined) im.setColorAt(i, c.setHex(it.color)); });
       im.computeBoundingSphere(); im.castShadow = true; im.receiveShadow = true; im.visible = false; out.push(im);
     };
-    inst(this.lampGeo, M.prop, s.lamps.map((p) => ({ ...p, y: SIDEWALK_H }))); inst(this.carGeo, M.car, s.cars.map((p) => ({ ...p, y: 0 })));
+    inst(this.lampGeo, M.prop, s.lamps.map((p) => ({ ...p, y: SIDEWALK_H }))); inst(this.carGeo, M.car, s.cars.map((p) => ({ ...p, y: 0 }))); if (s.trees?.length) inst(this.treeGeo, M.prop, s.trees.map((p) => ({ ...p, y: 0 })));
     t.hi = out; this.group.add(...out);
   }
   /** Diagnóstico para testes/benchmark. */

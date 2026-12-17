@@ -1,13 +1,14 @@
 /** CP07 — índices regionais (puro). Cada área tem criminalidade, confiança da população e presença policial (0–100).
  *  Mudam com o resultado das ocorrências e derivam com o tempo; afetam eventos, pedestres e o efetivo do morro. */
-export type RegionId = 'centro' | 'vila_nova' | 'jardim' | 'porto' | 'industrial' | 'morro';
+export type RegionId = 'centro' | 'vila_nova' | 'jardim' | 'porto' | 'industrial' | 'morro' | 'aurora';
 export interface RegionIdx { crime: number; trust: number; presence: number; }
 export type Regions = Record<RegionId, RegionIdx>;
-export const REGION_IDS: RegionId[] = ['centro', 'vila_nova', 'jardim', 'porto', 'industrial', 'morro'];
-export const REGION_LABEL: Record<RegionId, string> = { centro: 'Centro Velho', vila_nova: 'Vila Nova', jardim: 'Jardim Esperança', porto: 'Beira-Porto', industrial: 'Setor Industrial (Sul)', morro: 'Morro do Cruzeiro' };
+export const REGION_IDS: RegionId[] = ['centro', 'vila_nova', 'jardim', 'porto', 'industrial', 'morro', 'aurora']; // v0.7.5: Jardim Aurora (saves antigos ganham o índice base ao carregar)
+export const REGION_LABEL: Record<RegionId, string> = { centro: 'Centro Velho', vila_nova: 'Vila Nova', jardim: 'Jardim Esperança', porto: 'Beira-Porto', industrial: 'Setor Industrial (Sul)', morro: 'Morro do Cruzeiro', aurora: 'Jardim Aurora (Oeste)' };
 const BASE: Regions = {
   centro: { crime: 45, trust: 55, presence: 40 }, vila_nova: { crime: 35, trust: 60, presence: 35 }, jardim: { crime: 50, trust: 50, presence: 30 },
   porto: { crime: 55, trust: 45, presence: 30 }, industrial: { crime: 60, trust: 40, presence: 20 }, morro: { crime: 85, trust: 20, presence: 10 },
+  aurora: { crime: 65, trust: 35, presence: 15 },
 };
 export const clamp100 = (v: number): number => Math.max(0, Math.min(100, Math.round(v * 10) / 10));
 export function newRegions(): Regions { const r = {} as Regions; for (const id of REGION_IDS) r[id] = { ...BASE[id] }; return r; }
@@ -19,6 +20,7 @@ export function sanitizeRegions(raw: unknown): Regions {
 /** Área de um ponto do mundo. B = metade do lado do bairro central. */
 export function regionAt(x: number, z: number, B = 112): RegionId {
   if (z < -B - 2) return 'morro';
+  if (x < -B) return 'aurora'; // v0.7.5: Estrada da Aurora e Jardim Aurora (oeste)
   if (z > B) return 'industrial';
   if (x > B) return 'porto'; // v0.7.3: a Orla do Porto (setor a leste) conta como Beira-Porto
   return z < 0 ? (x < 0 ? 'centro' : 'vila_nova') : (x < 0 ? 'jardim' : 'porto');

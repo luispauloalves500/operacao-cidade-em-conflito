@@ -51,7 +51,7 @@ export class Tactical {
   get morroOp(): MorroOp | null { return this.occ instanceof MorroOp ? this.occ : null; }
   /** Grade de navegação ativa: a do morro quando o jogador está nele. */
   navFor(x: number, z: number): NavGrid { return this.g.morro.inZone(x, z, -2) ? this.g.morro.nav : this.nav; }
-  get bounds(): number { const p = this.g.player.pos; return this.morroOp || this.g.morro.inZone(p.x, p.z, 8) || this.g.sectors?.inZone(p.x, p.z, 8) || this.g.porto?.inZone(p.x, p.z, 8) ? 400 : this.g.net.bounds - 3; }
+  get bounds(): number { const p = this.g.player.pos; return this.morroOp || this.g.morro.inZone(p.x, p.z, 8) || this.g.sectors?.inZone(p.x, p.z, 8) || this.g.porto?.inZone(p.x, p.z, 8) || this.g.aurora?.inZone(p.x, p.z, 8) ? 400 : this.g.net.bounds - 3; }
   constructor(private g: Game) { this.loadout = loadLoadout(); }
 
   init(): void {

@@ -40,7 +40,7 @@ export class District {
   shadowProxy!: THREE.Mesh;
   farMat!: THREE.MeshStandardMaterial;
 
-  constructor(readonly layout: Layout, private tex: CityTextures, preset: GraphicsPreset, opts: { openSouth?: boolean; openEast?: boolean } = {}) {
+  constructor(readonly layout: Layout, private tex: CityTextures, preset: GraphicsPreset, opts: { openSouth?: boolean; openEast?: boolean; westGap?: [number, number] } = {}) {
     const std = (o: THREE.MeshStandardMaterialParameters) => { const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...o }); this.materials.push(m); return m; };
     const ns = new THREE.Vector2(0.6, 0.6);
     const M = {
@@ -103,7 +103,7 @@ export class District {
     // v0.7.3: a abertura acompanha a largura da rua (a estrada do morro continua com a mesma largura, + calçadas de 1,3 m)
     const rr = layout.roads[2]; const rx = (rr.x0 + rr.x1) / 2; const gw = (rr.x1 - rr.x0) / 2 + 1.3; this.northGap = [rx - gw, rx + gw];
     col.addRect(-B - 5, -B - 5, rx - gw, -E, 0, 30, 'limite'); col.addRect(rx + gw, -B - 5, B + 5, -E, 0, 30, 'limite'); if (!opts.openSouth) col.addRect(-B - 5, E, B + 5, B + 5, 0, 30, 'limite'); // CP07: sul aberto para o Setor Industrial (streaming)
-    col.addRect(-B - 5, -B - 5, -E, B + 5, 0, 30, 'limite'); if (!opts.openEast) col.addRect(E, -B - 5, B + 5, B + 5, 0, 30, 'limite'); // v0.7.3: leste aberto para a Orla do Porto
+    if (opts.westGap) { col.addRect(-B - 5, -B - 5, -E, opts.westGap[0], 0, 30, 'limite'); col.addRect(-B - 5, opts.westGap[1], -E, B + 5, 0, 30, 'limite'); } else col.addRect(-B - 5, -B - 5, -E, B + 5, 0, 30, 'limite'); // v0.7.5: abertura oeste para a Estrada da Aurora if (!opts.openEast) col.addRect(E, -B - 5, B + 5, B + 5, 0, 30, 'limite'); // v0.7.3: leste aberto para a Orla do Porto
 
     // malhas por setor
     const farMat = this.farMat = std({ ...farTexture(), vertexColors: true, roughness: 0.95 }) as THREE.MeshStandardMaterial; farMat.name = 'impostor';
@@ -479,7 +479,7 @@ export function lodFarDistance(p: GraphicsPreset): number { return Math.round(p.
 function farFlat(b: GeoBuilder): void { const n = b.vertexCount; for (let i = Math.max(0, n - 24); i < n; i++) { b.uv[i * 2] = 0.04; b.uv[i * 2 + 1] = 0.04; } }
 /** v0.7.4 — impostor do prédio: caixa única com textura de janelas (1 vão de 3,2 m × 1 andar por repetição) tingida por vértice,
  *  laje mais escura; + caixa no proxy de sombra. ~12 triângulos por prédio (o completo tem centenas). */
-function farBuilding(bd: Building, far: GeoBuilder, sh: GeoBuilder): void {
+export function farBuilding(bd: Building, far: GeoBuilder, sh: GeoBuilder): void {
   const y0 = SIDEWALK_H, top = y0 + bd.floors * FLOOR_H;
   const c = new THREE.Color(bd.style === 'tijolo' ? 0xa86a4a : bd.color).multiplyScalar(0.92);
   const w = bd.x1 - bd.x0, d = bd.z1 - bd.z0; const nu = (L: number) => Math.max(1, Math.round(L / 3.2));
