@@ -3,7 +3,7 @@
 FPS policial tático em mundo aberto na cidade fictícia de Santa Guanabara. Three.js + TypeScript + Vite, build estático no GitHub Pages.
 
 - **Jogar:** https://luispauloalves500.github.io/operacao-cidade-em-conflito/
-- **GDD:** [docs/GDD.md](docs/GDD.md) · **Versão atual:** [docs/v0.7.4.md](docs/v0.7.4.md) — LOD unificado (impostores, sombra por proxy), pessoas e fardas novas (UOE × PM), 6 carrocerias com luzes e trânsito entre os setores (anteriores: [v0.7.3](docs/v0.7.3.md), [v0.7.2](docs/v0.7.2.md)) · **Checkpoint:** [docs/CP07.md](docs/CP07.md) (anteriores: [CP06](docs/CP06.md), [CP05](docs/CP05.md), [CP04](docs/CP04.md), [CP03](docs/CP03.md), [CP02](docs/CP02.md), [CP01](docs/CP01.md))
+- **GDD:** [docs/GDD.md](docs/GDD.md) · **Versão atual:** [docs/v0.7.5.md](docs/v0.7.5.md) — bairro afastado **Jardim Aurora** a oeste, ligado pela Estrada da Aurora (conjunto habitacional, praça da caixa d'água, quadra, 3 interiores, trânsito/pedestres próprios, 7ª região e marcos para o CP08) (anteriores: [v0.7.4](docs/v0.7.4.md), [v0.7.3](docs/v0.7.3.md)) · **Checkpoint:** [docs/CP07.md](docs/CP07.md) (anteriores: [CP06](docs/CP06.md), [CP05](docs/CP05.md), [CP04](docs/CP04.md), [CP03](docs/CP03.md), [CP02](docs/CP02.md), [CP01](docs/CP01.md))
 
 ## Controles
 | Ação | Teclado/mouse | Gamepad |
