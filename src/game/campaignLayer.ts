@@ -150,7 +150,9 @@ export class CampaignLayer {
     const g = this.g, st = this.stage; if (!this.m || !st) return 'none';
     if (this.scene) { this.endScene(); return 'scene'; }
     const o = g.tac.occ; const live = o.phase === 'dispatch' || o.phase === 'onsite';
-    if (live && (o.suspects.length || o.victims.length || o.evidence.length)) {
+    if (live && o.kind === 'perseguicao' && !o.carStopped) { g.tac.debugStopChase(); if (!o.carStopped) return 'chase'; }
+    const pending = o.suspects.some((q) => !['cuffed', 'down', 'escaped', 'released'].includes(q.state)) || o.victimsPending > 0 || o.evidencePending > 0;
+    if (live && pending) {
       const c = g.tac.center(); if (g.mode === 'car') g.exitCar(true); Object.assign(g.player.pos, { x: c.x + o.site.nx * 3, y: g.district.collision.groundAt(c.x, c.z, 0.35, 1), z: c.z + o.site.nz * 3 });
       o.phase = 'onsite'; for (const q of o.suspects) { if (!['cuffed', 'down', 'escaped', 'released'].includes(q.state)) { q.state = 'cuffed'; (q as { frisk?: string }).frisk = 'done'; } }
       for (const v of o.victims) v.attended = true; for (const e of o.evidence) e.secured = true; return 'occ';

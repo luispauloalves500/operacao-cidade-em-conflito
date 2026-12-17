@@ -563,6 +563,8 @@ export class Tactical {
     if (!this.flee || this.occ.kind !== 'perseguicao' || !this.active) return;
     const ev = this.flee.rammed(nx, nz, speed); if (ev.length) this.stats.rams++; this.onFlee(ev);
   }
+  /** Testes/smoke: o fugitivo para (como após um PIT bem-sucedido). */
+  debugStopChase(): void { const f = this.flee; if (!f || this.occ.carStopped) return; f.v.vx = 0; f.v.vz = 0; this.onFlee([{ type: 'stopped', reason: 'dano' } as FleeEvent]); }
   private onFlee(ev: FleeEvent[]): void {
     const g = this.g, o = this.occ, f = this.flee!;
     for (const e of ev) {
