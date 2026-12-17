@@ -1140,7 +1140,7 @@ try {
   await frames(1); await page.screenshot({ path: SHOTS + 'cp09-espingarda-cqb-industrial.png' });
   check('CP09: Invasão no Setor Industrial (Depósito/Oficina, atiradores lá dentro) — espingarda M12 dispara 8 chumbos e derruba de perto', /Industrial/.test(ind.name) && ind.weapon === 'm12' && ind.pellets === 8 && ind.hits >= 4 && (ind.state === 'down' || ind.hp <= 40) && ind.region === 'industrial' && ind.inside, JSON.stringify(ind));
   // Jardim Aurora (praça da caixa d'água)
-  await page.keyboard.press('Escape'); await frames(3); await pk9('confronto'); await pk9('ff_aurora'); await frames(10);
+  for (let k = 0; k < 3; k++) { if (await E9(() => /Aurora/.test(window.__occ.tac.occ?.name ?? ''))) break; if (await E9(() => window.__occ.state !== 'playing')) { await E9(() => window.__occ.resumeGame()); await frames(3); } await page.keyboard.press('Escape'); await frames(5); await pk9('confronto'); await pk9('ff_aurora'); await frames(10); } // v1.0.0: repete se o Esc/menu falhar
   const au = await E9(() => { const g = window.__occ, o = g.tac.occ; for (let j = 0; j < 6; j++) { g.stepSim(0.1); g.tac.vitals.hp = Math.max(g.tac.vitals.hp, 80); } return { name: o.name, region: g.world.regionAt(o.sx ?? o.suspects[0].x, o.sz ?? o.suspects[0].z), n: o.suspects.length, fight: o.suspects.filter((s) => s.state === 'fight').length, dPraca: Math.round(Math.hypot(o.site.x + 328, o.site.z - 11)) }; });
   await samp9(); await page.screenshot({ path: SHOTS + 'cp09-cerco-aurora.png' });
   check('CP09: Cerco no Jardim Aurora (perto da praça da caixa d\'água) com atiradores em combate', /Aurora/.test(au.name) && au.region === 'aurora' && au.n >= 4 && au.fight >= 2 && au.dPraca < 60, JSON.stringify(au));
@@ -1245,7 +1245,7 @@ try {
   const shot1 = async (name) => { await frames(2); await samp1(); await page.screenshot({ path: SHOTS + name }); await E1(() => { window.__occ.debugFreeze = false; }); };
   await E1(() => { const w = window.__occ.world; w.events = false; w.eventT = -1; });
   if (await E1(() => window.__occ.state !== 'playing')) { await E1(() => window.__occ.resumeGame()); await frames(3); }
-  await page.keyboard.press('Escape'); await frames(3); await pk1('confronto'); await pk1('ff_industrial'); await frames(8);
+  for (let k = 0; k < 3; k++) { if (await E1(() => /Industrial/.test(window.__occ.tac.occ?.name ?? '') && window.__occ.firefight.active)) break; if (await E1(() => window.__occ.state !== 'playing')) { await E1(() => window.__occ.resumeGame()); await frames(3); } await page.keyboard.press('Escape'); await frames(5); await pk1('confronto'); await pk1('ff_industrial'); await frames(8); }
   const v0 = await E1(() => { const g = window.__occ, f = g.firefight, o = g.tac.occ; g.tac.vitals.hp = 100; const r0 = f.stats.routed;
     for (const s of o.suspects) { s.state = 'down'; s.pose = 'down'; s.hasWeapon = false; s.armed = false; } g.stepSim(0.05); g.stepSim(0.05);
     const c = f.car, r = f.lastRoute, segs = g.roadSegs();
