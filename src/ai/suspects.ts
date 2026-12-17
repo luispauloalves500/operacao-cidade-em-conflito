@@ -7,7 +7,7 @@ import { type Actor, type Target, EYE, los, findCover, complianceChance, moveAct
 export type SuspectState = 'idle' | 'alert' | 'fight' | 'flee' | 'surrender' | 'kneel' | 'stunned' | 'cuffed' | 'down' | 'escaped' | 'released';
 /** Resultado da revista (abordagem, CP04). */
 export type Frisk = 'none' | 'clean' | 'contraband';
-export interface Suspect extends Actor { /** CP09 */ flanks?: number;
+export interface Suspect extends Actor { /** CP09 */ flanks?: number; coverUses?: number;
   state: SuspectState; aggression: number; hasWeapon: boolean; anchorX: number; anchorZ: number;
   timer: number; reaction: number; shotCd: number; yells: number; cover: { x: number; z: number } | null; coverT: number;
   /** A equipe não atira por conta própria (ex.: dono do morro acuado — a decisão captura × neutralização é do jogador). */
@@ -118,7 +118,7 @@ export function updateSuspect(s: Suspect, dt: number, ctx: SuspectCtx, out: Susp
       if ((!s.cover || s.coverT <= 0)) {
         // CP09: flanqueio — às vezes troca de cobertura para um ponto lateral em relação ao alvo (ângulo novo de tiro)
         const fl = ctx.act && s.cover && roll(ctx.rng, ctx.act.flank) ? flankPoint(s, any.t, ctx.rng.next() < 0.5 ? -1 : 1) : null;
-        s.cover = (fl && findCover(ctx.world, fl.x, fl.z, any.t.x, any.t.z, 5, s.y, any.t.y)) || findCover(ctx.world, s.x, s.z, any.t.x, any.t.z, 7, s.y, any.t.y); s.coverT = (4 + ctx.rng.next() * 2) / (ctx.act?.aggr ?? 1); if (fl) s.flanks = (s.flanks ?? 0) + 1;
+        s.cover = (fl && findCover(ctx.world, fl.x, fl.z, any.t.x, any.t.z, 5, s.y, any.t.y)) || findCover(ctx.world, s.x, s.z, any.t.x, any.t.z, 7, s.y, any.t.y); s.coverT = (4 + ctx.rng.next() * 2) / (ctx.act?.aggr ?? 1); if (fl) s.flanks = (s.flanks ?? 0) + 1; if (s.cover) s.coverUses = (s.coverUses ?? 0) + 1;
       }
       const c = s.cover; const dc = c ? Math.hypot(c.x - s.x, c.z - s.z) : 0;
       if (c && dc > 0.35) {

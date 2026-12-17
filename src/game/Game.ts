@@ -467,6 +467,7 @@ export class Game {
     const ty = pl.pos.y; if (!Number.isFinite(this.camY) || Math.abs(ty - this.camY) > 1.2 || !pl.grounded) this.camY = ty; else this.camY += (ty - this.camY) * Math.min(1, dt * 16); // degraus: sobe suave
     cam.position.set(pl.pos.x, this.camY + pl.eye + bobY - pl.landKick, pl.pos.z);
     cam.rotation.set(0, 0, 0, 'YXZ'); cam.rotation.y = pl.yaw; cam.rotation.x = pl.pitch; cam.rotation.z = bobX * 0.15 * (s.headBob ? 1 : 0);
+    if (this.camPunch > 0.001) { const k = this.camPunch * this.camPunch; cam.rotation.x += k * 0.035; cam.rotation.z += Math.sin(this.now * 0.09) * k * 0.025; this.camPunch = Math.max(0, this.camPunch - dt * 4); } // CP09: soco de câmera (tiro pesado / dano)
     cam.translateX(bobX);
     const fov = this.hFovToV(s.fov) * (1 - this.aim * (1 - this.weapon.def.adsFov)) * (pl.sprinting ? 1.04 : 1);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }

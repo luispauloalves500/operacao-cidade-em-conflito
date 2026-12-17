@@ -1080,6 +1080,74 @@ try {
   console.log('CP08', JSON.stringify(playInfo.cp08));
   if (await E8(() => window.__occ.state !== 'playing')) { await E8(() => window.__occ.resumeGame()); await frames(3); }
   }
+  // ===== CP09: combate FPS — espingarda, headshot/hitmarker, indicador de dano, traçantes/clarões em pool, IA (cobertura/flanqueio), confrontos e Confronto aberto =====
+  {
+  const E9 = (fn, a) => page.evaluate(fn, a); const pk9 = async (id) => { await E9((id) => window.__occ.menu.nav.focusId(id), id); await page.keyboard.press('Enter'); await frames(5); };
+  const bud9 = { dc: 0, tri: 0 }; const samp9 = async () => { const b = await E9(() => ({ dc: window.__occ.renderer.info.render.calls, tri: window.__occ.renderer.info.render.triangles })); bud9.dc = Math.max(bud9.dc, b.dc); bud9.tri = Math.max(bud9.tri, b.tri); };
+  await E9(() => { const w = window.__occ.world; w.events = false; w.eventT = -1; });
+  // menu de pausa → Confronto aberto → Orla do Porto
+  await page.keyboard.press('Escape'); await frames(3);
+  const pr9 = await E9(() => window.__occ.menu.rows.map((r) => r.id)); const mainR9 = await E9(() => window.__occ.menu['cb'].mainExtra().map((r) => r.id));
+  await pk9('confronto'); const ffm = await E9(() => ({ scr: window.__occ.menu.screen, h2: document.querySelector('#menu h2')?.textContent, ids: window.__occ.menu.rows.map((r) => r.id).join() }));
+  await page.screenshot({ path: SHOTS + 'cp09-confronto-menu.png' });
+  check('CP09: "Confronto aberto" no menu principal e na pausa (Orla, Setor Industrial, Jardim Aurora)', pr9.includes('confronto') && mainR9.includes('confronto') && /Confronto aberto/.test(ffm.h2) && ffm.ids === 'ff_orla,ff_industrial,ff_aurora,back', JSON.stringify({ pr9, mainR9, ffm }));
+  await pk9('ff_orla'); await frames(10);
+  const fo = await E9(() => { const g = window.__occ, f = g.firefight, o = g.tac.occ; return { state: g.state, active: f.active, name: o.name, phase: o.phase, n: o.suspects.length, armed: o.suspects.filter((s) => s.hasWeapon).length, fight: o.suspects.filter((s) => s.state === 'fight').length, region: g.world.regionAt(o.sx ?? o.suspects[0].x, o.sz ?? o.suspects[0].z), wave: f.wave, waves: f.waves }; });
+  check('CP09: Confronto aberto em 1 clique — Orla do Porto, atiradores armados em combate imediato (onda 1/3)', fo.state === 'playing' && fo.active && /Orla/.test(fo.name) && fo.phase === 'onsite' && fo.n >= 4 && fo.armed === fo.n && fo.fight === fo.n && fo.region === 'porto' && fo.wave === 1 && fo.waves === 3, JSON.stringify(fo));
+  // troca de tiro de verdade: deixa a simulação correr (suspeitos x jogador e equipe), mede traçantes/clarões e orçamento
+  await E9(() => { const g = window.__occ; g.tac.vitals.hp = 100; g.tac.vitals.revive?.(100); g.godMode9 = true; });
+  let fx9 = { tr: 0, fl: 0 }; const tr0 = await E9(() => ({ t: window.__occ.fx.tracersFired, f: window.__occ.fx.flashesFired }));
+  for (let k = 0; k < 10; k++) { const r = await E9(() => { const g = window.__occ; for (let j = 0; j < 4; j++) { g.stepSim(0.1); g.tac.vitals.hp = Math.max(g.tac.vitals.hp, 80); } const o = g.tac.occ; const s = o.suspects.find((q) => q.state === 'fight'); if (s) g.lookAtPoint(s.x, s.y + 1.2, s.z); return { tr: g.fx.activeTracers, fl: g.fx.activeFlashes }; }); fx9.tr = Math.max(fx9.tr, r.tr); fx9.fl = Math.max(fx9.fl, r.fl); await frames(2); await samp9(); if (k === 5) await page.screenshot({ path: SHOTS + 'cp09-tiroteio-orla.png' }); }
+  const tr1 = await E9(() => ({ t: window.__occ.fx.tracersFired, f: window.__occ.fx.flashesFired, cover: window.__occ.tac.occ.suspects.reduce((a, s) => a + (s.coverUses ?? 0), 0), flanks: window.__occ.tac.occ.suspects.reduce((a, s) => a + (s.flanks ?? 0), 0), fxObjs: window.__occ.fx.group.children.length }));
+  check('CP09: troca de tiro com traçantes e clarões de cano (dos dois lados) em pool; suspeitos usam cobertura', tr1.t - tr0.t >= 6 && tr1.f - tr0.f >= 6 && tr1.cover + tr1.flanks >= 1 && tr1.fxObjs <= 6, JSON.stringify({ tr0, tr1, fx9 }));
+  // headshot e hitmarker (pistola) / acerto no corpo
+  const hs = await E9(() => { const g = window.__occ; g.setWeapons(['pt9', 'm12']); const o = g.tac.occ; const s = o.suspects.find((q) => q.state === 'fight' || q.state === 'alert'); if (!s) return null; s.vitals.hp = 100; s.vitals.armor = 0;
+    const p = g.player.pos; const dx = p.x - s.x, dz = p.z - s.z, d = Math.hypot(dx, dz) || 1; Object.assign(p, { x: s.x + dx / d * 6, z: s.z + dz / d * 6 }); g.stepSim(0.02);
+    const c0 = { ...g.hud.hitCount }; g.player.pitch = 0; s.pose = 'aim'; g.lookAtPoint(s.x, s.y + 1.6 * s.height, s.z); g['updateCamera'](0); g.spreadMul = 0; g.aim = 1; g.weapon.mag = 15; g.fire(); const head = g.shotHits.head + g.shotHits.kill; const k1 = g.hud.hitKind;
+    s.vitals.hp = 100; s.pose = 'aim'; g.lookAtPoint(s.x, s.y + 0.8, s.z); g['updateCamera'](0); g.fire(); const body = g.shotHits.body; const k2 = g.hud.hitKind; g.spreadMul = 1; g.aim = 0;
+    return { head, k1, body, k2, c0, c1: { ...g.hud.hitCount }, hp: s.vitals.hp, cls: document.getElementById('hit')?.className }; });
+  await frames(1); await page.screenshot({ path: SHOTS + 'cp09-headshot-hitmarker.png' });
+  check('CP09: headshot detectado (hitmarker vermelho/dourado) e acerto no corpo (hitmarker branco)', !!hs && hs.head >= 1 && (hs.k1 === 'head' || hs.k1 === 'kill') && hs.body >= 1 && (hs.k2 === 'body' || hs.k2 === 'kill'), JSON.stringify(hs));
+  // indicador de dano direcional: tiro vindo de trás e da direita
+  const dd = await E9(() => { const g = window.__occ, t = g.tac; const o = t.occ; const s = o.suspects.find((q) => q.active) ?? o.suspects[0]; const p = g.player.pos; const n0 = g.hud.dmgCount;
+    g.player.yaw = 0; const sx = s.x, sz = s.z; s.x = p.x + 8; s.z = p.z; s.hasWeapon = true; // à direita (yaw 0 olha para −z → direita = +x)
+    t.handleSuspectEvent({ type: 'shot', s, target: { id: 0, x: p.x, y: p.y, z: p.z, alive: true, crouch: false, moving: false, isPlayer: true }, hit: true, dmg: 1 });
+    const a = g.hud.lastDmg; s.x = sx; s.z = sz; return { n: g.hud.dmgCount - n0, a, act: g.hud.dmgActive, punch: g.camPunch }; });
+  await frames(2); await page.screenshot({ path: SHOTS + 'cp09-indicador-dano.png' });
+  check('CP09: indicador de dano direcional aponta para o atirador (à direita ≈ +90°) e soco de câmera', dd.n === 1 && dd.act >= 1 && Math.abs(dd.a - Math.PI / 2) < 0.2 && dd.punch > 0, JSON.stringify(dd));
+  // ondas: neutraliza a onda 1 → reforços (onda 2)
+  const wv = await E9(() => { const g = window.__occ, f = g.firefight, o = g.tac.occ; const w0 = f.wave; const n1 = o.suspects.length; for (const s of o.suspects) { s.state = 'down'; s.pose = 'down'; s.hasWeapon = false; s.armed = false; } g.stepSim(0.05); g.stepSim(0.05); return { w0, n1, n2: o.suspects.length, wave: f.wave, fight: o.suspects.filter((s) => s.state === 'fight').length, phase: o.phase }; });
+  check('CP09: onda resolvida → reforços armados chegam (onda 2) e o confronto continua', wv.wave === Math.min(3, wv.w0 + 1) && wv.wave >= 2 && wv.n2 > wv.n1 && wv.fight >= 4 && wv.phase === 'onsite', JSON.stringify(wv));
+  // Setor Industrial (Depósito) com espingarda em CQB
+  await page.keyboard.press('Escape'); await frames(3); await pk9('confronto'); await pk9('ff_industrial'); await frames(10);
+  await E9(() => { const g = window.__occ, o = g.tac.occ, f = o.site; Object.assign(g.player.pos, { x: f.x + f.nx * 2.5, y: 0.15, z: f.z + f.nz * 2.5 }); for (let j = 0; j < 10; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; } });
+  await frames(10); await E9(() => { const g = window.__occ; for (let j = 0; j < 5; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; } });
+  const ind = await E9(() => { const g = window.__occ, o = g.tac.occ; g.setWeapons(['pt9', 'm12']); g.switchWeapon?.(1); g.wi = 1; g.vm.setGun(g.tac.vmIndex(g.weapon.def));
+    const s = o.suspects[0]; s.vitals.hp = 100; s.state = 'fight'; const p = g.player.pos; const col = g.district.collision; let best = null;
+    for (const R of [3.2, 2.4, 1.8]) for (let k = 0; k < 24 && !best; k++) { const a = k / 24 * Math.PI * 2, dx = Math.cos(a), dz = Math.sin(a); if (!col.raycast({ x: s.x, y: s.y + 1.5, z: s.z }, { x: dx, y: 0, z: dz }, R + 0.6, (b) => b.maxY > s.y + 0.6 && b.tag !== 'limite')) best = { x: s.x + dx * R, z: s.z + dz * R }; }
+    Object.assign(p, best ?? { x: s.x + o.site.nx * 3.5, z: s.z + o.site.nz * 3.5 }); p.y = s.y; g.stepSim(0.02); s.pose = 'aim'; g.lookAtPoint(s.x, s.y + 1.0, s.z); g['updateCamera'](0); g.weapon.mag = 6; g.fire();
+    const inside = g.interiors.at(o.suspects[0].x, o.suspects[0].z) >= 0 || g.interiors.at(o.suspects[1].x, o.suspects[1].z) >= 0;
+    const cam = g.camera.position; const d = new window.__occ.camera.position.constructor(); g.camera.getWorldDirection(d); const ra = g.tac.rayActors(cam, d, 40); const wh = g.district.collision.raycast(cam, d, 40, (b) => b.tag !== 'limite');
+    return { dbg: { cam: [cam.x, cam.y, cam.z].map((v) => +v.toFixed(1)), s: [s.x, s.y, s.z].map((v) => +v.toFixed(1)), ra: ra ? +ra.t.toFixed(1) : null, wall: wh ? +wh.t.toFixed(1) : null, best }, name: o.name, weapon: g.weapon.def.id, pellets: g.shotHits.pellets, hits: g.shotHits.body + g.shotHits.head + g.shotHits.kill, hp: s.vitals.hp, state: s.state, region: g.world.regionAt(o.sx ?? s.x, o.sz ?? s.z), inside, site: o.site.name }; });
+  for (let k = 0; k < 4; k++) { await E9(() => { const g = window.__occ; for (let j = 0; j < 3; j++) { g.stepSim(0.1); g.tac.vitals.hp = Math.max(g.tac.vitals.hp, 80); } }); await frames(2); await samp9(); }
+  await E9(() => { const g = window.__occ, o = g.tac.occ; const s = o.suspects.find((q) => q.active && !['down', 'cuffed'].includes(q.state)); const p = g.player.pos; const f = o.site; if (s) { const dx = p.x - s.x, dz = p.z - s.z, d = Math.hypot(dx, dz) || 1; if (d > 9) Object.assign(p, { x: s.x + dx / d * 7, z: s.z + dz / d * 7 }); g.stepSim(0.02); g.lookAtPoint(s.x, s.y + 1.1, s.z); } else { Object.assign(p, { x: f.x + f.nx * 9, y: 0.15, z: f.z + f.nz * 9 }); g.stepSim(0.02); g.lookAtPoint(f.x, 1.5, f.z); } g['updateCamera'](0); g.weapon.mag = 6; g.fire(); });
+  await frames(1); await page.screenshot({ path: SHOTS + 'cp09-espingarda-cqb-industrial.png' });
+  check('CP09: Invasão no Setor Industrial (Depósito/Oficina, atiradores lá dentro) — espingarda M12 dispara 8 chumbos e derruba de perto', /Industrial/.test(ind.name) && ind.weapon === 'm12' && ind.pellets === 8 && ind.hits >= 4 && (ind.state === 'down' || ind.hp <= 40) && ind.region === 'industrial' && ind.inside, JSON.stringify(ind));
+  // Jardim Aurora (praça da caixa d'água)
+  await page.keyboard.press('Escape'); await frames(3); await pk9('confronto'); await pk9('ff_aurora'); await frames(10);
+  const au = await E9(() => { const g = window.__occ, o = g.tac.occ; for (let j = 0; j < 6; j++) { g.stepSim(0.1); g.tac.vitals.hp = Math.max(g.tac.vitals.hp, 80); } return { name: o.name, region: g.world.regionAt(o.sx ?? o.suspects[0].x, o.sz ?? o.suspects[0].z), n: o.suspects.length, fight: o.suspects.filter((s) => s.state === 'fight').length, dPraca: Math.round(Math.hypot(o.site.x + 328, o.site.z - 11)) }; });
+  await samp9(); await page.screenshot({ path: SHOTS + 'cp09-cerco-aurora.png' });
+  check('CP09: Cerco no Jardim Aurora (perto da praça da caixa d\'água) com atiradores em combate', /Aurora/.test(au.name) && au.region === 'aurora' && au.n >= 4 && au.fight >= 2 && au.dPraca < 60, JSON.stringify(au));
+  // intensidade: "intenso" deixa a IA mais agressiva (cadência e flanqueio) e põe confrontos na rotação da patrulha
+  const it9 = await E9(() => { const g = window.__occ; const s0 = g.tac.sctx(); const prev = g.settings.intensity; g.settings.intensity = 'intenso'; const s1 = g.tac.sctx(); g.settings.intensity = prev; return { base: s0.act ?? null, int: s1.act, row: !!g.menu }; });
+  check('CP09: intensidade de ação (Tático/Ação/Intenso) escala agressividade, cadência e flanqueio da IA', !!it9.int && it9.int.fireRate > 1.5 && it9.int.flank > 0.5 && it9.int.aggr > 1.5, JSON.stringify(it9));
+  check('CP09: ≤ 250 draw calls e ≤ 350 mil triângulos durante os tiroteios (traçantes/clarões/partículas em pool)', bud9.dc <= 250 && bud9.tri <= 350000, JSON.stringify(bud9));
+  // volta à patrulha com o equipamento original
+  await E9(() => { const g = window.__occ; g.godMode9 = false; g.firefight.active = false; g.tac.clearOcc(); g.tac.backToPatrol(8); g.setWeapons(['pt9', 'sm7', 'et1']); g.world.events = false; g.world.paused = true; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); });
+  playInfo.cp09 = { fo, tr1, fx9, hs, dd, wv, ind, au, it9, bud9 };
+  console.log('CP09', JSON.stringify(playInfo.cp09));
+  if (await E9(() => window.__occ.state !== 'playing')) { await E9(() => window.__occ.resumeGame()); await frames(3); }
+  }
   // pausa
   await page.keyboard.press('Escape'); await frames(3);
   check('Esc pausa o jogo (pausa real)', await page.evaluate(() => window.__occ.state === 'paused' && window.__occ.menu.screen === 'pause'));

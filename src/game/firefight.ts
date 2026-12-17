@@ -30,7 +30,7 @@ export class FirefightLayer {
   /** Fachada do confronto: cais da Orla (prédio mais perto da água), Depósito/Oficina do Setor Industrial, prédio da praça do Jardim Aurora. */
   siteFor(k: FFSite, alt = 0): Incident {
     const g = this.g;
-    if (k === 'industrial') { const it = g.sectors?.exp.interiors ?? []; const q = it.find((x) => x.kind === (alt % 2 ? 'oficina' : 'deposito')) ?? it[0]; if (q) { const i = g.interiors.plans.findIndex((p) => p.b === q.b); return i >= 0 ? g.world.interiorSite(i) : facadeOf(q.b, q.name); } }
+    if (k === 'industrial') { const it = g.sectors?.exp.interiors ?? []; const q = it.find((x) => x.kind === (alt % 2 ? 'oficina' : 'deposito')) ?? it[0]; if (q) { const i = g.interiors.plans.findIndex((p) => p.b === q.b || p.name === q.name); return i >= 0 ? g.world.interiorSite(i) : facadeOf(q.b, q.name); } }
     if (k === 'orla') { const bs = g.porto?.exp.sectors.flatMap((s) => s.buildings) ?? []; let best = bs[0]; for (const b of bs) if (b.x1 > (best?.x1 ?? -1e9) && Math.abs((b.z0 + b.z1) / 2) < 60) best = b; if (best) return facadeOf(best, 'CAIS DO PORTO'); }
     if (k === 'aurora') { const bs = g.aurora?.exp.sectors.flatMap((s) => s.buildings) ?? []; let best = bs[0], bd = 1e9; for (const b of bs) { const d = Math.hypot((b.x0 + b.x1) / 2 + 328, (b.z0 + b.z1) / 2 - 11); if (d < bd && d > 8) { bd = d; best = b; } } if (best) return facadeOf(best, 'PRAÇA DA CAIXA D\'ÁGUA'); }
     return { ...g.layout.incident };
@@ -49,16 +49,20 @@ export class FirefightLayer {
     const f = this.siteFor(k, this.stats.started); const mul = intensityParams(g.settings.intensity).reinforce; this.waves = quick ? 3 : 2;
     const o = new ScriptedOcc({ name: FF_NAME[k], site: f, seed: 9000 + this.stats.started, arriveR: quick ? 1e6 : 45, goText: `Confronto armado — ${f.name}. Ligue a sirene e vá com a equipe.`, suspects: waveSpec(k, 1, mul), failOnEscape: false,
       secured: (oc) => this.wave >= this.waves && oc.suspects.every((s) => s.state === 'cuffed' || s.state === 'down' || s.state === 'escaped' || s.state === 'released') && oc.evidencePending === 0 }, SIDEWALK_H);
+    // Depósito/Oficina: dois atiradores lá dentro (CQB), nos pontos do interior
+    const ins = (f as Incident & { inside?: [number, number][] }).inside; if (k === 'industrial' && ins) { o.spec.suspects = o.spec.suspects.map((d, i) => (i < 2 && ins[i] ? { ...d, at: { o: ins[i][0], t: ins[i][1] } } : d)); o.reset(); }
     this.o = o; this.attempt = o.attempt; this.active = true;
     if (t.morroOp) t.sp.end();
     if (quick) {
       g.useVehicle('viatura'); if (g.mode === 'car') g.exitCar(true);
       const px = f.x + f.nx * 22, pz = f.z + f.nz * 22; Object.assign(g.player.pos, { x: px, y: g.district.collision.groundAt(px, pz, 0.35, 1) || SIDEWALK_H, z: pz }); g.lookAtPoint(f.x, 1.4, f.z);
-      g.respawnAtBase(); t.startScripted(o); o.phase = 'onsite'; for (const s of o.suspects) { s.state = 'fight'; s.shotCd = 1.2 + Math.random(); }
-      g.startCampaignPlay(); g.hud.toast(`${FF_NAME[k].toUpperCase()}<br><small>Onda 1/${this.waves} · ${o.suspects.length} atiradores · cobertura!</small>`, 3);
+      g.respawnAtBase(); t.reset(); t.startScripted(o); o.phase = 'onsite'; for (const s of o.suspects) { s.state = 'fight'; s.shotCd = 1.2 + Math.random(); }
+      g.startCampaignPlay(); Object.assign(g.player.pos, { x: px, y: g.district.collision.groundAt(px, pz, 0.35, 1) || SIDEWALK_H, z: pz }); g.lookAtPoint(f.x, 1.4, f.z); this.squadHere(); g.hud.toast(`${FF_NAME[k].toUpperCase()}<br><small>Onda 1/${this.waves} · ${o.suspects.length} atiradores · cobertura!</small>`, 3);
     } else { t.startScripted(o); }
     g.sfx.radio(); return o;
   }
+  /** Equipe ao lado do jogador (sem o respawnAtBase, que leva ao batalhão). */
+  private squadHere(): void { const g = this.g, p = g.player.pos; g.tac.vitals.revive(100); g.tac.squad.resetTrail(p.x, p.z); for (const b of g.tac.squad.bots) { b.vitals.revive(100); b.state = 'idle'; b.active = true; b.x = p.x + (b.slot - 1) * 1.6 - g.tac.occ.site.nz * 0; b.z = p.z + 2 + b.slot * 0.6; b.y = p.y; } }
   get alive(): number { return this.o ? this.o.suspects.filter((s) => s.active && !['cuffed', 'down', 'escaped', 'released', 'kneel', 'surrender'].includes(s.state)).length : 0; }
   update(): void {
     if (!this.active) return; const g = this.g, o = this.o!;

@@ -128,11 +128,11 @@ export class Hud {
   hitKind = ''; hitCount = { body: 0, head: 0, kill: 0 };
   hitmarker(kind: 'body' | 'head' | 'kill' = 'body'): void { this.hitEl.classList.remove('head', 'kill'); if (kind !== 'body') this.hitEl.classList.add(kind); this.hitEl.classList.add('on'); this.hitT = kind === 'body' ? 0.12 : 0.25; this.hitKind = kind; this.hitCount[kind]++; }
   /** CP09: arco vermelho apontando para quem atirou (ângulo relativo à visão; 0 = à frente). */
-  dmgArcs: { el: HTMLElement; t: number; a: number }[] = []; dmgCount = 0;
+  dmgArcs: { el: HTMLElement; t: number; a: number }[] = []; dmgCount = 0; lastDmg = 0;
   damageFrom(angle: number): void {
     const root = document.getElementById('dmgdir'); if (!root) return; let d = this.dmgArcs.find((x) => x.t <= 0);
     if (!d) { if (this.dmgArcs.length >= 4) d = this.dmgArcs[0]; else { const el = document.createElement('i'); root.appendChild(el); d = { el, t: 0, a: 0 }; this.dmgArcs.push(d); } }
-    d.t = 1.1; d.a = angle; d.el.style.transform = `rotate(${(angle * 180) / Math.PI}deg)`; d.el.style.opacity = '1'; this.dmgCount++;
+    d.t = 1.1; d.a = angle; this.lastDmg = angle; d.el.style.transform = `rotate(${(angle * 180) / Math.PI}deg)`; d.el.style.opacity = '1'; this.dmgCount++;
   }
   get dmgActive(): number { return this.dmgArcs.filter((d) => d.t > 0).length; }
   toast(text: string, secs = 2.5): void { this.toastEl.innerHTML = text; this.toastEl.classList.add('on'); this.toastT = secs; }
