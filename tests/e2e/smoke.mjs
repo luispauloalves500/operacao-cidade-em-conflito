@@ -1191,7 +1191,7 @@ try {
   const rl = await E10(() => { const g = window.__occ, w = g.weapon; w.mag = 2; w.reserve = 20; const t0 = w.shellsLoaded; w.startReload(g.now); const seen = []; let vis = false, maxY = -1;
     for (let j = 0; j < 30; j++) { g.stepSim(0.05); seen.push(w.mag); if (g.vm.anim.shellVis) { vis = true; maxY = Math.max(maxY, g.vm.anim.shellY); } if (j === 14) window.__shotNow = true; if (w.mag >= 4) break; }
     return { seen, loaded: w.shellsLoaded - t0, phase: w.phase, vis, maxY, mag: w.mag }; });
-  await E10(() => { const g = window.__occ, w = g.weapon; if (w.phase !== 'reloading') { w.mag = Math.min(w.mag, 3); w.startReload(g.now); } for (let j = 0; j < 30; j++) { g.stepSim(0.02); if (g.vm.anim.shellVis && g.vm.anim.shellY > -0.06) break; } g.player.pitch = -0.15; g['updateCamera'](0); });
+  await E10(() => { const g = window.__occ, w = g.weapon; if (w.phase !== 'reloading') { w.mag = Math.min(w.mag, 3); w.startReload(g.now); } for (let j = 0; j < 30; j++) { g.stepSim(0.02); if (g.vm.anim.shellVis && g.vm.anim.shellY > -0.045) break; } g.player.pitch = -0.15; g['updateCamera'](0); });
   await frames(1); await page.screenshot({ path: SHOTS + 'cp10-m12-recarga-cartucho.png' });
   const intr = await E10(() => { const g = window.__occ, w = g.weapon; const m0 = w.mag, i0 = w.interrupted; w.trigger(g.now, false); const r = w.trigger(g.now + 1, true); if (r === 'fired') g.fire(); w.trigger(g.now, false); return { r, m0, mag: w.mag, phase: w.phase, interrupted: w.interrupted - i0 }; });
   check('CP10: M12 — bombeamento visível na telha depois do tiro', m12.id === 'm12' && m12.maxZ > 0.04 && m12.pumps >= 1, JSON.stringify(m12));

@@ -49,9 +49,10 @@ export class ViewModel {
       const b = new THREE.Mesh(bm, M.dark); b.rotation.x = Math.PI / 2; b.position.set(0, 0.012, -0.36); const t = new THREE.Mesh(tm, M.metal); t.rotation.x = Math.PI / 2; t.position.set(0, -0.016, -0.31);
       const pu = new THREE.Mesh(pm, M.poly); pu.rotation.x = Math.PI / 2; pu.position.set(0, -0.012, -0.27); sg.root.add(b, t, pu); sg.muzzle.position.z -= 0.06;
       // CP10: cartucho (vermelho, base de latão) que sobe até a janela de alimentação na recarga cartucho a cartucho
-      const shell = new THREE.Group(); const red = std(0xb3241c, 0.5, 0.1), brass = std(0xc9a13b, 0.3, 0.8); this.mats.push(red, brass);
-      const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.05, 10), red); const base = new THREE.Mesh(new THREE.CylinderGeometry(0.0102, 0.0102, 0.012, 10), brass); base.position.y = -0.028; shell.add(hull, base);
-      shell.rotation.x = Math.PI / 2; shell.position.set(0, -0.09, -0.16); shell.visible = false; sg.root.add(shell);
+      const shell = new THREE.Group(); const red = new THREE.MeshBasicMaterial({ color: 0xd8322a }), brass = new THREE.MeshBasicMaterial({ color: 0xd9ad45 }); // sem luz: o cartucho fica legível junto à arma this.mats.push(red, brass);
+      const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.056, 10), red); const base = new THREE.Mesh(new THREE.CylinderGeometry(0.0118, 0.0118, 0.013, 10), brass); base.position.y = -0.03; shell.add(hull, base);
+      shell.rotation.set(Math.PI / 2, 0, 0); shell.position.set(-0.06, -0.03, 0.02); shell.scale.setScalar(1.4); // CP10: ao lado da janela de alimentação (perto da câmera), visível na tela
+      shell.visible = false; sg.root.add(shell);
       this.guns.push({ root: sg.root, stock: sg.stock, mag: sg.mag, muzzle: sg.muzzle, pump: pu, shell, hip: new THREE.Vector3(0.14, -0.13, -0.36), ads: new THREE.Vector3(0, -0.07, -0.3) }); }
     this.guns.forEach((gm, i) => { gm.root.visible = i === 0; gm.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.frustumCulled = false; }); this.holder.add(gm.root); });
     const fm = new THREE.SpriteMaterial({ map: flashTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, color: 0xffd9a0 }); this.mats.push(fm);
@@ -101,7 +102,7 @@ export class ViewModel {
       // CP10: espingarda — gira a arma para mostrar a janela, cartucho sobe e entra no tubo (um por ciclo)
       rz += 0.42; rx += -0.12; this.holder.position.y -= 0.03; this.holder.position.x -= 0.02;
       const k = Math.min(1, rl / 0.7); const push = rl > 0.55 ? Math.sin(Math.min(1, (rl - 0.55) / 0.45) * Math.PI) : 0; rx += push * 0.04;
-      if (g.shell) { g.shell.visible = rl < 0.8; g.shell.position.y = -0.09 + k * 0.07; g.shell.position.z = -0.16 - k * 0.03; A.shellVis = g.shell.visible; A.shellY = g.shell.position.y; }
+      if (g.shell) { g.shell.visible = rl < 0.8; g.shell.position.y = -0.03 + k * 0.035; g.shell.position.x = -0.06 + k * 0.035; A.shellVis = g.shell.visible; A.shellY = g.shell.position.y; }
       g.mag.visible = false;
     } else if (rl > 0) {
       const tilt = Math.sin(Math.min(1, rl * 1.15) * Math.PI);
