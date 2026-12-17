@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import viteCfg from '../../vite.config';
 import { WeaponState, weaponById, WEAPONS } from '../../src/combat/weapons';
 import { hitZone, ZONE_MUL, markerFor } from '../../src/combat/gunplay';
 import { arrivalFor, carPose, exitPoints, carAabb, REIN } from '../../src/game/reinforce';
@@ -94,6 +94,7 @@ describe('CP10 · missões secundárias regionais', () => {
 
 describe('CP10 · divisão do pacote', () => {
   it('vite.config separa three, mundo e campanha', () => {
-    const s = readFileSync('vite.config.ts', 'utf8'); expect(s).toMatch(/name: 'three'/); expect(s).toMatch(/name: 'mundo'/); expect(s).toMatch(/name: 'campanha'/); expect(s).toMatch(/chunkSizeWarningLimit: 600/);
+    const b = (viteCfg as { build: { chunkSizeWarningLimit: number; rolldownOptions: { output: { codeSplitting: { groups: { name: string }[] } } } } }).build;
+    expect(b.chunkSizeWarningLimit).toBe(600); expect(b.rolldownOptions.output.codeSplitting.groups.map((g) => g.name)).toEqual(['three', 'campanha', 'mundo']);
   });
 });
