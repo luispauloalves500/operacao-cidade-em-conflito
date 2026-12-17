@@ -50,7 +50,7 @@ export class SideMissionLayer {
   constructor(private g: Game) {}
   get progress(): SideProgress { const c = this.g.career.c as Career & { side?: SideProgress }; return (c.side = c.side ?? {}); }
   siteFor(m: SideDef): Incident { const g = this.g; if (m.site === 'centro') return { ...g.layout.incident, name: 'CENTRO VELHO' }; return g.firefight!.siteFor(m.site, m.id === 'deposito' ? 0 : 1); }
-  label(m: SideDef): string { const p = this.progress[m.id]; const r = this.g.career.c.regions[m.region]; return `${p?.done ? '✔ ' : ''}${m.name} — ${REGION_LABEL[m.region]} · crime ${Math.round(r.crime)} · confiança ${Math.round(r.trust)}${p?.best ? ` · melhor ${p.best}` : ''}`; }
+  label(m: SideDef): string { const p = this.progress[m.id]; const r = this.g.career.c.regions[m.region]; return `${p?.done ? '✔ ' : ''}${m.name} · crime ${Math.round(r.crime)} · conf. ${Math.round(r.trust)}${p?.best ? ` · ${p.best}` : ''}`; }
   rows(): Row[] { return SIDE_MISSIONS.map((m) => ({ id: `side_${m.id}`, label: this.label(m), confirm: () => this.start(m.id) })); }
   html(): string { return `<p class="hint"><b>Missões secundárias</b> — concluir derruba o crime e sobe confiança/presença da área, rende XP, R$ e PR. ${SIDE_MISSIONS.filter((m) => this.progress[m.id]?.done).length}/${SIDE_MISSIONS.length} concluídas.</p>`; }
   openMenu(): void {
