@@ -315,12 +315,14 @@ export class Game {
   }
   private hFovToV(h: number): number { return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(h) / 2) / this.camera.aspect)); }
 
+  /** v1.0.0 (testes/capturas): congela a simulação e só renderiza o quadro atual. */
+  debugFreeze = false;
   private frame(): void {
     const t = performance.now(); const rawMs = t - this.last; this.last = t;
-    const dt = Math.min(0.05, rawMs / 1000); this.now += dt * 1000;
+    const dt = this.debugFreeze ? 0 : Math.min(0.05, rawMs / 1000); this.now += dt * 1000;
     this.input.poll();
     if (this.input.pressed('perf')) { this.settings.showPerf = !this.settings.showPerf; saveSettings(this.settings); this.menu.refreshValues(); }
-    if (this.state === 'playing') this.updatePlay(dt);
+    if (this.state === 'playing' && !this.debugFreeze) this.updatePlay(dt);
     else if (this.state === 'bench') this.updateBench(dt);
     else if (this.state === 'menu') this.updateFlyover(dt);
     this.morro.update(dt, this.camera); this.world?.apply();

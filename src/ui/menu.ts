@@ -27,7 +27,7 @@ export class Menu {
   private cyclePreset(d: number): void { const i = PRESET_ORDER.indexOf(this.s.preset); this.s.preset = PRESET_ORDER[(i + d + PRESET_ORDER.length) % PRESET_ORDER.length]; this.change(); }
   show(id: ScreenId): void {
     if (id !== 'options' && id !== 'controls') this.prev = id === 'none' ? this.prev : id;
-    this.screen = id; document.body.classList.remove('report-open'); this.root.classList.toggle('hidden', id === 'none'); this.root.classList.toggle('center', id === 'pause' || id === 'bench' || id === 'armory' || id === 'report' || id === 'career' || id === 'shop' || id === 'regions');
+    this.screen = id; document.body.classList.remove('report-open'); document.body.classList.toggle('menu-open', menuHidesHud(id)); this.root.classList.toggle('hidden', id === 'none'); this.root.classList.toggle('center', id === 'pause' || id === 'bench' || id === 'armory' || id === 'report' || id === 'career' || id === 'shop' || id === 'regions');
     if (id === 'none') return;
     const back = () => this.show(this.prev);
     let title = '', body = '', rows: Row[] = [], onBack: (() => void) | null = null;
@@ -99,7 +99,7 @@ export class Menu {
   }
   /** Tela montada por fora (armário do batalhão, relatório da ocorrência). */
   showCustom(id: 'armory' | 'report' | 'career' | 'shop' | 'regions' | 'campaign', title: string, body: string, rows: Row[], onBack: (() => void) | null): void {
-    this.screen = id; this.root.classList.remove('hidden'); this.root.classList.add('center'); document.body.classList.toggle('report-open', id === 'report'); this.render(title, body, rows, onBack);
+    this.screen = id; this.root.classList.remove('hidden'); this.root.classList.add('center'); document.body.classList.toggle('report-open', id === 'report'); document.body.classList.add('menu-open'); this.render(title, body, rows, onBack);
   }
   private render(title: string, body: string, rows: Row[], onBack: (() => void) | null): void {
     this.root.innerHTML = `<div class="panel">${title}<div class="menu"></div>${body}</div><div class="version">${VERSION}</div>`;
@@ -124,3 +124,6 @@ export class Menu {
   setReady(): void { this.ready = true; if (this.screen === 'main') this.show('main'); }
   update(inp: NavInput): void { if (this.open && this.nav.handle(inp)) this.cb.uiSound(); }
 }
+
+/** v1.0.0: qualquer tela de menu sobreposta (pausa, mapa regional, carreira, loja, armário, briefing, relatório, benchmark…) esconde o HUD. */
+export function menuHidesHud(id: string): boolean { return id !== 'none'; }

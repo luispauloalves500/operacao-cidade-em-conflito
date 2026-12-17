@@ -145,3 +145,64 @@ export function buildCarbine(M: Mats, compact = false) {
   const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.006, compact ? -0.415 : -0.555); g.add(muzzle);
   return { root: g, mag, muzzle, stock };
 }
+
+/** v1.0.0: M12 Tática — espingarda de bombeamento com corpo próprio: receptor alto com janela de alimentação embaixo,
+ *  tubo-carregador sob o cano, telha (pump) com nervuras e barras de ação, cano longo com protetor térmico vazado,
+ *  coronha fixa com soleira, mira de anel fantasma + massa. Mão esquerda separada (lhand) para levar cada cartucho
+ *  à janela; o cartucho (shell) fica preso aos dedos dela. Frente = -Z. */
+export const M12_GEO = { portZ: 0, portY: -0.046, pumpZ: -0.29, pumpY: -0.022, barrelLen: 0.56, tubeLen: 0.46, muzzleZ: -0.675, ribs: 7, sightY: 0.058 };
+export function buildShotgun(M: Mats) {
+  const P = new Parts(), ST = new Parts(), PU = new Parts(), LH = new Parts(); const G = M12_GEO;
+  // receptor (perfil alto, cantos chanfrados) + janela de alimentação (embaixo) + janela de ejeção (direita)
+  P.add(profile([[-0.125, 0.04], [0.1, 0.04], [0.112, 0.03], [0.112, -0.032], [0.098, -0.046], [-0.125, -0.046], [-0.132, -0.03], [-0.132, 0.03]], 0.048, 0.003), M.metal);
+  P.add(new THREE.BoxGeometry(0.03, 0.004, 0.072), M.dark, V(0, G.portY - 0.0005, G.portZ));
+  P.add(new THREE.BoxGeometry(0.003, 0.02, 0.06), M.dark, V(0.0245, 0.014, -0.005));
+  P.add(new THREE.BoxGeometry(0.003, 0.006, 0.19), M.dark, V(-0.0245, 0.0, 0.0)); // friso lateral
+  // guarda-mato vazado + gatilho + empunhadura de pistola
+  P.add(profile([[-0.005, -0.046], [-0.075, -0.046], [-0.078, -0.07], [-0.065, -0.078], [-0.01, -0.078], [0.0, -0.066]], 0.012, 0.0015, [[[-0.012, -0.05], [-0.068, -0.05], [-0.07, -0.068], [-0.015, -0.071]]]), M.poly);
+  P.add(profile([[-0.03, -0.048], [-0.035, -0.058], [-0.042, -0.066], [-0.046, -0.066], [-0.04, -0.056], [-0.036, -0.048]], 0.006, 0.001), M.metal);
+  P.add(profile([[-0.08, -0.046], [-0.085, -0.07], [-0.078, -0.082], [-0.09, -0.098], [-0.084, -0.11], [-0.096, -0.14], [-0.138, -0.144], [-0.134, -0.12], [-0.12, -0.06], [-0.126, -0.046]], 0.034, 0.003), M.poly);
+  // cano longo + protetor térmico vazado + massa (conta) na boca
+  const bz = -0.11 - G.barrelLen / 2;
+  P.add(new THREE.CylinderGeometry(0.0125, 0.0125, G.barrelLen, 12), M.dark, V(0, 0.018, bz), new THREE.Euler(Math.PI / 2, 0, 0));
+  P.add(new THREE.CylinderGeometry(0.0185, 0.0185, 0.3, 12, 1, true, -Math.PI * 0.85, Math.PI * 1.7), M.metal, V(0, 0.018, -0.3), new THREE.Euler(Math.PI / 2, 0, 0));
+  for (let i = 0; i < 6; i++) for (const a of [-0.9, 0, 0.9]) P.add(new THREE.BoxGeometry(0.008, 0.002, 0.026), M.dark, V(Math.sin(a) * 0.0188, 0.018 + Math.cos(a) * 0.0188, -0.18 - i * 0.045), new THREE.Euler(0, 0, -a));
+  P.add(new THREE.CylinderGeometry(0.0145, 0.0145, 0.02, 12), M.dark, V(0, 0.018, G.muzzleZ + 0.012), new THREE.Euler(Math.PI / 2, 0, 0));
+  P.add(new THREE.BoxGeometry(0.003, 0.026, 0.007), M.dark, V(0, G.sightY - 0.013, -0.64)); // massa de mira
+  P.add(new THREE.SphereGeometry(0.0035, 8, 6), M.dot, V(0, G.sightY, -0.64));
+  // anel fantasma (mira traseira) sobre o receptor
+  P.add(new THREE.TorusGeometry(0.0075, 0.0022, 6, 14), M.dark, V(0, G.sightY, 0.075));
+  for (const sx of [-1, 1]) P.add(new THREE.BoxGeometry(0.004, 0.022, 0.012), M.dark, V(sx * 0.011, 0.05, 0.075));
+  P.add(rbox(0.03, 0.008, 0.04, 0.002), M.metal, V(0, 0.044, 0.075));
+  // tubo-carregador sob o cano + tampa + braçadeira
+  const tz = -0.11 - G.tubeLen / 2;
+  P.add(new THREE.CylinderGeometry(0.0115, 0.0115, G.tubeLen, 12), M.metal, V(0, G.pumpY, tz), new THREE.Euler(Math.PI / 2, 0, 0));
+  P.add(new THREE.CylinderGeometry(0.0138, 0.0138, 0.022, 12), M.dark, V(0, G.pumpY, -0.11 - G.tubeLen - 0.009), new THREE.Euler(Math.PI / 2, 0, 0));
+  P.add(rbox(0.016, 0.05, 0.018, 0.003), M.dark, V(0, -0.002, -0.53));
+  // coronha fixa (polímero) + soleira de borracha
+  ST.add(profile([[-0.13, 0.032], [-0.36, 0.018], [-0.372, 0.006], [-0.374, -0.078], [-0.34, -0.086], [-0.21, -0.048], [-0.13, -0.04]], 0.04, 0.004, [[[-0.2, 0.008], [-0.31, 0.0], [-0.322, -0.05], [-0.29, -0.055]]]), M.poly);
+  ST.add(rbox(0.044, 0.1, 0.02, 0.005), M.dark, V(0, -0.03, 0.385));
+  // telha (pump) com nervuras + barras de ação até o receptor (anima junto)
+  PU.add(new THREE.CylinderGeometry(0.0235, 0.0235, 0.15, 12), M.poly, V(0, 0, 0), new THREE.Euler(Math.PI / 2, 0, 0));
+  for (let i = 0; i < G.ribs; i++) PU.add(new THREE.CylinderGeometry(0.0262, 0.0262, 0.007, 12), M.dark, V(0, 0, -0.06 + i * 0.02), new THREE.Euler(Math.PI / 2, 0, 0));
+  for (const sx of [-1, 1]) PU.add(new THREE.BoxGeometry(0.003, 0.005, 0.2), M.metal, V(sx * 0.016, 0.008, 0.17));
+  // mão direita (empunhadura) — igual à da carabina
+  hand(P, M.arms, { palm: V(0.01, -0.09, 0.11), palmRot: new THREE.Euler(-0.3, 0, 0), size: [0.024, 0.07, 0.05],
+    fingers: [[V(0.004, -0.053, 0.07), V(-0.018, -0.055, 0.074)], [V(0.006, -0.071, 0.074), V(-0.018, -0.073, 0.078)], [V(0.006, -0.087, 0.078), V(-0.018, -0.089, 0.082)], [V(0.006, -0.103, 0.084), V(-0.016, -0.105, 0.088)]],
+    thumb: [V(-0.018, -0.055, 0.1), V(-0.024, -0.035, 0.065)], wrist: V(0.014, -0.13, 0.14), elbow: V(0.11, -0.255, 0.37) });
+  limb(P, V(0.021, -0.045, 0.045), V(0.022, -0.041, 0.008), 0.0082, 0.0082, M.arms.glove, 6, true);
+  // mão esquerda (lhand): origem no centro da telha; antebraço até fora da tela
+  const L = (x: number, y: number, z: number) => V(x, y, z);
+  hand(LH, M.arms, { palm: L(-0.024, -0.004, 0), palmRot: new THREE.Euler(0, 0, 0.5), size: [0.022, 0.05, 0.075],
+    fingers: [[L(-0.016, -0.014, -0.027), L(0.022, -0.008, -0.022)], [L(-0.016, -0.016, -0.007), L(0.024, -0.01, -0.004)], [L(-0.016, -0.016, 0.013), L(0.024, -0.01, 0.014)], [L(-0.014, -0.014, 0.031), L(0.022, -0.008, 0.03)]],
+    thumb: [L(-0.032, 0.02, 0.018), L(-0.028, 0.034, -0.03)], wrist: L(-0.047, -0.02, 0.05), elbow: L(-0.16, -0.18, 0.26) });
+  const root = P.build(), stock = ST.build(), pump = PU.build(), lhand = LH.build();
+  pump.position.set(0, G.pumpY, G.pumpZ); lhand.position.copy(pump.position); root.add(stock, pump, lhand);
+  // cartucho na ponta dos dedos (vermelho, base de latão; sem luz para ficar legível)
+  const shell = new THREE.Group(); const red = new THREE.MeshBasicMaterial({ color: 0xd8322a }), brass = new THREE.MeshBasicMaterial({ color: 0xd9ad45 });
+  const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.0105, 0.056, 10), red); const base = new THREE.Mesh(new THREE.CylinderGeometry(0.0115, 0.0115, 0.013, 10), brass); base.position.y = -0.03; shell.add(hull, base);
+  shell.rotation.set(-Math.PI / 2, 0, 0); shell.position.set(-0.032, -0.006, -0.012); shell.visible = false; lhand.add(shell);
+  const mag = new THREE.Group(); mag.visible = false; root.add(mag); // sem carregador destacável
+  const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.018, G.muzzleZ); root.add(muzzle);
+  return { root, stock, pump, lhand, shell, mag, muzzle, mats: [red, brass] };
+}

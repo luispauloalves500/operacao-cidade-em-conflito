@@ -128,5 +128,5 @@ h2 { letter-spacing: 0.12em; text-transform: uppercase; color: var(--ambar); mar
 #dmgdir i::before { content: ""; position: absolute; left: 30px; top: 0; width: 120px; height: 34px; border-top: 7px solid rgba(255,40,30,0.9); border-radius: 50% 50% 0 0 / 100% 100% 0 0; filter: drop-shadow(0 0 6px rgba(255,0,0,0.8)); }
 
 /* CP10: relatório cobre o HUD por completo (mira, munição, minimapa e toasts não vazam por trás do painel) */
-body.report-open #hud { visibility: hidden !important; }
+body.report-open #hud, body.menu-open #hud { visibility: hidden !important; } /* v1.0.0: HUD nunca vaza por trás de menus */
 #menu .side-rep { border-left: 3px solid #e0b84a; padding-left: 8px; }

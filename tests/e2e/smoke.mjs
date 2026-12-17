@@ -1101,7 +1101,7 @@ try {
   const tr1 = await E9(() => ({ t: window.__occ.fx.tracersFired, f: window.__occ.fx.flashesFired, cover: window.__occ.tac.occ.suspects.reduce((a, s) => a + (s.coverUses ?? 0), 0), flanks: window.__occ.tac.occ.suspects.reduce((a, s) => a + (s.flanks ?? 0), 0), fxObjs: window.__occ.fx.group.children.length }));
   check('CP09: troca de tiro com traçantes e clarões de cano (dos dois lados) em pool; suspeitos usam cobertura', tr1.t - tr0.t >= 6 && tr1.f - tr0.f >= 6 && tr1.cover + tr1.flanks >= 1 && tr1.fxObjs <= 6, JSON.stringify({ tr0, tr1, fx9 }));
   // headshot e hitmarker (pistola) / acerto no corpo
-  const waitCar9 = () => E9(() => { const g = window.__occ, f = g.firefight; for (let j = 0; j < 60 && f.carWave; j++) { g.stepSim(0.1); g.tac.vitals.hp = Math.max(g.tac.vitals.hp, 80); } }); // CP10: reforços chegam de carro (espera o desembarque)
+  const waitCar9 = () => E9(() => { const g = window.__occ, f = g.firefight; for (let j = 0; j < 130 && f.carWave; j++) { g.stepSim(0.1); g.tac.vitals.hp = Math.max(g.tac.vitals.hp, 80); } }); // CP10: reforços chegam de carro (espera o desembarque)
   await waitCar9();
   const hs = await E9(() => { const g = window.__occ; g.setWeapons(['pt9', 'm12']); const o = g.tac.occ; const s = o.suspects.find((q) => q.state === 'fight' || q.state === 'alert'); if (!s) return null; s.vitals.hp = 100; s.vitals.armor = 0;
     const p = g.player.pos; const dx = p.x - s.x, dz = p.z - s.z, d = Math.hypot(dx, dz) || 1; Object.assign(p, { x: s.x + dx / d * 6, z: s.z + dz / d * 6 }); g.stepSim(0.02);
