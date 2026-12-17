@@ -3,7 +3,7 @@
 FPS policial tático em mundo aberto na cidade fictícia de Santa Guanabara. Three.js + TypeScript + Vite, build estático no GitHub Pages.
 
 - **Jogar:** https://luispauloalves500.github.io/operacao-cidade-em-conflito/
-- **GDD:** [docs/GDD.md](docs/GDD.md) · **Versão atual:** [docs/CP10.md](docs/CP10.md) — **CP10 · v0.10.0: Reforços de carro, armas vivas e missões secundárias** (reforços das ondas chegam de carro e o carro vira cobertura, M12 com bombeamento e recarga cartucho a cartucho interrompível, recargas animadas, tiro na perna que faz o suspeito mancar, 4 missões secundárias regionais no Mapa regional/pausa, pacote dividido em partes e HUD oculto no relatório) · anterior: [docs/CP09.md](docs/CP09.md) (Combate FPS e trocação de tiro)
+- **GDD:** [docs/GDD.md](docs/GDD.md) · **Versão atual:** [docs/v1.0.0.md](docs/v1.0.0.md) — **v1.0.0: lançamento** (reforços que chegam pela malha de ruas — viram no cruzamento, freiam e param na rua — com sirene procedural e giroflex vermelho/azul; M12 Tática com corpo próprio: tubo-carregador, telha com nervuras, cano longo com protetor térmico e mão esquerda que leva cada cartucho até a janela; HUD totalmente oculto atrás de todos os menus; balanceamento final; smoke estabilizado). Anterior: [docs/CP10.md](docs/CP10.md) — CP10 · v0.10.0 (reforços de carro, M12 com bombeamento, missões secundárias).
 
 ## Controles
 | Ação | Teclado/mouse | Gamepad |
