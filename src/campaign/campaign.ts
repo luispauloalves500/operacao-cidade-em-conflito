@@ -65,7 +65,7 @@ export const MISSIONS: MissionDef[] = [
     brief: [{ who: 'central', text: 'Conflito entre os grupos de Ferraz e de Moura em dois pontos ao mesmo tempo. Civis no meio.' }, { who: 'vidal', text: 'Não dá pra estar em dois lugares. Escolhe a ordem, mas não deixa ninguém sangrando na rua.' }],
     objectives: ['Conter o confronto na Vila Nova', 'Conter o confronto na Beira-Porto', 'Atender os civis feridos antes que piorem'],
     lock: { region: 'vila_nova', idx: 'crime', op: '<=', v: 80, text: 'Criminalidade da Vila Nova ≤ 80 (patrulhe e atenda ocorrências na área)' }, optional: false },
-  { id: 'm09', n: 9, chapter: 3, title: 'Contas ocultas', place: 'Centro e Beira-Porto', region: 'porto', hour: 11,
+  { id: 'm09', n: 9, chapter: 3, title: 'Contas ocultas', place: 'Centro, Vila Nova, Beira-Porto e Bar da Cida (Jardim Aurora)', region: 'porto', hour: 11,
     brief: [{ who: 'meireles', text: 'O dinheiro de Ferraz passa por três empresas de fachada. Preciso dos papéis originais.' }, { who: 'livia', text: 'Cada documento leva ao próximo. Siga a trilha antes que queimem tudo.' }],
     objectives: ['Seguir a trilha de 4 documentos', 'Prender o contador de Ferraz'] },
   { id: 'm10', n: 10, chapter: 3, title: 'Último depoimento', place: 'Galpão da Vila Esperança', region: 'centro', hour: 22,
