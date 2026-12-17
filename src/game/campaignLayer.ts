@@ -380,7 +380,7 @@ export class CampaignLayer {
   }
   // ----- Ato III -----
   private m09(): Stage[] {
-    const g = this.g; const sites = [this.site('centro', 9), this.site('porto', 10), this.site('vila_nova', 7), this.aurora('bar')]; // CP08: o último papel está escondido no Bar da Cida (Jardim Aurora) const fc = this.site('centro', 11);
+    const g = this.g; const sites = [this.site('centro', 9), this.site('porto', 10), this.site('vila_nova', 7), this.aurora('bar')]; /* CP08: o último papel está escondido no Bar da Cida (Jardim Aurora) */ const fc = this.site('centro', 11);
     const labels = ['Contrato da Fachada Um', 'Extrato da Transportes Lírio', 'Procuração em nome de laranja', 'Planilha "contas B." (fundos do Bar da Cida)']; const lead = this.c.flags.evidence === 'livia';
     const doc = (k: number): Stage => { let o: ScriptedOcc | null = null; const f = sites[k];
       return { label: `Documento ${k + 1}/4: ${labels[k]}`, start: () => { o = new ScriptedOcc({ name: 'Contas ocultas', site: f, seed: 900 + k, arriveR: 1e6, suspects: [], evidence: [{ label: labels[k], at: { o: 1.2, t: 0.6 } }] }, SIDEWALK_H); g.tac.startScripted(o); if (k === 0 && lead) this.radio('livia', 'O celular do porto já me deu o primeiro endereço. Vai direto.'); },
