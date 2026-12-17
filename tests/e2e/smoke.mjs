@@ -1101,6 +1101,8 @@ try {
   const tr1 = await E9(() => ({ t: window.__occ.fx.tracersFired, f: window.__occ.fx.flashesFired, cover: window.__occ.tac.occ.suspects.reduce((a, s) => a + (s.coverUses ?? 0), 0), flanks: window.__occ.tac.occ.suspects.reduce((a, s) => a + (s.flanks ?? 0), 0), fxObjs: window.__occ.fx.group.children.length }));
   check('CP09: troca de tiro com traçantes e clarões de cano (dos dois lados) em pool; suspeitos usam cobertura', tr1.t - tr0.t >= 6 && tr1.f - tr0.f >= 6 && tr1.cover + tr1.flanks >= 1 && tr1.fxObjs <= 6, JSON.stringify({ tr0, tr1, fx9 }));
   // headshot e hitmarker (pistola) / acerto no corpo
+  const waitCar9 = () => E9(() => { const g = window.__occ, f = g.firefight; for (let j = 0; j < 60 && f.carWave; j++) { g.stepSim(0.1); g.tac.vitals.hp = Math.max(g.tac.vitals.hp, 80); } }); // CP10: reforços chegam de carro (espera o desembarque)
+  await waitCar9();
   const hs = await E9(() => { const g = window.__occ; g.setWeapons(['pt9', 'm12']); const o = g.tac.occ; const s = o.suspects.find((q) => q.state === 'fight' || q.state === 'alert'); if (!s) return null; s.vitals.hp = 100; s.vitals.armor = 0;
     const p = g.player.pos; const dx = p.x - s.x, dz = p.z - s.z, d = Math.hypot(dx, dz) || 1; Object.assign(p, { x: s.x + dx / d * 6, z: s.z + dz / d * 6 }); g.stepSim(0.02);
     const c0 = { ...g.hud.hitCount }; g.player.pitch = 0; s.pose = 'aim'; g.lookAtPoint(s.x, s.y + 1.6 * s.height, s.z); g['updateCamera'](0); g.spreadMul = 0; g.aim = 1; g.weapon.mag = 15; g.fire(); const head = g.shotHits.head + g.shotHits.kill; const k1 = g.hud.hitKind;
@@ -1116,6 +1118,7 @@ try {
   await frames(2); await page.screenshot({ path: SHOTS + 'cp09-indicador-dano.png' });
   check('CP09: indicador de dano direcional aponta para o atirador (à direita ≈ +90°) e soco de câmera', dd.n === 1 && dd.act >= 1 && Math.abs(dd.a - Math.PI / 2) < 0.2 && dd.punch > 0, JSON.stringify(dd));
   // ondas: neutraliza a onda 1 → reforços (onda 2)
+  await waitCar9();
   const wv = await E9(() => { const g = window.__occ, f = g.firefight, o = g.tac.occ; const w0 = f.wave; const n1 = o.suspects.length; for (const s of o.suspects) { s.state = 'down'; s.pose = 'down'; s.hasWeapon = false; s.armed = false; } g.stepSim(0.05); g.stepSim(0.05); for (let j = 0; j < 50 && f.carWave; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; } return { w0, n1, n2: o.suspects.length, wave: f.wave, fight: o.suspects.filter((s) => s.state === 'fight').length, phase: o.phase }; });
   check('CP09: onda resolvida → reforços armados chegam (onda 2) e o confronto continua', wv.wave === Math.min(3, wv.w0 + 1) && wv.wave >= 2 && wv.n2 > wv.n1 && wv.fight >= 4 && wv.phase === 'onsite', JSON.stringify(wv));
   // Setor Industrial (Depósito) com espingarda em CQB
