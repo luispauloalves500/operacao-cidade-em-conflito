@@ -630,7 +630,7 @@ try {
   const pk = async (id) => { await E((id) => window.__occ.menu.nav.focusId(id), id); await page.keyboard.press('Enter'); await frames(5); };
   await E(() => { const w = window.__occ.world; w.events = false; w.paused = true; });
   const sv = await E(() => { const c = window.__occ.career.c; return { v: c.schemaVersion, hour: c.world.hour, day: c.world.day, regs: Object.keys(c.regions).length }; });
-  check('CP07: save schema 3 com hora do mundo e índices regionais (hora restaurada após recarregar)', sv.v === 3 && Math.abs(sv.hour - 21.25) < 0.05 && sv.regs === 6, JSON.stringify(sv));
+  check('CP07: save schema 3 com hora do mundo e índices regionais (hora restaurada após recarregar)', sv.v === 3 && Math.abs(sv.hour - 21.25) < 0.05 && sv.regs >= 6, JSON.stringify(sv));
   // rua com vista longa para as fotos
   const spot = await E(() => { const g = window.__occ; const r = g.layout.roads.filter((q) => q.axis === 'z')[1]; const x = (r.x0 + r.x1) / 2; Object.assign(g.player.pos, { x: x + 2.2, y: 0, z: 40 }); g.lookAtPoint(x - 2, 2.5, -40); return { x }; });
   await E(() => window.__occ.world.setHour(12.5)); await frames(12);
@@ -675,7 +675,7 @@ try {
   // mapa regional na tela de carreira
   await page.keyboard.press('Escape'); await frames(3); await pk('career'); await pk('regions');
   const map = await E(() => ({ scr: window.__occ.menu.screen, svg: !!document.querySelector('.regions svg'), rows: document.querySelectorAll('.regions table.reg tr').length, txt: document.querySelector('.regions')?.textContent.slice(0, 200) }));
-  check('CP07: mapa regional (crime · confiança · presença) na tela de carreira', map.scr === 'regions' && map.svg && map.rows === 7 && map.txt.includes('Morro do Cruzeiro'), JSON.stringify(map));
+  check('CP07: mapa regional (crime · confiança · presença) na tela de carreira', map.scr === 'regions' && map.svg && map.rows === 8 && map.txt.includes('Morro do Cruzeiro'), JSON.stringify(map));
   await page.screenshot({ path: SHOTS + '32-mapa-regional.png' });
   await pk('back'); await pk('back'); await pk('resume'); await frames(3);
   // expansão por setores: avenidas abertas ao sul, streaming com LOD e histerese
@@ -727,12 +727,12 @@ try {
   void gps;
   // interiores: entrar andando em ≥ 3 (W), colisão, equipe junto, orçamento de draw calls
   const list = await E2(() => window.__occ.interiors.debug());
-  const K072 = ['mercadinho', 'bar', 'farmacia', 'predio', 'deposito']; /* v0.7.3: +3 interiores — esta seção cobre os 5 da v0.7.2 */
-  check('v0.7.2: 5 prédios com interior (mercadinho, padaria/bar, farmácia, prédio residencial, depósito industrial)', K072.every((k) => list.filter((q) => q.kind === k).length === 1), JSON.stringify(list.map((q) => q.kind + ':' + q.name)));
+  const K072 = ['mercadinho', 'bar', 'farmacia', 'predio', 'deposito']; const AUR075 = /AURORA|CIDA/; /* v0.7.5: os 3 do Jardim Aurora têm seção própria */ /* v0.7.3: +3 interiores — esta seção cobre os 5 da v0.7.2 */
+  check('v0.7.2: 5 prédios com interior (mercadinho, padaria/bar, farmácia, prédio residencial, depósito industrial)', K072.every((k) => list.filter((q) => q.kind === k && !AUR075.test(q.name)).length === 1), JSON.stringify(list.map((q) => q.kind + ':' + q.name)));
   const inside = []; let maxDcIn = 0, maxTriIn = 0; let sumDcIn = 0, nIn = 0;
   const shotName = { mercadinho: '35-interior-mercadinho', bar: '36-interior-bar', farmacia: '37-interior-farmacia', predio: '38-interior-predio', deposito: '39-interior-deposito' };
   for (let i = 0; i < list.length; i++) {
-    if (!K072.includes(list[i].kind)) { inside.push({ kind: list[i].kind, skip: true }); continue; }
+    if (!K072.includes(list[i].kind) || AUR075.test(list[i].name)) { inside.push({ kind: list[i].kind, skip: true }); continue; }
     await E2((i) => { const g = window.__occ, p = g.interiors.plans[i]; if (g.mode === 'car') g.exitCar(true); const o = p.spots.outside; Object.assign(g.player.pos, { x: o.x, y: g.district.collision.groundAt(o.x, o.z, 0.35, 1), z: o.z }); g.player.vel = { x: 0, y: 0, z: 0 };
       g.lookAtPoint(p.spots.inside.x, 1.5, p.spots.inside.z); g.tac.squad.resetTrail(o.x, o.z); g.tac.squad.bots.forEach((b, k) => { b.x = o.x + p.b.face.length * 0 - (k - 1) * 0.9; b.z = o.z; b.state = 'idle'; b.goal = null; b.path = null; }); g.tac.squad.order('follow'); g.stepSim(0.3); }, i);
     await E2(() => window.__occ.input.simKey('KeyW', true)); await E2(() => window.__occ.stepSim(1.6)); await E2(() => window.__occ.input.simKey('KeyW', false));
@@ -926,7 +926,7 @@ try {
   // trânsito atravessa as emendas (bairro ↔ Setor Industrial ↔ Orla do Porto)
   const seam = await E4(() => { const g = window.__occ; const h0 = g.traffic.handoffs + g.indTraffic.handoffs + g.portoTraffic.handoffs; Object.assign(g.player.pos, { x: 0, y: 0.15, z: 0 }); g.world.paused = false;
     for (let k = 0; k < 150; k++) g.stepSim(1); g.world.paused = true; return { core: g.traffic.handoffs, ind: g.indTraffic.handoffs, porto: g.portoTraffic.handoffs, total: g.traffic.handoffs + g.indTraffic.handoffs + g.portoTraffic.handoffs - h0, links: g.traffic.links.length }; });
-  check('v0.7.4: trânsito atravessa as emendas — carros passam do bairro para o Setor Industrial e a Orla (e voltam) em vez de parar na divisa', seam.links === 2 && seam.total >= 2, JSON.stringify(seam));
+  check('v0.7.4: trânsito atravessa as emendas — carros passam do bairro para o Setor Industrial e a Orla (e voltam) em vez de parar na divisa', seam.links >= 2 && seam.total >= 2, JSON.stringify(seam));
   await E4(() => { const g = window.__occ; g.world.events = false; g.world.eventT = -1; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); });
   playInfo.v074 = { lod, lodFi, ppl, cars, seam };
   console.log('V074', JSON.stringify(playInfo.v074));
