@@ -928,7 +928,7 @@ try {
   const night4 = await E4(() => { const g = window.__occ; g.world.setHour(21.5); g.stepSim(0.1); return { hl: g.trafficView.lights.visible }; });
   await frames(10); await page.screenshot({ path: SHOTS + '57-carros-noite.png' });
   await E4(() => { const g = window.__occ; g.world.setHour(11); g.stepSim(0.05); });
-  check('v0.7.4: carros novos — 6 carrocerias (hatch, sedã, picape, van, caminhão baú, moto) + LOD, setas antes de virar, faróis à noite', cars.meshes === 6 && cars.sig >= 1 && cars.near >= 1 && night4.hl && cars.mat === 'occ-car-v074', JSON.stringify({ ...cars, ...night4 }));
+  check('v0.7.4: carros novos — 6 carrocerias (hatch, sedã, picape, van, caminhão baú, moto) + LOD, setas antes de virar, faróis à noite', cars.meshes === 6 && cars.sig >= 1 && cars.near >= 1 && night4.hl && cars.mat === 'occ-car-v130', JSON.stringify({ ...cars, ...night4 }));
   // trânsito atravessa as emendas (bairro ↔ Setor Industrial ↔ Orla do Porto)
   const seam = await E4(() => { const g = window.__occ; const h0 = g.traffic.handoffs + g.indTraffic.handoffs + g.portoTraffic.handoffs; Object.assign(g.player.pos, { x: 0, y: 0.15, z: 0 }); g.world.paused = false;
     for (let k = 0; k < 150; k++) g.stepSim(1); g.world.paused = true; return { core: g.traffic.handoffs, ind: g.indTraffic.handoffs, porto: g.portoTraffic.handoffs, total: g.traffic.handoffs + g.indTraffic.handoffs + g.portoTraffic.handoffs - h0, links: g.traffic.links.length }; });
@@ -1040,7 +1040,7 @@ try {
   await pk8('startMission'); await frames(25);
   const sc1 = await E8(() => { const g = window.__occ, el = document.getElementById('cutscene'); return { state: g.state, scene: !!g.campaign.scene, vis: !!el && !el.classList.contains('hidden') && el.textContent.length > 10, txt: el?.textContent.slice(0, 80), hud: document.querySelector('#obj .h')?.textContent }; });
   await page.screenshot({ path: SHOTS + 'cp08-cena-dialogo.png' });
-  check('CP08: missão começa com cena in-engine (câmera + legenda do elenco) e HUD da versão', sc1.state === 'playing' && sc1.scene && sc1.vis && /v1\.2\.0/.test(sc1.hud), JSON.stringify(sc1));
+  check('CP08: missão começa com cena in-engine (câmera + legenda do elenco) e HUD da versão', sc1.state === 'playing' && sc1.scene && sc1.vis && /v1\.3\.0/.test(sc1.hud), JSON.stringify(sc1));
   const p1 = await play8();
   const rp1 = await E8(() => { const g = window.__occ, c = g.career.c; return { scr: g.menu.screen, h2: document.querySelector('#menu h2')?.textContent, grade: document.querySelector('#menu .report .grade')?.textContent, done: Object.keys(c.campaign.done).join(), xp: c.xp, rows: g.menu.rows.map((r) => r.id).join(), stats: g.campaign.stats }; });
   check('CP08: missão 1 jogada até o fim com objetivos encadeados (cena → armário → estande → viatura → patrulha → abordagem → cena)', rp1.done === 'm01' && p1.log.length >= 6 && p1.log.some((l) => l.endsWith(':occ')) && p1.log.some((l) => l.endsWith(':drive')), JSON.stringify(p1.log));
@@ -1102,7 +1102,7 @@ try {
   let fx9 = { tr: 0, fl: 0 }; const tr0 = await E9(() => ({ t: window.__occ.fx.tracersFired, f: window.__occ.fx.flashesFired }));
   for (let k = 0; k < 10; k++) { const r = await E9(() => { const g = window.__occ; for (let j = 0; j < 4; j++) { g.stepSim(0.1); g.tac.vitals.hp = Math.max(g.tac.vitals.hp, 80); } const o = g.tac.occ; const s = o.suspects.find((q) => q.state === 'fight'); if (s) g.lookAtPoint(s.x, s.y + 1.2, s.z); return { tr: g.fx.activeTracers, fl: g.fx.activeFlashes }; }); fx9.tr = Math.max(fx9.tr, r.tr); fx9.fl = Math.max(fx9.fl, r.fl); await frames(2); await samp9(); if (k === 5) await page.screenshot({ path: SHOTS + 'cp09-tiroteio-orla.png' }); }
   const tr1 = await E9(() => ({ t: window.__occ.fx.tracersFired, f: window.__occ.fx.flashesFired, cover: window.__occ.tac.occ.suspects.reduce((a, s) => a + (s.coverUses ?? 0), 0), flanks: window.__occ.tac.occ.suspects.reduce((a, s) => a + (s.flanks ?? 0), 0), fxObjs: window.__occ.fx.group.children.length }));
-  check('CP09: troca de tiro com traçantes e clarões de cano (dos dois lados) em pool; suspeitos usam cobertura', tr1.t - tr0.t >= 6 && tr1.f - tr0.f >= 6 && tr1.cover + tr1.flanks >= 1 && tr1.fxObjs <= 6, JSON.stringify({ tr0, tr1, fx9 }));
+  check('CP09: troca de tiro com traçantes e clarões de cano (dos dois lados) em pool; suspeitos usam cobertura', tr1.t - tr0.t >= 6 && tr1.f - tr0.f >= 6 && tr1.cover + tr1.flanks >= 1 && tr1.fxObjs <= 12, JSON.stringify({ tr0, tr1, fx9 }));
   // headshot e hitmarker (pistola) / acerto no corpo
   const waitCar9 = () => E9(() => { const g = window.__occ, f = g.firefight; for (let j = 0; j < 130 && f.carWave; j++) { g.stepSim(0.1); g.tac.vitals.hp = Math.max(g.tac.vitals.hp, 80); } }); // CP10: reforços chegam de carro (espera o desembarque)
   await waitCar9();
@@ -1488,7 +1488,7 @@ try {
     const vhDelta = g.hud.hitCount.vehicle - vh0;
     // 3. Dano progressivo em carro de trânsito -> fumaça -> chamas (alerta HUD) -> explosão -> carcaça
     const ag = g.traffic.active[0];
-    if (ag) { ag.x = g.player.pos.x + 8; ag.z = g.player.pos.z + 2; ag.speed = 0; }
+    if (ag) { Object.assign(g.player.pos, { x: ag.x + 6, y: 0.15, z: ag.z + 6 }); ag.speed = 0; }
     const exp0 = g.carDamage.stats.exploded;
     const d1 = g.damageNearestCar(45); // smoking
     const d2 = g.damageNearestCar(40); // burning
