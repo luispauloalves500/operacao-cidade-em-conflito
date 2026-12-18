@@ -128,8 +128,21 @@ h2 { letter-spacing: 0.12em; text-transform: uppercase; color: var(--ambar); mar
 #dmgdir i::before { content: ""; position: absolute; left: 30px; top: 0; width: 120px; height: 34px; border-top: 7px solid rgba(255,40,30,0.9); border-radius: 50% 50% 0 0 / 100% 100% 0 0; filter: drop-shadow(0 0 6px rgba(255,0,0,0.8)); }
 
 /* CP10: relatório cobre o HUD por completo (mira, munição, minimapa e toasts não vazam por trás do painel) */
-body.report-open #hud, body.menu-open #hud, body.photo-open #hud { visibility: hidden !important; } /* v1.0.0: HUD nunca vaza por trás de menus */
+body.report-open #hud, body.menu-open #hud, body.photo-open #hud, body.replay-open #hud { visibility: hidden !important; } /* v1.0.0: HUD nunca vaza por trás de menus */
 #menu .side-rep { border-left: 3px solid #e0b84a; padding-left: 8px; }
 
 #photo-bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); background: rgba(12,15,20,0.72); color: #dce6f2; font: 12px/1.4 system-ui, sans-serif; padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.16); z-index: 40; pointer-events: none; letter-spacing: 0.2px; }
 #photo-bar.hidden { display: none; }
+
+#replay-bar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(760px, 92vw); background: rgba(10,14,20,0.86); color: #e2ecf8; font: 12px/1.4 system-ui, sans-serif; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.18); z-index: 45; box-shadow: 0 8px 28px rgba(0,0,0,0.45); }
+#replay-bar.hidden { display: none; }
+#replay-bar .rp-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+#replay-bar .rp-badge { background: #1d4ed8; color: #fff; font-weight: 700; padding: 2px 8px; border-radius: 6px; letter-spacing: 0.4px; font-size: 11px; }
+#replay-bar button { background: rgba(255,255,255,0.1); color: #eef4fc; border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
+#replay-bar button:hover { background: rgba(255,255,255,0.2); }
+#replay-bar #rp-time { margin-left: auto; font-variant-numeric: tabular-nums; color: #b7c8dd; }
+#replay-bar .rp-track { position: relative; height: 22px; display: flex; align-items: center; }
+#replay-bar #rp-range { width: 100%; accent-color: #3b82f6; cursor: pointer; }
+#replay-bar #rp-ticks { position: absolute; left: 6px; right: 6px; top: 0; height: 7px; pointer-events: none; }
+#replay-bar .rp-tick { position: absolute; width: 4px; height: 7px; border-radius: 2px; transform: translateX(-50%); }
+#replay-bar .rp-hint { margin-top: 4px; font-size: 11px; color: #9ab0c9; text-align: center; }

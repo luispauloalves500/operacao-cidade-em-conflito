@@ -94,7 +94,7 @@ export class BackupLayer {
       return Object.assign(a, { shotCd: 0.45 + i * 0.25, anchorX: q.x, anchorZ: q.z, targetId: -1 });
     });
     this.stats.disembarked += this.officers.length;
-    g.sfx.door();
+    g.sfx.door(); g.replay?.mark('backup', 'Reforço policial no local');
     g.hud.toast(`REFORÇO NO LOCAL!<br><small>${this.officers.length} policiais aliados desembarcaram em apoio</small>`, 2.3);
   }
 

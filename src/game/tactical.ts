@@ -47,7 +47,7 @@ export class Tactical {
   stats = { yells: 0, surrenders: 0, cuffs: 0, flashes: 0, holdFire: 0, teleports: 0, frisks: 0, tackles: 0, rams: 0, pits: 0, wheel: 0, botFlashes: 0 };
   // ---- CP04 ----
   nav!: NavGrid; galpao: Galpao | null = null; flee: FleeCar | null = null; wheel!: OrderWheel; kind: EncKind = ENC_ORDER[0]; encIdx = 0;
-  nextDispatchT = -1; private chaseSite!: Incident & { yaw: number }; private fleeMesh!: THREE.Mesh; private fleeLights!: { mesh: THREE.Mesh; col: THREE.BufferAttribute; side: Float32Array }; private farT = 0; private breachT = -1; private botDownT = [0, 0, 0];
+  nextDispatchT = -1; private chaseSite!: Incident & { yaw: number }; fleeMesh!: THREE.Mesh; private fleeLights!: { mesh: THREE.Mesh; col: THREE.BufferAttribute; side: Float32Array }; private farT = 0; private breachT = -1; private botDownT = [0, 0, 0];
   lastWheel: WheelId | null = null; navMs = 0; /** CP10 */ legHits = 0; private prevPhase = 'dispatch';
   // ---- CP05 ----
   sp!: SpecialOp;
@@ -226,7 +226,7 @@ export class Tactical {
       if (e.target.isPlayer && (g.mode === 'foot' || g.seat === 'gunner')) { this.vitals.damage(e.dmg * (g.mode === 'car' ? 0.4 : 1)); /* escotilha: escudo protege o atirador */ this.hurt = Math.min(1, this.hurt + 0.55); g.sfx.hurt(); if (!this.vitals.alive) this.playerDown(); }
       else { const b = this.squad.bots[e.target.id - 1]; if (b) { b.vitals.damage(e.dmg); if (!b.vitals.alive) { occ.conduct.botsDown++; g.hud.toast(`${b.name.toUpperCase()} FERIDO<br><small>Segure E perto dele para socorrer</small>`, 2.5); } } }
     } else if (e.type === 'drop') { const y = g.district.collision.groundAt(e.x, e.z, 0.2, e.s.y + 0.6); occ.addEvidence(e.x, y, e.z); }
-    else if (e.type === 'surrender') { this.stats.surrenders++; g.hud.toast('SUSPEITO SE RENDEU<br><small>Aproxime-se e segure E para algemar</small>', 2.5); }
+    else if (e.type === 'surrender') { this.stats.surrenders++; this.g.replay?.mark('surrender', 'Suspeito se rendeu'); g.hud.toast('SUSPEITO SE RENDEU<br><small>Aproxime-se e segure E para algemar</small>', 2.5); }
     else if (e.type === 'escaped') { g.hud.toast('SUSPEITO FUGIU', 2); occ.note(`${e.s.name} fugiu.`); }
   }
   private onSquadEvent(e: SquadEvent): void {
@@ -235,7 +235,7 @@ export class Tactical {
       const tp = new THREE.Vector3(e.s.x, e.s.y + (e.s.pose === 'crouchAim' ? 0.9 : 1.3), e.s.z);
       const hit = this.npcShot(this.shooterPos(e.bot), tp, e.hit, 'squad');
       if (hit && hitSuspect(e.s, e.dmg) === 'down') { g.hud.toast(`${e.s.name.toUpperCase()} NEUTRALIZADO<br><small>pela equipe</small>`, 2); }
-    } else if (e.type === 'cuffed') { this.stats.cuffs++; g.sfx.cuff(); g.hud.toast(`${e.bot.name.toUpperCase()} ALGEMOU UM SUSPEITO`, 2); }
+    } else if (e.type === 'cuffed') { this.stats.cuffs++; this.g.replay?.mark('cuff', 'Suspeito algemado'); g.sfx.cuff(); g.hud.toast(`${e.bot.name.toUpperCase()} ALGEMOU UM SUSPEITO`, 2); }
     else if (e.type === 'attended') g.hud.toast(`${e.bot.name.toUpperCase()} ATENDEU A VÍTIMA`, 2);
     else if (e.type === 'revived') g.hud.toast(`${e.bot.name.toUpperCase()} SOCORREU ${e.other.name.toUpperCase()}`, 2);
     else if (e.type === 'teleport') this.stats.teleports++;
@@ -314,7 +314,7 @@ export class Tactical {
     else if (c.kind === 'release') { if (release(c.ref as Suspect)) { g.sfx.radio(); g.hud.toast('INDIVÍDUO LIBERADO<br><small>Abordagem registrada sem ocorrência</small>', 2.5); this.occ.note('Abordado liberado após revista.'); } }
     else if (c.kind === 'tackle') { if (tackle(c.ref as Suspect)) { this.stats.tackles++; g.sfx.thud(); g.hud.toast('SUSPEITO IMOBILIZADO<br><small>Revistar / algemar</small>', 2); } }
     else if (c.kind === 'door') { if (this.morroOp) this.sp.breachGate(); else this.openDoor('Porta arrombada'); }
-    else if (c.kind === 'cuff' && this.cuffs > 0) { const cs = c.ref as Suspect; if (this.occ.friskFlow && cs.frisk === 'clean') { this.occ.conduct.unjustified++; g.hud.toast('PRISÃO SEM FUNDAMENTO<br><small>Nada foi encontrado na revista · conduta registrada</small>', 2.5); } if (cuff(cs)) { this.cuffs--; this.stats.cuffs++; g.sfx.cuff(); g.hud.toast('SUSPEITO ALGEMADO<br><small>Prisão registrada</small>', 2); this.occ.note(`${(c.ref as Suspect).name} detido.`); } }
+    else if (c.kind === 'cuff' && this.cuffs > 0) { const cs = c.ref as Suspect; if (this.occ.friskFlow && cs.frisk === 'clean') { this.occ.conduct.unjustified++; g.hud.toast('PRISÃO SEM FUNDAMENTO<br><small>Nada foi encontrado na revista · conduta registrada</small>', 2.5); } if (cuff(cs)) { this.cuffs--; this.stats.cuffs++; this.g.replay?.mark('cuff', 'Suspeito algemado'); g.sfx.cuff(); g.hud.toast('SUSPEITO ALGEMADO<br><small>Prisão registrada</small>', 2); this.occ.note(`${(c.ref as Suspect).name} detido.`); } }
     else if (c.kind === 'revive') { const b = c.ref as Bot; b.vitals.revive(45); b.state = 'idle'; b.pose = 'walk'; g.sfx.ding(); g.hud.toast(`${b.name.toUpperCase()} SOCORRIDO`, 2); }
     else if (c.kind === 'attend') { (c.ref as Victim).attended = true; g.sfx.ding(); g.hud.toast('VÍTIMA ATENDIDA<br><small>Encaminhada com segurança</small>', 2); }
     else if (c.kind === 'secure') { const ev = c.ref as Evidence; ev.secured = true; g.sfx.reload(false); g.hud.toast(ev.label.startsWith('Contabilidade') ? 'CONTABILIDADE APREENDIDA<br><small>Prova principal da operação</small>' : 'ARMA APREENDIDA<br><small>Prova registrada</small>', 2); }
@@ -326,7 +326,7 @@ export class Tactical {
       if (!s.active) continue; const d = Math.hypot(s.x - cam.x, s.z - cam.z); if (d > 26) continue;
       const vis = los(g.district.collision, cam.x, cam.y, cam.z, s.x, s.y + 1.4, s.z); if (!vis && d > 9) continue;
       const dir = this.v.set(s.x - cam.x, s.y + 1.2 - cam.y, s.z - cam.z).normalize(); const aimed = vis && dir.dot(fwd) > 0.985;
-      const r = this.morroOp ? yellGangster(s as Gangster, this.sp.gctx(), aimed) : yellAt(s, sctx, aimed, 1); if (r !== 'none') heard++; if (r === 'comply') { comply++; this.stats.surrenders++; }
+      const r = this.morroOp ? yellGangster(s as Gangster, this.sp.gctx(), aimed) : yellAt(s, sctx, aimed, 1); if (r !== 'none') heard++; if (r === 'comply') { comply++; this.stats.surrenders++; this.g.replay?.mark('surrender', 'Suspeito se rendeu'); }
     }
     g.hud.toast(`<b>“POLÍCIA! MÃOS NA CABEÇA!”</b>${comply ? `<br><small>${comply} suspeito(s) obedeceu(ram)</small>` : heard ? '<br><small>Sem resposta — aumente a pressão</small>' : ''}`, 1.8);
     g.peds.alarm(cam.x, cam.z, 12);
@@ -408,9 +408,11 @@ export class Tactical {
       <small>${sc.lines.join('<br>')}</small>${g.career.reportHtml(this.careerReward(sc, failed))}${g.side?.onReport(occ, failed, sc.grade) ?? ''}</div>`;
     const rows: Row[] = mo ? [
       ...(failed && this.sp.hasCheckpoint ? [{ id: 'checkpoint', label: `Voltar ao checkpoint (${mo.L.checkpoints[mo.cp]?.name ?? ''})`, confirm: () => { this.sp.restoreCheckpoint(); g.resumeGame(); } }] : []),
+      ...(g.replay?.canReplay ? [{ id: 'replay', label: 'Replay tático (câmera livre)', confirm: () => g.openReplay(() => this.showReport()) }] : []),
       { id: 'again', label: 'Repetir operação (do início)', confirm: () => g.restartOccurrence() },
       { id: 'cont', label: 'Voltar ao batalhão (patrulha)', confirm: () => { this.sp.end(); g.respawnAtBase(); this.backToPatrol(); g.resumeGame(); } },
     ] : [
+      ...(g.replay?.canReplay ? [{ id: 'replay', label: 'Replay tático (câmera livre)', confirm: () => g.openReplay(() => this.showReport()) }] : []),
       { id: 'again', label: 'Repetir ocorrência', confirm: () => g.restartOccurrence() },
       { id: 'cont', label: failed ? 'Voltar ao batalhão (patrulha)' : 'Voltar à patrulha (próximo chamado)', confirm: () => { if (failed) g.respawnAtBase(); this.backToPatrol(); g.resumeGame(); } },
     ];
@@ -619,6 +621,8 @@ export class Tactical {
 
   // ---------- render / HUD ----------
   render(cam: THREE.Camera, frustum: THREE.Frustum, maxDist: number): number {
+    const rp = this.g.replay?.replayPersons();
+    if (rp) { const n = this.actorView.update(rp, cam, frustum, maxDist); this.gunView.count = 0; this.gunView.instanceMatrix.needsUpdate = true; return n; }
     const all: Actor[] = [...this.occ.suspects, ...this.squad.bots, ...(this.g.backup?.officers ?? []), ...this.occ.victims];
     const n = this.actorView.update([...all, ...this.pmGuards] as PersonLike[], cam, frustum, maxDist);
     let k = 0; const gm = this.gunView;

@@ -23,6 +23,7 @@ import { WeaponState, recoilKick, weaponById } from '../combat/weapons';
 import { FirefightLayer } from './firefight';
 import { BackupLayer } from './backup';
 import { PhotoMode } from './photoMode';
+import { ReplayController, type ReplayActorSnap, type ReplayCarSnap } from './replay';
 import { adaptiveStatus, type AdaptiveStatus } from './adaptiveDifficulty';
 import type { Listener2D } from '../audio/sirenSpatial';
 import { SideMissionLayer } from './sideMissions';
@@ -77,7 +78,7 @@ export class Game {
   frameInfo = { calls: 0, triangles: 0, frameMs: 0 };
   frameCount = 0;
   /** CP06: carreira (save, loja, residência) e multiplicador de dispersão (treinamento). */
-  career!: CareerLayer; /** CP09: confrontos armados */ firefight: FirefightLayer | null = null; /** CP10: missões secundárias regionais */ side: SideMissionLayer | null = null; /** v1.1.0: reforço policial aliado */ backup: BackupLayer | null = null; /** v1.1.0: Modo Foto */ photo!: PhotoMode; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer; /** v0.7.3: Orla do Porto (setor a leste, mesmo streaming/LOD) */ porto!: SectorStreamer; interiors!: Interiors; /** CP08: campanha (capítulos, briefing, etapas, cenas, relatório) */ campaign!: CampaignLayer;
+  career!: CareerLayer; /** CP09: confrontos armados */ firefight: FirefightLayer | null = null; /** CP10: missões secundárias regionais */ side: SideMissionLayer | null = null; /** v1.1.0: reforço policial aliado */ backup: BackupLayer | null = null; /** v1.1.0: Modo Foto */ photo!: PhotoMode; /** v1.2.0: Replay tático */ replay!: ReplayController; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer; /** v0.7.3: Orla do Porto (setor a leste, mesmo streaming/LOD) */ porto!: SectorStreamer; interiors!: Interiors; /** CP08: campanha (capítulos, briefing, etapas, cenas, relatório) */ campaign!: CampaignLayer;
   private flyT = 0; private lockWanted = false; private gpu = 'desconhecida';
   private antialias: boolean;
   // CP02
@@ -161,7 +162,7 @@ export class Game {
     progress(0.83, 'Carreira (save)'); this.career = new CareerLayer(this); await this.career.load();
     this.tac = new Tactical(this); this.tac.init(); this.career.applyAll();
     this.world = new WorldLayer(this);
-    this.campaign = new CampaignLayer(this); this.firefight = new FirefightLayer(this); this.side = new SideMissionLayer(this); this.backup = new BackupLayer(this); this.photo = new PhotoMode(() => { this.skipMenuInput = true; });
+    this.campaign = new CampaignLayer(this); this.firefight = new FirefightLayer(this); this.side = new SideMissionLayer(this); this.backup = new BackupLayer(this); this.photo = new PhotoMode(() => { this.skipMenuInput = true; }); this.replay = new ReplayController();
     this.sectors = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps); this.sectors.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.sectors.group);
     this.porto = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps, generatePorto(this.layout)); this.porto.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.porto.group);
     this.aurora = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps, generateAurora(this.layout)); this.aurora.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.aurora.group);
@@ -231,6 +232,22 @@ export class Game {
   /** v1.0.0: eixos de TODAS as malhas de ruas (bairro + Industrial + Porto + Aurora) em coordenadas de mundo — rota dos reforços. */
   /** v1.1.0: posição e vetor direita da câmera no plano XZ para sirene estéreo + Doppler. */
   /** v1.2.0: status da dificuldade adaptativa (média móvel das últimas 5 notas da carreira). */
+  /** v1.2.0: abre o Replay tático (esconde menu e HUD; Esc volta ao chamador ou ao jogo). */
+  replayCarObjs(): Partial<Record<ReplayCarSnap['kind'], THREE.Object3D | null>> {
+    return { viatura: this.viatura?.group ?? null, enemy: this.firefight?.car?.mesh ?? null, ally: this.backup?.car?.mesh ?? null, flee: this.tac?.fleeMesh ?? null };
+  }
+  openReplay(onReturn?: () => void): boolean {
+    if (!this.replay?.canReplay) return false;
+    this.sfx.stopAllSirens();
+    this.menu.show('none');
+    this.state = 'playing';
+    this.skipMenuInput = true;
+    return this.replay.enter(this.camera, this.replayCarObjs(), () => {
+      this.skipMenuInput = true;
+      if (onReturn) onReturn();
+      else this.resume();
+    });
+  }
   adaptiveStatus(): AdaptiveStatus { return adaptiveStatus(this.career?.c?.history ?? [], this.settings.adaptiveDifficulty !== false); }
   listener2D(): Listener2D {
     const c = this.camera; const m = c.matrixWorld.elements;
@@ -258,6 +275,7 @@ export class Game {
       { id: 'confronto', label: this.firefight?.active ? `Confronto: ${this.firefight.o!.name} · onda ${this.firefight.wave}/${this.firefight.waves}` : 'Confronto aberto (tiroteio rápido)', confirm: () => this.firefight!.openMenu() },
       { id: 'backup', label: this.backup && this.backup.cooldown > 0 ? `Pedir reforço policial (aguarde ${Math.ceil(this.backup.cooldown)} s)` : 'Pedir reforço policial (K)', confirm: () => { this.resume(); this.backup?.call(); } },
       { id: 'photo', label: 'Modo Foto (P)', confirm: () => { this.resume(); this.photo.enter(this.camera, this.player.pos); } },
+      ...(this.replay?.canReplay ? [{ id: 'replay', label: 'Replay tático (câmera livre)', confirm: () => this.openReplay(() => { this.state = 'paused'; this.menu.show('pause'); }) }] : []),
       ...(this.campaign?.active ? [{ id: 'abortMission', label: 'Abandonar missão e voltar à patrulha', confirm: () => { this.campaign.abort(); this.resume(); } }] : []),
       { id: 'career', label: 'Carreira', confirm: () => this.career.openCareer(() => this.menu.show('pause')) },
       { id: 'gpshome', label: this.career.gpsHome ? 'GPS: cancelar rota da residência' : 'GPS: ir para a residência', confirm: () => { this.career.gpsHome = !this.career.gpsHome; this.resume(); } },
@@ -335,11 +353,12 @@ export class Game {
   debugFreeze = false;
   private frame(): void {
     const t = performance.now(); const rawMs = t - this.last; this.last = t;
-    const realDt = Math.min(0.05, rawMs / 1000); const frozen = this.debugFreeze || !!this.photo?.active;
+    const realDt = Math.min(0.05, rawMs / 1000); const frozen = this.debugFreeze || !!this.photo?.active || !!this.replay?.active;
     const dt = frozen ? 0 : realDt; this.now += dt * 1000;
     this.input.poll();
     if (this.input.pressed('perf')) { this.settings.showPerf = !this.settings.showPerf; saveSettings(this.settings); this.menu.refreshValues(); }
-    if (this.photo?.active) this.photo.update(realDt, this.input, this.camera);
+    if (this.replay?.active) this.replay.update(realDt, this.input, this.camera, this.replayCarObjs());
+    else if (this.photo?.active) this.photo.update(realDt, this.input, this.camera);
     else if (this.state === 'playing' && !this.debugFreeze) this.updatePlay(dt);
     else if (this.state === 'bench') this.updateBench(dt);
     else if (this.state === 'menu') this.updateFlyover(dt);
@@ -361,6 +380,21 @@ export class Game {
     if (this.input.pressed('photo')) { this.sfx.stopAllSirens(); this.photo.enter(this.camera, this.player.pos); return; }
     if (this.input.pressed('backup')) this.backup?.call();
     this.firefight?.update(dt); this.backup?.update(dt); this.side?.update();
+    if (this.tac?.active && this.tac.occ) {
+      this.replay?.record(dt, this.tac.occ, () => {
+        const o = this.tac.occ;
+        const actors: ReplayActorSnap[] = [...this.tac.squad.bots, ...(this.backup?.officers ?? []), ...o.suspects, ...o.victims].map((a) => ({
+          id: a.id, kind: a.kind === 'officer' ? 'officer' : a.kind === 'suspect' ? 'suspect' : 'civilian',
+          x: a.x, y: a.y, z: a.z, yaw: a.yaw, pose: a.pose, active: a.active,
+          look: { skin: a.skin, shirt: a.shirt, pants: a.pants, hair: a.hair, height: a.height },
+        }));
+        const cars: ReplayCarSnap[] = [{ kind: 'viatura', x: this.viaturaCar.x, y: this.viaturaCar.y, z: this.viaturaCar.z, yaw: this.viaturaCar.yaw }];
+        if (this.firefight?.car && this.firefight.car.state !== 'gone') cars.push({ kind: 'enemy', x: this.firefight.car.x, y: this.firefight.car.mesh.position.y, z: this.firefight.car.z, yaw: this.firefight.car.yaw });
+        if (this.backup?.car && this.backup.car.state !== 'gone') cars.push({ kind: 'ally', x: this.backup.car.x, y: this.backup.car.mesh.position.y, z: this.backup.car.z, yaw: this.backup.car.yaw });
+        if (this.tac.flee && this.tac.fleeMesh?.visible) cars.push({ kind: 'flee', x: this.tac.flee.v.x, y: this.tac.flee.v.y, z: this.tac.flee.v.z, yaw: this.tac.flee.v.yaw });
+        return { player: { x: this.player.pos.x, y: this.player.pos.y, z: this.player.pos.z, yaw: this.player.yaw }, actors, cars };
+      });
+    }
     if (this.campaign?.active) { this.campaign.update(dt); if (this.state !== 'playing' || this.campaign.sceneActive) return; }
     if (this.state !== 'playing') return; // relatório/falha abriu uma tela
     if (this.mode === 'car' && this.tac.occ.phase === 'report') { this.tac.submitReport(); return; }
@@ -438,7 +472,7 @@ export class Game {
     // posição aproximada do cano em coordenadas de mundo
     this._muzzle.copy(this.camera.position).addScaledVector(this._base, 0.6).addScaledVector(right, 0.14 * (1 - this.aim)).addScaledVector(up, -0.1 * (1 - this.aim) - 0.03);
     this.peds.alarm(pl.pos.x, pl.pos.z, this.world.alarmRadius(pl.pos.x, pl.pos.z, 35)); this.interiors.alarm(pl.pos.x, pl.pos.z, 30); this.tac.onPlayerShotNoise();
-    const n = w.def.pellets ?? 1; let hitTarget = false; this.shotHits = { body: 0, head: 0, kill: 0, pellets: n };
+    const n = w.def.pellets ?? 1; let hitTarget = false; this.replay?.mark('shot', `Disparo (${w.def.name})`); this.shotHits = { body: 0, head: 0, kill: 0, pellets: n };
     const offs = n > 1 ? pelletOffsets(n, spread, Math.random) : null;
     for (let i = 0; i < n; i++) {
       this._dir.copy(this._base);
@@ -575,7 +609,7 @@ export class Game {
     r.info.reset(); r.clear();
     r.render(this.scene, cam);
     this.frameInfo.calls = r.info.render.calls; this.frameInfo.triangles = r.info.render.triangles;
-    if ((this.state === 'playing' || this.state === 'paused') && !this.photo?.active && (this.mode === 'foot' || this.seat === 'gunner')) { r.clearDepth(); r.render(this.vm.scene, this.vm.camera); }
+    if ((this.state === 'playing' || this.state === 'paused') && !this.photo?.active && !this.replay?.active && (this.mode === 'foot' || this.seat === 'gunner')) { r.clearDepth(); r.render(this.vm.scene, this.vm.camera); }
   }
 
   private updateDynamicRes(dt: number): void {
