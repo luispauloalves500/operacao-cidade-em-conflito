@@ -5,6 +5,7 @@ import type { Game } from './Game';
 import { Rng } from '../util/rng';
 import { Vitals } from '../combat/status';
 import { hitZone, ZONE_MUL, type HitZone, damageAngle, intensityParams } from '../combat/gunplay';
+import { applyAdaptive } from './adaptiveDifficulty';
 import { FF_SITES } from './firefight';
 import { allowedPrimary, allowedArmor, allowedProfiles, caps } from '../career/career';
 import { type Loadout, loadLoadout, saveLoadout, weaponIds, armorValue, speedMul, HANDCUFFS, PRIMARY_LABEL, ARMOR_LABEL, PROFILE_LABEL, } from '../combat/loadout';

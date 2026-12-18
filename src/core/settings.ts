@@ -37,8 +37,9 @@ export interface Settings {
   volume: number;       // 0–1
   showPerf: boolean;
   /** CP09: intensidade de ação (agressividade, cadência, frequência de chamados armados) */ intensity?: 'tatico' | 'acao' | 'intenso';
+  /** v1.2.0: dificuldade adaptativa pela média móvel da carreira */ adaptiveDifficulty?: boolean;
 }
-export const DEFAULT_SETTINGS: Settings = { schemaVersion: 1, preset: 'medio', fov: 85, sensitivity: 1, invertY: false, headBob: true, aimToggle: false, volume: 0.8, showPerf: false };
+export const DEFAULT_SETTINGS: Settings = { schemaVersion: 1, preset: 'medio', fov: 85, sensitivity: 1, invertY: false, headBob: true, aimToggle: false, volume: 0.8, showPerf: false, adaptiveDifficulty: true };
 const KEY = 'occ_settings';
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
@@ -50,7 +51,7 @@ export function sanitize(raw: unknown): Settings {
   if (typeof r.sensitivity === 'number' && isFinite(r.sensitivity)) s.sensitivity = clamp(r.sensitivity, 0.2, 3);
   if (typeof r.volume === 'number' && isFinite(r.volume)) s.volume = clamp(r.volume, 0, 1);
   if (r.intensity === 'acao' || r.intensity === 'intenso') s.intensity = r.intensity;
-  for (const k of ['invertY', 'headBob', 'aimToggle', 'showPerf'] as const) if (typeof r[k] === 'boolean') s[k] = r[k] as boolean;
+  for (const k of ['invertY', 'headBob', 'aimToggle', 'showPerf', 'adaptiveDifficulty'] as const) if (typeof r[k] === 'boolean') s[k] = r[k] as boolean;
   return s;
 }
 export function loadSettings(store: Pick<Storage, 'getItem'> | null = globalThis.localStorage ?? null): Settings {

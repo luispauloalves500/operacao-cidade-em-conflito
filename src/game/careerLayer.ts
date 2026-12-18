@@ -70,6 +70,8 @@ export class CareerLayer {
   careerHtml(): string {
     const c = this.c; const n = nextRankInfo(c); const prev = RANKS[c.rank].xp; const pct = n ? Math.round(((c.xp - prev) / (n.xp - prev)) * 100) : 100;
     const rows = KINDS.map((k) => { const p = c.progress[k]; return `<tr><td>${KLABEL(k)} <small>(${COMPLEX[k]})</small></td><td>${p.done}</td><td>${p.failed}</td><td>${p.best || '—'}${p.best ? ` <small>${p.bestTotal}</small>` : ''}</td></tr>`; }).join('');
+    const ad = this.g.adaptiveStatus();
+    const adLine = `<p class="text"><b>Dificuldade adaptativa:</b> ${ad.enabled ? `${ad.tier} (${ad.mul.toFixed(2)}×)` : 'Desligada'} · média móvel: ${ad.samples ? `${ad.avg}/100 (${ad.samples} ocorr.)` : 'sem histórico'}</p>`;
     const hist = c.history.slice(-5).reverse().map((h) => `${KLABEL(h.kind)}: <b>${h.failed ? 'F' : h.grade}</b> ${h.xp >= 0 ? '+' : ''}${h.xp} XP`).join(' · ') || 'nenhuma ocorrência registrada';
     return `<div class="career">
       <div class="rank"><span class="badge">${'★'.repeat(c.rank + 1)}</span><b>${this.rankName}</b> · ${c.profile.callsign}<div class="xpbar"><i style="width:${pct}%"></i></div>

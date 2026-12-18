@@ -23,6 +23,7 @@ import { WeaponState, recoilKick, weaponById } from '../combat/weapons';
 import { FirefightLayer } from './firefight';
 import { BackupLayer } from './backup';
 import { PhotoMode } from './photoMode';
+import { adaptiveStatus, type AdaptiveStatus } from './adaptiveDifficulty';
 import type { Listener2D } from '../audio/sirenSpatial';
 import { SideMissionLayer } from './sideMissions';
 import { pelletOffsets, pelletDamage, markerFor, damageAngle, crosshairGap, intensityParams } from '../combat/gunplay';
@@ -93,7 +94,7 @@ export class Game {
     this.menu = new Menu(settings, {
       play: () => this.startPlay(), benchmark: () => this.startBenchmark(), resume: () => this.resume(), quit: () => this.toMenu(),
       restart: () => { this.resetRange(); this.resume(); }, restartOcc: () => this.restartOccurrence(), special: () => this.startSpecial(),
-      playLabel: () => this.career.playLabel(), mainExtra: () => [{ id: 'campaign', label: 'Campanha — Linha de Ruptura (capítulos e missões)', confirm: () => this.openCampaign(true), disabled: () => !this.menu.ready }, { id: 'confronto', label: 'Confronto aberto — tiroteio rápido (ondas de reforços)', confirm: () => { this.sfx.ensure(); this.sfx.setVolume(this.settings.volume); this.firefight!.openMenu(); }, disabled: () => !this.menu.ready }, ...this.career.mainRows()], pauseExtra: () => this.pauseRows(), settingsChanged: (s) => this.onSettings(s), uiSound: () => { this.sfx.ensure(); this.sfx.ui(); },
+      playLabel: () => this.career.playLabel(), mainExtra: () => [{ id: 'campaign', label: 'Campanha — Linha de Ruptura (capítulos e missões)', confirm: () => this.openCampaign(true), disabled: () => !this.menu.ready }, { id: 'confronto', label: 'Confronto aberto — tiroteio rápido (ondas de reforços)', confirm: () => { this.sfx.ensure(); this.sfx.setVolume(this.settings.volume); this.firefight!.openMenu(); }, disabled: () => !this.menu.ready }, ...this.career.mainRows()], pauseExtra: () => this.pauseRows(), adaptiveInfo: () => { const a = this.adaptiveStatus(); return `${a.tier} (${a.mul.toFixed(2)}×${a.samples ? ` · média ${a.avg}` : ''})`; }, settingsChanged: (s) => this.onSettings(s), uiSound: () => { this.sfx.ensure(); this.sfx.ui(); },
     });
     this.hud = new Hud();
   }
@@ -229,6 +230,8 @@ export class Game {
   /** Abre uma tela de menu sobre o jogo (armário, relatório): pausa e libera o cursor. */
   /** v1.0.0: eixos de TODAS as malhas de ruas (bairro + Industrial + Porto + Aurora) em coordenadas de mundo — rota dos reforços. */
   /** v1.1.0: posição e vetor direita da câmera no plano XZ para sirene estéreo + Doppler. */
+  /** v1.2.0: status da dificuldade adaptativa (média móvel das últimas 5 notas da carreira). */
+  adaptiveStatus(): AdaptiveStatus { return adaptiveStatus(this.career?.c?.history ?? [], this.settings.adaptiveDifficulty !== false); }
   listener2D(): Listener2D {
     const c = this.camera; const m = c.matrixWorld.elements;
     const rx = m[0], rz = m[2]; const len = Math.hypot(rx, rz) || 1;

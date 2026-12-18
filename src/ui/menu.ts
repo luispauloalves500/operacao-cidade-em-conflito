@@ -5,7 +5,7 @@ import { PRESETS, PRESET_ORDER, type Settings } from '../core/settings';
 
 export interface MenuCallbacks {
   play(): void; benchmark(): void; resume(): void; quit(): void; restart(): void; restartOcc(): void; special(): void; settingsChanged(s: Settings): void; uiSound(): void;
-  playLabel?(): string; mainExtra?(): Row[]; pauseExtra?(): Row[];
+  playLabel?(): string; mainExtra?(): Row[]; pauseExtra?(): Row[]; adaptiveInfo?(): string;
 }
 type ScreenId = 'main' | 'options' | 'controls' | 'credits' | 'pause' | 'bench' | 'armory' | 'report' | 'career' | 'shop' | 'regions' | 'campaign' | 'none';
 export interface Row { id: string; label: string; value?: () => string; confirm?: () => void; left?: () => void; right?: () => void; disabled?: () => boolean; }
@@ -55,6 +55,7 @@ export class Menu {
         { id: 'vol', label: 'Volume', value: () => `${Math.round(this.s.volume * 100)}%`, left: () => { this.s.volume = Math.max(0, +(this.s.volume - 0.1).toFixed(1)); this.change(); }, right: () => { this.s.volume = Math.min(1, +(this.s.volume + 0.1).toFixed(1)); this.change(); } },
         { id: 'perf', label: 'Mostrar desempenho (F3)', value: () => (this.s.showPerf ? 'Sim' : 'Não'), left: () => { this.s.showPerf = !this.s.showPerf; this.change(); }, right: () => { this.s.showPerf = !this.s.showPerf; this.change(); } },
         { id: 'intensity', label: 'Intensidade de ação (combate)', value: () => INTENSITY_LABEL[this.s.intensity ?? 'tatico'], left: () => { const i = INTENSITIES.indexOf(this.s.intensity ?? 'tatico'); this.s.intensity = INTENSITIES[(i + 2) % 3]; this.change(); }, right: () => { const i = INTENSITIES.indexOf(this.s.intensity ?? 'tatico'); this.s.intensity = INTENSITIES[(i + 1) % 3]; this.change(); } },
+        { id: 'adaptive', label: 'Dificuldade adaptativa', value: () => this.s.adaptiveDifficulty === false ? 'Desligada' : (this.cb.adaptiveInfo?.() || 'Ligada · 1.00×'), left: () => { this.s.adaptiveDifficulty = this.s.adaptiveDifficulty === false; this.change(); }, right: () => { this.s.adaptiveDifficulty = this.s.adaptiveDifficulty === false; this.change(); }, confirm: () => { this.s.adaptiveDifficulty = this.s.adaptiveDifficulty === false; this.change(); } },
         { id: 'back', label: 'Voltar', confirm: back },
       ];
       body = '<p class="hint">◀ ▶ altera o valor · Esc / B volta</p>';
