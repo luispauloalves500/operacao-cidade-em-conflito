@@ -235,6 +235,8 @@ export class Game {
     return { x: c.position.x, z: c.position.z, rightX: rx / len, rightZ: rz / len };
   }
   private segsCache: RoadSeg[] | null = null;
+  /** v1.2.0: carros civis ativos em todas as malhas (para desvio das viaturas de reforço). */
+  allTrafficCars(): { x: number; z: number }[] { return [this.traffic, this.indTraffic, this.portoTraffic, this.auroraTraffic].filter((t): t is Traffic => !!t).flatMap((t) => t.active); }
   roadSegs(): RoadSeg[] { return this.segsCache ??= [this.traffic, this.indTraffic, this.portoTraffic, this.auroraTraffic].filter((t): t is Traffic => !!t).flatMap((t) => roadSegs(t.net, t.oz)); }
   openScreen(fn: () => void): void { this.state = 'paused'; this.sfx.stopAllSirens(); this.skipMenuInput = true; if (document.pointerLockElement) { this.lockWanted = false; document.exitPointerLock(); } fn(); }
   resumeGame(): void { this.resume(); }
@@ -596,26 +598,27 @@ export class Game {
     for (const c of v.circles()) obstacles.push({ x: c.x, z: c.z, r: c.r });
     for (const c of this.otherVehicle.circles()) obstacles.push({ x: c.x, z: c.z, r: c.r });
     const siren = inCar && this.siren ? { x: v.x, z: v.z, fx: v.fwdX, fz: v.fwdZ } : null;
-    this.traffic.update(dt, { time: this.simTime, obstacles, siren, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear, recycle: p.actorDistance * 1.1 });
+    const sirens = [...(siren ? [siren] : []), ...[this.backup?.car, this.firefight?.car].filter((c): c is NonNullable<typeof c> => !!c && c.state === 'arriving').map((c) => ({ x: c.x, z: c.z, fx: -Math.sin(c.yaw), fz: -Math.cos(c.yaw) }))];
+    this.traffic.update(dt, { time: this.simTime, obstacles, siren, sirens, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear, recycle: p.actorDistance * 1.1 });
     const cars = this.traffic.active.map((a) => ({ x: a.x, z: a.z, vx: -Math.sin(a.yaw) * a.speed, vz: -Math.cos(a.yaw) * a.speed }));
     cars.push({ x: v.x + v.fwdX * 1.2, z: v.z + v.fwdZ * 1.2, vx: v.vx, vz: v.vz }, { x: v.x, z: v.z, vx: v.vx, vz: v.vz }, { x: v.x - v.fwdX * 1.2, z: v.z - v.fwdZ * 1.2, vx: v.vx, vz: v.vz });
     this.peds.update(dt, { time: this.simTime, cars, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear, recycle: p.actorDistance * 0.75 });
     // v0.7.3: Setor Industrial — simula só com o jogador por perto (perto da divisa ou dentro), densidade pela hora do dia
     if (this.indTraffic && this.indPeds && this.sectors && vz > this.sectors.exp.z0 - 70) {
       this.indDensityT -= dt; if (this.indDensityT <= 0) { this.indDensityT = 5; this.setIndustrialDensity(); }
-      this.indTraffic.update(dt, { time: this.simTime, obstacles, siren, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear });
+      this.indTraffic.update(dt, { time: this.simTime, obstacles, siren, sirens, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear });
       const ic = this.indTraffic.active.map((a) => ({ x: a.x, z: a.z, vx: -Math.sin(a.yaw) * a.speed, vz: -Math.cos(a.yaw) * a.speed })); ic.push(...cars.slice(-3));
       this.indPeds.update(dt, { time: this.simTime, cars: ic, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear });
     }
     if (this.portoTraffic && this.portoPeds && this.porto && vx > this.porto.exp.rect!.x0 - 70) { // v0.7.3: Orla do Porto
       this.indDensityT -= dt; if (this.indDensityT <= 0) { this.indDensityT = 5; this.setIndustrialDensity(); }
-      this.portoTraffic.update(dt, { time: this.simTime, obstacles, siren, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear });
+      this.portoTraffic.update(dt, { time: this.simTime, obstacles, siren, sirens, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear });
       const pc = this.portoTraffic.active.map((a) => ({ x: a.x, z: a.z, vx: -Math.sin(a.yaw) * a.speed, vz: -Math.cos(a.yaw) * a.speed })); pc.push(...cars.slice(-3));
       this.portoPeds.update(dt, { time: this.simTime, cars: pc, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear });
     }
     if (this.auroraTraffic && this.auroraPeds && this.aurora && vx < this.aurora.exp.rect!.x1 + 70) { // v0.7.5: Jardim Aurora
       this.indDensityT -= dt; if (this.indDensityT <= 0) { this.indDensityT = 5; this.setIndustrialDensity(); }
-      this.auroraTraffic.update(dt, { time: this.simTime, obstacles, siren, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear });
+      this.auroraTraffic.update(dt, { time: this.simTime, obstacles, siren, sirens, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear });
       const ac = this.auroraTraffic.active.map((a) => ({ x: a.x, z: a.z, vx: -Math.sin(a.yaw) * a.speed, vz: -Math.cos(a.yaw) * a.speed })); ac.push(...cars.slice(-3));
       this.auroraPeds.update(dt, { time: this.simTime, cars: ac, viewer: { x: vx, z: vz, fx, fz }, nearDist: p.simNear });
     }

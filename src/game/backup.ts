@@ -111,7 +111,7 @@ export class BackupLayer {
     const g = this.g, o = g.tac.occ;
     if (!o || !g.tac.active || o !== this.occRef || o.phase === 'done' || o.phase === 'failed') { this.clear(); return; }
     if (this.car && this.car.state !== 'gone') {
-      if (this.car.update(dt) && !this.car.disembarked) this.disembark();
+      if (this.car.update(dt, { cars: g.allTrafficCars(), segs: g.roadSegs(), time: g.simTime }) && !this.car.disembarked) this.disembark();
       g.sfx.updateSiren('ally', this.car.siren, { x: this.car.x, z: this.car.z, vx: this.car.vx, vz: this.car.vz }, g.listener2D());
     }
     const world = g.district.collision;

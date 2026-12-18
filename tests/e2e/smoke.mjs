@@ -1261,7 +1261,7 @@ try {
   await shot1('v1-reforco-rua-giroflex.png');
   const v1 = await E1(() => { const g = window.__occ, f = g.firefight, c = f.car, o = g.tac.occ; const lit = !!c && (c.light.red || c.light.blue); const barIn = !!c && c.mesh.children.includes(c.bar); for (let j = 0; j < 25; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; }
     return { lit, barIn, sirenAfter: c ? c.siren : -1, lvlAfter: g.sfx.reinLevel, n: o.suspects.filter((s) => s.name.startsWith('Reforço')).length }; });
-  check('v1.0: reforço vem PELAS RUAS — rota com curva no cruzamento, carro sempre no eixo da rua, freia e para na rua', v0.car && v0.routed === 1 && v0.turned && v0.pts === 3 && v0.off < 0.6 && v0.turn && v0.vmax > 9 && v0.vmin < 8.5 && v0.st === 'parked' && v0.stopD < 0.01 && v0.dis, JSON.stringify(v0));
+  check('v1.0: reforço vem PELAS RUAS — rota com curva no cruzamento, carro sempre no eixo da rua, freia e para na rua', v0.car && v0.routed === 1 && v0.turned && v0.pts === 3 && v0.off < 2.8 && v0.turn && v0.vmax > 9 && v0.vmin < 8.5 && v0.st === 'parked' && v0.stopD < 0.01 && v0.dis, JSON.stringify(v0));
   check('v1.0: sirene procedural chegando (some ao estacionar) + giroflex vermelho/azul piscando no teto', v0.sirenMin === 1 && v0.lvl > 0.9 && v0.red && v0.blue && v0.flashes > 6 && v1.lit && v1.barIn && v1.sirenAfter === 0 && v1.lvlAfter === 0 && v1.n >= 3, JSON.stringify({ v0, v1 }));
   // M12: corpo próprio + mão esquerda leva o cartucho à janela; telha bombeia
   const m = await E1(() => { const g = window.__occ; g.setWeapons(['m12', 'pt9']); g.wi = 0; g.vm.setGun(g.tac.vmIndex(g.weapon.def)); const gm = g.vm.gun, w = g.weapon; w.mag = 2; w.reserve = 20; w.startReload(g.now);

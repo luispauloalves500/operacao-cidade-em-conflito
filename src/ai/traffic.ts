@@ -17,11 +17,12 @@ export function lightFor(axis: Axis, t: number): Light {
 export interface Agent {
   id: number; axis: Axis; idx: number; s: number; dir: 1 | -1; speed: number; maxSpeed: number;
   x: number; z: number; yaw: number; visYaw: number; lateral: number; color: number;
-  state: 'drive' | 'hit'; timer: number; /** v0.7.3: faixa (0 = junto ao eixo, 1 = junto ao meio-fio) nas avenidas de mão dupla */ lane: number; laneCd: number; laneChanges: number; honk: number; honkEvent: boolean; lastCross: number; active: boolean; acc: number;
+  state: 'drive' | 'hit'; timer: number; /** v0.7.3: faixa (0 = junto ao eixo, 1 = junto ao meio-fio) nas avenidas de mão dupla */ lane: number; laneCd: number; laneChanges: number; honk: number; honkEvent: boolean; lastCross: number; active: boolean; yielding?: boolean; acc: number;
   /** v0.7.4: conversão decidida antes do cruzamento (para dar seta) e seta acesa (−1 esquerda, 1 direita, 0 nenhuma) */ plan?: { c: number; turn: boolean; nd: 1 | -1 }; signal?: number; /** v0.7.4: id que define a carroceria (passa junto na troca de trânsito) */ body?: number;
 }
 export interface Obstacle { x: number; z: number; r: number; }
-export interface TrafficCtx { recycle?: number; time: number; obstacles: Obstacle[]; siren: { x: number; z: number; fx: number; fz: number } | null; viewer: { x: number; z: number; fx: number; fz: number }; nearDist: number; }
+export interface SirenBeacon { x: number; z: number; fx: number; fz: number; }
+export interface TrafficCtx { recycle?: number; time: number; obstacles: Obstacle[]; siren: SirenBeacon | null; /** v1.2.0: múltiplas sirenes (viatura + reforço aliado/inimigo) */ sirens?: SirenBeacon[]; viewer: { x: number; z: number; fx: number; fz: number }; nearDist: number; }
 
 const COLORS = [0xd9d9d9, 0x1d1f22, 0x8a1c1c, 0x2c4a7a, 0xe2e2e2, 0x6b6f72, 0x35553a, 0xb8a46a, 0xf2f2f2, 0x3a3a46, 0x7a2e24, 0x2e6a6a, 0xe0b62a, 0xc8642a, 0x9aa3a8, 0x4a2d5a];
 const ACCEL = 3, DECEL = 7, GAP = 7;
@@ -29,7 +30,7 @@ const ACCEL = 3, DECEL = 7, GAP = 7;
 export class Traffic {
   agents: Agent[] = []; private rng: Rng; private frame = 0;
   /** v0.7.4: trânsitos vizinhos (bairro ↔ Setor Industrial ↔ Orla): o carro que chega à emenda passa para o outro trânsito */
-  links: Traffic[] = []; handoffs = 0;
+  links: Traffic[] = []; handoffs = 0; /** v1.2.0: vezes que carros civis cederam passagem a sirenes */ yields = 0;
   /** oz: deslocamento em z da malha (v0.7.3: Setor Industrial usa uma malha local centrada, posta em z + oz) */
   constructor(readonly net: RoadNet, count: number, seed = 99, readonly oz = 0) {
     this.rng = new Rng(seed);
@@ -142,13 +143,20 @@ export class Traffic {
       const side = Math.abs(dx * -fz + dz * fx); if (side > 1.3 + o.r) continue;
       const lim = Math.sqrt(2 * DECEL * Math.max(0, ahead - 3.5 - o.r)); if (lim < target) { target = lim; if (lim < 1 && ahead < 8 && a.speed < 1 && a.honk <= 0) { a.honk = 5; a.honkEvent = true; } }
     }
-    // sirene atrás: encosta à direita e reduz
-    let latT = 0;
-    if (ctx.siren) {
-      const dx = a.x - ctx.siren.x, dz = a.z - ctx.siren.z; const behind = dx * ctx.siren.fx + dz * ctx.siren.fz;
-      const sameWay = fx * ctx.siren.fx + fz * ctx.siren.fz > 0.5; const lat = Math.abs(dx * -ctx.siren.fz + dz * ctx.siren.fx);
-      if (sameWay && behind > 0 && behind < 32 && lat < 3.5) { latT = 0.7; target = Math.min(target, 2.5); }
+    // v1.2.0: sirene se aproximando (viatura do jogador ou reforço aliado/inimigo): encosta à direita e reduz
+    let latT = 0; let nowYield = false;
+    const allSirens = ctx.sirens && ctx.sirens.length ? ctx.sirens : (ctx.siren ? [ctx.siren] : []);
+    for (const sr of allSirens) {
+      const dx = a.x - sr.x, dz = a.z - sr.z; const dist = Math.hypot(dx, dz); if (dist > 34) continue;
+      const ahead = dx * sr.fx + dz * sr.fz;
+      const sameWay = fx * sr.fx + fz * sr.fz > 0.45;
+      const lat = Math.abs(dx * -sr.fz + dz * sr.fx);
+      if (ahead > -2 && ahead < 34 && lat < 4.5 && (sameWay || dist < 20)) {
+        latT = Math.max(latT, 0.9); target = Math.min(target, 2.2); nowYield = true; break;
+      }
     }
+    if (nowYield && !a.yielding) this.yields++;
+    a.yielding = nowYield;
     a.lateral += (laneOffset(myRoad, a.lane) + latT - a.lateral) * Math.min(1, dt * 1.5);
     a.speed = a.speed < target ? Math.min(target, a.speed + ACCEL * dt) : Math.max(target, a.speed - DECEL * dt);
     const prevS = a.s; a.s += a.speed * a.dir * dt;

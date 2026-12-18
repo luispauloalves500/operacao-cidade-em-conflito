@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { carModel, CAR_LEN, type CarType } from '../vehicles/carModels';
 import type { Box, CollisionWorld } from '../world/collision';
 import type { RoadNet } from '../world/roadnet';
+import { lightFor, type Light } from '../ai/traffic';
 
 export interface Arrival { sx: number; sz: number; ex: number; ez: number; yaw0: number; skid: number; T: number; type: CarType; len: number; }
 export type ReinState = 'arriving' | 'parked' | 'gone';
@@ -84,9 +85,9 @@ export class PathFollower {
     const a = pts[0], b = pts[1] ?? pts[0]; this.yaw = Math.atan2(-(b[0] - a[0]), -(b[1] - a[1]));
   }
   get pos(): Pt { return pointAt(this.pts, this.s); }
-  update(dt: number): { x: number; z: number; yaw: number; speed: number; done: boolean } {
+  update(dt: number, speedCap = Infinity): { x: number; z: number; yaw: number; speed: number; done: boolean } {
     if (!this.done) {
-      const rem = this.L - this.s; let vmax = Math.min(REIN_ROAD.cruise, Math.sqrt(2 * REIN_ROAD.brake * Math.max(0, rem)) + 0.4);
+      const rem = this.L - this.s; let vmax = Math.min(REIN_ROAD.cruise, speedCap, Math.sqrt(2 * REIN_ROAD.brake * Math.max(0, rem)) + 0.4);
       for (const c of this.verts) { const d = c - this.s; if (d >= -2 && d < 30) vmax = Math.min(vmax, Math.sqrt(REIN_ROAD.corner ** 2 + 2 * 7 * Math.max(0, d))); }
       this.v = this.v < vmax ? Math.min(vmax, this.v + REIN_ROAD.accel * dt) : Math.max(vmax, this.v - REIN_ROAD.brake * 1.8 * dt);
       for (const c of this.verts) if (Math.abs(c - this.s) < 1.2) this.maxCornerV = Math.max(this.maxCornerV, this.v);
@@ -97,6 +98,60 @@ export class PathFollower {
     const p = this.pos; return { x: p[0], z: p[1], yaw: this.yaw, speed: this.v, done: this.done };
   }
 }
+/** v1.2.0: desvio lateral de trânsito civil à frente da viatura roteada (evita atravessar carros). Puro. */
+export function avoidTraffic(
+  pos: { x: number; z: number },
+  fwd: { x: number; z: number },
+  cars: readonly { x: number; z: number }[],
+): { latTarget: number; speedMul: number; avoiding: boolean } {
+  const rx = -fwd.z, rz = fwd.x; // vetor direita no plano XZ
+  let closest = Infinity, closeLat = 0, blockL = false, blockR = false;
+  for (const c of cars) {
+    const dx = c.x - pos.x, dz = c.z - pos.z;
+    const ahead = dx * fwd.x + dz * fwd.z;
+    if (ahead < 1.2 || ahead > 22) continue;
+    const lat = dx * rx + dz * rz;
+    if (Math.abs(lat) < 2.6 && ahead < closest) { closest = ahead; closeLat = lat; }
+    if (ahead < 16 && lat < -1.0 && lat > -3.8) blockL = true;
+    if (ahead < 16 && lat > 1.0 && lat < 3.8) blockR = true;
+  }
+  if (closest === Infinity) return { latTarget: 0, speedMul: 1, avoiding: false };
+  // escolhe o lado mais livre para ultrapassar; se os dois lados ocupados, freia com segurança
+  const preferSide = closeLat >= 0 ? -1 : 1;
+  const side = preferSide < 0 ? (blockL && !blockR ? 1 : -1) : (blockR && !blockL ? -1 : 1);
+  const bothBlocked = blockL && blockR;
+  const latTarget = bothBlocked ? 0 : side * 2.15;
+  const speedMul = bothBlocked || closest < 6.5 ? 0.35 : closest < 12 ? 0.72 : 0.9;
+  return { latTarget, speedMul, avoiding: true };
+}
+
+/** v1.2.0: cautela em cruzamentos semaforizados — verifica fase do semáforo à frente e reduz no vermelho. Puro. */
+export function signalCaution(
+  pos: { x: number; z: number },
+  fwd: { x: number; z: number },
+  segs: readonly RoadSeg[],
+  simTime: number,
+): { checked: boolean; caution: boolean; speedCap: number; light: Light } {
+  const axis: 'v' | 'h' = Math.abs(fwd.z) >= Math.abs(fwd.x) ? 'v' : 'h';
+  const dir = axis === 'v' ? Math.sign(fwd.z) : Math.sign(fwd.x);
+  if (!dir) return { checked: false, caution: false, speedCap: Infinity, light: 'green' };
+  const sCur = axis === 'v' ? pos.z : pos.x;
+  const cCur = axis === 'v' ? pos.x : pos.z;
+  let nearCross = false;
+  for (const q of segs) {
+    if (q.axis === axis) continue;
+    if (cCur < q.lo - 2 || cCur > q.hi + 2) continue;
+    const ahead = (q.c - sCur) * dir;
+    if (ahead >= 4 && ahead <= 22) { nearCross = true; break; }
+  }
+  if (!nearCross) return { checked: false, caution: false, speedCap: Infinity, light: 'green' };
+  const light = lightFor(axis, simTime);
+  const caution = light === 'red' || light === 'yellow';
+  return { checked: true, caution, speedCap: light === 'red' ? 5.2 : light === 'yellow' ? 7.5 : Infinity, light };
+}
+
+export interface ReinUpdateCtx { cars?: readonly { x: number; z: number }[]; segs?: readonly RoadSeg[]; time?: number; }
+
 /** Giroflex: alterna vermelho/azul (duplo flash) — fase pelo tempo. Puro. */
 export function lightbar(t: number): { red: boolean; blue: boolean } { const k = Math.floor(t / 0.09) % 8; return { red: k === 0 || k === 2, blue: k === 4 || k === 6 }; }
 /** v1.1.0: giroflex policial aliado — alterna azul/branco (duplo flash). Puro. */
@@ -108,7 +163,7 @@ const BODY: Record<string, number> = { pickup: 0x26282b, sedan: 0x4a4f55, hatch:
 /** Carro de reforço: segue a rota pelas ruas (PathFollower), giroflex no teto e sirene; 2 draw calls (carro + giroflex). */
 export class ReinforcementCar {
   readonly mesh: THREE.Mesh; readonly bar: THREE.Mesh; state: ReinState = 'arriving'; t = 0; parkedT = 0; box: Box | null = null; x: number; z: number; yaw: number; speed = 0; vx = 0; vz = 0; disembarked = false;
-  readonly f: PathFollower; readonly a: { ex: number; ez: number; len: number; type: CarType }; flashes = 0;
+  readonly f: PathFollower; readonly a: { ex: number; ez: number; len: number; type: CarType }; flashes = 0; latOffset = 0; telemetry = { avoidances: 0, signalChecks: 0, redCautions: 0, maxLatOffset: 0 }; private wasAvoiding = false; private wasChecked = false;
   private st: THREE.BufferAttribute; private barCol: THREE.BufferAttribute; private barSide: Float32Array; private lastLB = '';
   constructor(pts: Pt[], type: CarType, mat: THREE.Material, private world: CollisionWorld, private ground: number, readonly role: 'enemy' | 'ally' = 'enemy') {
     this.f = new PathFollower(pts); const e = pts[pts.length - 1]; this.a = { ex: e[0], ez: e[1], len: CAR_LEN[type], type };
@@ -139,13 +194,37 @@ export class ReinforcementCar {
   get siren(): number { return sirenLevel(this.state, this.parkedT); }
   private place(): void { this.mesh.position.set(this.x, this.ground, this.z); this.mesh.rotation.set(0, this.yaw, 0); }
   /** Avança; retorna true no quadro em que para (hora de desembarcar). */
-  update(dt: number): boolean {
+  update(dt: number, ctx?: ReinUpdateCtx): boolean {
     this.t += dt; if (this.state !== 'gone') this.setBar(this.t);
     if (this.state === 'parked') { this.parkedT += dt; return false; }
-    if (this.state !== 'arriving') return false; const p = this.f.update(dt);
-    this.x = p.x; this.z = p.z; this.yaw = p.yaw; this.speed = p.speed; this.vx = -Math.sin(this.yaw) * this.speed; this.vz = -Math.cos(this.yaw) * this.speed; this.place();
-    if (this.f.L - this.f.s < 14) this.lights(1, 1);
-    if (p.done) { this.state = 'parked'; this.speed = 0; this.vx = 0; this.vz = 0; const b = carAabb(this.x, this.z, this.yaw, this.a.len); this.box = this.world.addRect(b.x0, b.z0, b.x1, b.z1, this.ground, this.ground + 1.25, 'carro'); return true; }
+    if (this.state !== 'arriving') return false;
+    const rem = this.f.L - this.f.s;
+    const fwd = { x: -Math.sin(this.yaw), z: -Math.cos(this.yaw) };
+    let cap = Infinity, latT = 0, braking = rem < 14;
+    if (ctx?.cars && rem > 6) {
+      const av = avoidTraffic({ x: this.x, z: this.z }, fwd, ctx.cars);
+      if (av.avoiding) { latT = av.latTarget; cap = Math.min(cap, REIN_ROAD.cruise * av.speedMul); if (av.speedMul < 0.8) braking = true; if (!this.wasAvoiding) this.telemetry.avoidances++; }
+      this.wasAvoiding = av.avoiding;
+    }
+    if (ctx?.segs && ctx.time !== undefined && rem > 6) {
+      const sg = signalCaution({ x: this.x, z: this.z }, fwd, ctx.segs, ctx.time);
+      if (sg.checked) {
+        if (!this.wasChecked) this.telemetry.signalChecks++;
+        if (sg.caution) { cap = Math.min(cap, sg.speedCap); braking = true; if (!this.wasChecked) this.telemetry.redCautions++; }
+      }
+      this.wasChecked = sg.checked;
+    }
+    const p = this.f.update(dt, cap);
+    if (rem < 8) latT = 0; // realinha no ponto de parada final
+    this.latOffset += (latT - this.latOffset) * Math.min(1, dt * 4.5);
+    this.telemetry.maxLatOffset = Math.max(this.telemetry.maxLatOffset, Math.abs(this.latOffset));
+    const rx = -Math.cos(p.yaw), rz = Math.sin(p.yaw); // direita relativa ao forward (-sin, -cos): (-(-cos), -sin)? wait: right = (cos yaw, -sin yaw)
+    const rightX = Math.cos(p.yaw), rightZ = -Math.sin(p.yaw);
+    void rx; void rz;
+    this.x = p.x + rightX * this.latOffset; this.z = p.z + rightZ * this.latOffset;
+    this.yaw = p.yaw; this.speed = p.speed; this.vx = -Math.sin(this.yaw) * this.speed; this.vz = -Math.cos(this.yaw) * this.speed; this.place();
+    this.lights(1, braking ? 1 : 0);
+    if (p.done) { this.state = 'parked'; this.speed = 0; this.vx = 0; this.vz = 0; this.latOffset = 0; this.x = p.x; this.z = p.z; this.place(); const b = carAabb(this.x, this.z, this.yaw, this.a.len); this.box = this.world.addRect(b.x0, b.z0, b.x1, b.z1, this.ground, this.ground + 1.25, 'carro'); return true; }
     return false;
   }
   dispose(scene: THREE.Object3D): void { if (this.box) { this.world.remove(this.box); this.box = null; } scene.remove(this.mesh); this.mesh.geometry.dispose(); this.bar.geometry.dispose(); (this.bar.material as THREE.Material).dispose(); this.state = 'gone'; }
