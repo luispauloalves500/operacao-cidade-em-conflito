@@ -1,3 +1,4 @@
+import { spatialSiren, type SirenSpatial, type SirenSource, type Listener2D } from './sirenSpatial';
 /** Áudio sintetizado em WebAudio (nenhum arquivo baixado, nenhuma gravação de terceiros).
  *  Mixagem por barramentos (efeitos/ambiente) e limite de vozes simultâneas. */
 export class Sfx {
@@ -99,19 +100,50 @@ export class Sfx {
       o.connect(f).connect(g).connect(this.fx); o.start(); lfo.start(); e.sir = { o, lfo, g };
     } else if (!on && e.sir) { const s = e.sir; s.g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.05); setTimeout(() => { try { s.o.stop(); s.lfo.stop(); } catch { /* ok */ } }, 300); e.sir = null; }
   }
-  /** v1.0.0: sirene procedural do carro de reforço (wail ↔ yelp), volume por nível (0..1) e distância; desliga sozinha em 0. */
-  private rs: { o: OscillatorNode; lfo: OscillatorNode; lg: GainNode; g: GainNode } | null = null; reinLevel = 0;
-  reinSiren(level: number, dist: number): void {
-    const ctx = this.ctx; this.reinLevel = level; if (!ctx) return;
-    if (level > 0.001 && !this.rs) {
-      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 820; const lfo = ctx.createOscillator(); lfo.type = 'triangle'; lfo.frequency.value = 0.55; const lg = ctx.createGain(); lg.gain.value = 420;
-      lfo.connect(lg).connect(o.frequency); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2200; const g = ctx.createGain(); g.gain.value = 0;
-      o.connect(f).connect(g).connect(this.fx); o.start(); lfo.start(); this.rs = { o, lfo, lg, g };
+  /** v1.1.0: sirenes procedurais posicionais estéreo com efeito Doppler (inimigo e reforço aliado). */
+  private sirens: Partial<Record<'enemy' | 'ally', { o: OscillatorNode; lfo: OscillatorNode; lg: GainNode; g: GainNode; pan: StereoPannerNode | null; base: number }>> = {};
+  sirenTelemetry: Record<'enemy' | 'ally', SirenSpatial> = {
+    enemy: { level: 0, pan: 0, gain: 0, doppler: 1, dist: 0 },
+    ally: { level: 0, pan: 0, gain: 0, doppler: 1, dist: 0 },
+  };
+  get reinLevel(): number { return this.sirenTelemetry.enemy.level; }
+  updateSiren(id: 'enemy' | 'ally', level: number, src?: SirenSource, cam?: Listener2D): SirenSpatial {
+    const sp: SirenSpatial = level > 0.001 && src && cam ? spatialSiren(src, cam, level) : { level: Math.max(0, level), pan: 0, gain: 0, doppler: 1, dist: src && cam ? Math.hypot(src.x - cam.x, src.z - cam.z) : 0 };
+    this.sirenTelemetry[id] = sp;
+    const ctx = this.ctx; if (!ctx) return sp;
+    let r = this.sirens[id];
+    if (sp.level > 0.001 && !r) {
+      const base = id === 'ally' ? 760 : 820;
+      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = base;
+      const lfo = ctx.createOscillator(); lfo.type = 'triangle'; lfo.frequency.value = id === 'ally' ? 0.65 : 0.55;
+      const lg = ctx.createGain(); lg.gain.value = id === 'ally' ? 380 : 420;
+      lfo.connect(lg).connect(o.frequency);
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2200;
+      const g = ctx.createGain(); g.gain.value = 0;
+      const pan = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+      if (pan) o.connect(f).connect(g).connect(pan).connect(this.fx); else o.connect(f).connect(g).connect(this.fx);
+      o.start(); lfo.start(); r = { o, lfo, lg, g, pan, base }; this.sirens[id] = r;
     }
-    const r = this.rs; if (!r) return; const t = ctx.currentTime;
-    if (level <= 0.001) { r.g.gain.setTargetAtTime(0.0001, t, 0.08); const rr = r; this.rs = null; setTimeout(() => { try { rr.o.stop(); rr.lfo.stop(); } catch { /* ok */ } }, 400); return; }
-    const near = dist < 30; r.lfo.frequency.setTargetAtTime(near ? 3.2 : 0.55, t, 0.3); // yelp quando perto
-    r.g.gain.setTargetAtTime(level * Math.max(0.012, 0.07 - dist * 0.0006), t, 0.1);
+    if (!r) return sp;
+    const t = ctx.currentTime;
+    if (sp.level <= 0.001) {
+      r.g.gain.setTargetAtTime(0.0001, t, 0.08); const rr = r; delete this.sirens[id];
+      setTimeout(() => { try { rr.o.stop(); rr.lfo.stop(); } catch { /* ok */ } }, 400);
+      return sp;
+    }
+    const near = sp.dist < 30;
+    r.o.frequency.setTargetAtTime(r.base * sp.doppler, t, 0.06);
+    r.lg.gain.setTargetAtTime((id === 'ally' ? 380 : 420) * sp.doppler, t, 0.06);
+    r.lfo.frequency.setTargetAtTime(near ? (id === 'ally' ? 3.5 : 3.2) : (id === 'ally' ? 0.65 : 0.55), t, 0.25);
+    if (r.pan) r.pan.pan.setTargetAtTime(sp.pan, t, 0.05);
+    r.g.gain.setTargetAtTime(Math.max(0.0005, sp.gain * 0.085), t, 0.08);
+    return sp;
+  }
+  stopAllSirens(): void { this.updateSiren('enemy', 0); this.updateSiren('ally', 0); }
+  /** Compatibilidade v1.0: sirene do carro de reforço inimigo. */
+  reinSiren(level: number, dist: number, src?: SirenSource, cam?: Listener2D): void {
+    if (src && cam) { this.updateSiren('enemy', level, src, cam); return; }
+    this.updateSiren('enemy', level, { x: dist, z: 0, vx: 0, vz: 0 }, { x: 0, z: 0, rightX: 1, rightZ: 0 });
   }
   horn(): void { this.tone(415, 0.35, 0.16, 'sawtooth'); this.tone(520, 0.35, 0.12, 'sawtooth'); }
   honk(dist: number): void { const g = Math.max(0.02, 0.12 - dist * 0.002); this.tone(380, 0.25, g, 'sawtooth'); this.tone(470, 0.25, g * 0.7, 'sawtooth'); }

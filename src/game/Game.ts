@@ -21,6 +21,8 @@ import { generateExpansion } from '../world/sectorGen';
 import { PlayerController } from '../player/controller';
 import { WeaponState, recoilKick, weaponById } from '../combat/weapons';
 import { FirefightLayer } from './firefight';
+import { BackupLayer } from './backup';
+import type { Listener2D } from '../audio/sirenSpatial';
 import { SideMissionLayer } from './sideMissions';
 import { pelletOffsets, pelletDamage, markerFor, damageAngle, crosshairGap, intensityParams } from '../combat/gunplay';
 import { Tactical } from './tactical';
@@ -73,7 +75,7 @@ export class Game {
   frameInfo = { calls: 0, triangles: 0, frameMs: 0 };
   frameCount = 0;
   /** CP06: carreira (save, loja, residência) e multiplicador de dispersão (treinamento). */
-  career!: CareerLayer; /** CP09: confrontos armados */ firefight: FirefightLayer | null = null; /** CP10: missões secundárias regionais */ side: SideMissionLayer | null = null; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer; /** v0.7.3: Orla do Porto (setor a leste, mesmo streaming/LOD) */ porto!: SectorStreamer; interiors!: Interiors; /** CP08: campanha (capítulos, briefing, etapas, cenas, relatório) */ campaign!: CampaignLayer;
+  career!: CareerLayer; /** CP09: confrontos armados */ firefight: FirefightLayer | null = null; /** CP10: missões secundárias regionais */ side: SideMissionLayer | null = null; /** v1.1.0: reforço policial aliado */ backup: BackupLayer | null = null; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer; /** v0.7.3: Orla do Porto (setor a leste, mesmo streaming/LOD) */ porto!: SectorStreamer; interiors!: Interiors; /** CP08: campanha (capítulos, briefing, etapas, cenas, relatório) */ campaign!: CampaignLayer;
   private flyT = 0; private lockWanted = false; private gpu = 'desconhecida';
   private antialias: boolean;
   // CP02
@@ -157,7 +159,7 @@ export class Game {
     progress(0.83, 'Carreira (save)'); this.career = new CareerLayer(this); await this.career.load();
     this.tac = new Tactical(this); this.tac.init(); this.career.applyAll();
     this.world = new WorldLayer(this);
-    this.campaign = new CampaignLayer(this); this.firefight = new FirefightLayer(this); this.side = new SideMissionLayer(this);
+    this.campaign = new CampaignLayer(this); this.firefight = new FirefightLayer(this); this.side = new SideMissionLayer(this); this.backup = new BackupLayer(this);
     this.sectors = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps); this.sectors.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.sectors.group);
     this.porto = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps, generatePorto(this.layout)); this.porto.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.porto.group);
     this.aurora = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps, generateAurora(this.layout)); this.aurora.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.aurora.group);
@@ -225,9 +227,15 @@ export class Game {
   }
   /** Abre uma tela de menu sobre o jogo (armário, relatório): pausa e libera o cursor. */
   /** v1.0.0: eixos de TODAS as malhas de ruas (bairro + Industrial + Porto + Aurora) em coordenadas de mundo — rota dos reforços. */
+  /** v1.1.0: posição e vetor direita da câmera no plano XZ para sirene estéreo + Doppler. */
+  listener2D(): Listener2D {
+    const c = this.camera; const m = c.matrixWorld.elements;
+    const rx = m[0], rz = m[2]; const len = Math.hypot(rx, rz) || 1;
+    return { x: c.position.x, z: c.position.z, rightX: rx / len, rightZ: rz / len };
+  }
   private segsCache: RoadSeg[] | null = null;
   roadSegs(): RoadSeg[] { return this.segsCache ??= [this.traffic, this.indTraffic, this.portoTraffic, this.auroraTraffic].filter((t): t is Traffic => !!t).flatMap((t) => roadSegs(t.net, t.oz)); }
-  openScreen(fn: () => void): void { this.state = 'paused'; this.sfx.reinSiren(0, 0); this.skipMenuInput = true; if (document.pointerLockElement) { this.lockWanted = false; document.exitPointerLock(); } fn(); }
+  openScreen(fn: () => void): void { this.state = 'paused'; this.sfx.stopAllSirens(); this.skipMenuInput = true; if (document.pointerLockElement) { this.lockWanted = false; document.exitPointerLock(); } fn(); }
   resumeGame(): void { this.resume(); }
   setWeapons(ids: string[]): void { this.weapons = ids.map((id) => new WeaponState(weaponById(id))); this.wi = 0; this.vm.setGun(this.tac ? this.tac.vmIndex(this.weapons[0].def) : 0); }
   /** CP05: despacha a operação especial (menu principal ou pausa). */
@@ -242,6 +250,7 @@ export class Game {
       { id: 'campaign', label: this.campaign?.active ? `Campanha: ${this.campaign.m!.title} (seleção de capítulos)` : 'Campanha (capítulos e missões)', confirm: () => this.openCampaign(false) },
       { id: 'side', label: this.side?.active ? `Missão secundária: ${this.side.o!.name} (trocar)` : 'Missões secundárias (por região)', confirm: () => this.side!.openMenu() },
       { id: 'confronto', label: this.firefight?.active ? `Confronto: ${this.firefight.o!.name} · onda ${this.firefight.wave}/${this.firefight.waves}` : 'Confronto aberto (tiroteio rápido)', confirm: () => this.firefight!.openMenu() },
+      { id: 'backup', label: this.backup && this.backup.cooldown > 0 ? `Pedir reforço policial (aguarde ${Math.ceil(this.backup.cooldown)} s)` : 'Pedir reforço policial (K)', confirm: () => { this.resume(); this.backup?.call(); } },
       ...(this.campaign?.active ? [{ id: 'abortMission', label: 'Abandonar missão e voltar à patrulha', confirm: () => { this.campaign.abort(); this.resume(); } }] : []),
       { id: 'career', label: 'Carreira', confirm: () => this.career.openCareer(() => this.menu.show('pause')) },
       { id: 'gpshome', label: this.career.gpsHome ? 'GPS: cancelar rota da residência' : 'GPS: ir para a residência', confirm: () => { this.career.gpsHome = !this.career.gpsHome; this.resume(); } },
@@ -260,7 +269,7 @@ export class Game {
   restartOccurrence(): void { this.resetRange(); this.tac.reset(); this.stage = 0; this.resume(); this.hud.toast(`OCORRÊNCIA REINICIADA<br><small>${this.tac.occ.name}</small>`, 2.5); }
   respawnAtBase(): void { this.resetRange(); this.tac.vitals.revive(100); const p = this.player.pos; this.tac.squad.resetTrail(p.x, p.z); for (const b of this.tac.squad.bots) { b.vitals.revive(100); b.state = 'idle'; b.active = true; b.x = p.x + (b.slot - 1) * 1.2; b.z = p.z + 2.5; b.y = p.y; } }
   private resume(): void { this.state = 'playing'; this.menu.show('none'); this.hud.show(true); this.lock(); this.skipMenuInput = true; }
-  private pause(): void { if (this.state !== 'playing') return; this.state = 'paused'; this.sfx.reinSiren(0, 0); this.menu.show('pause'); this.skipMenuInput = true; if (document.pointerLockElement) { this.lockWanted = false; document.exitPointerLock(); } }
+  private pause(): void { if (this.state !== 'playing') return; this.state = 'paused'; this.sfx.stopAllSirens(); this.menu.show('pause'); this.skipMenuInput = true; if (document.pointerLockElement) { this.lockWanted = false; document.exitPointerLock(); } }
   private toMenu(): void { this.state = 'menu'; this.hud.show(false); this.menu.show('main'); }
   private skipMenuInput = false;
   resetRange(): void {
@@ -340,7 +349,8 @@ export class Game {
     if (inp.pressed('pause')) { this.pause(); return; }
     this.simTime += dt; this.world.tick(dt);
     this.tac.update(dt); this.tac.hud(dt);
-    this.firefight?.update(dt); this.side?.update();
+    if (this.input.pressed('backup')) this.backup?.call();
+    this.firefight?.update(dt); this.backup?.update(dt); this.side?.update();
     if (this.campaign?.active) { this.campaign.update(dt); if (this.state !== 'playing' || this.campaign.sceneActive) return; }
     if (this.state !== 'playing') return; // relatório/falha abriu uma tela
     if (this.mode === 'car' && this.tac.occ.phase === 'report') { this.tac.submitReport(); return; }

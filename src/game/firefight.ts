@@ -75,7 +75,7 @@ export class FirefightLayer {
     if (g.tac.occ !== o || o.phase === 'done' || o.phase === 'failed') { if (o.phase === 'done') this.stats.completed++; this.active = false; this.clearCar(); return; }
     if (o.attempt !== this.attempt) { this.attempt = o.attempt; this.wave = 1; this.clearCar(); }
     // carro chegando: ao parar, desembarca a onda do lado protegido
-    if (this.car && this.car.state !== 'gone') { if (this.car.update(dt) && this.carWave) this.disembark(); const p = g.player.pos; g.sfx.reinSiren(this.car.siren, Math.hypot(this.car.x - p.x, this.car.z - p.z)); }
+    if (this.car && this.car.state !== 'gone') { if (this.car.update(dt) && this.carWave) this.disembark(); g.sfx.updateSiren('enemy', this.car.siren, { x: this.car.x, z: this.car.z, vx: this.car.vx, vz: this.car.vz }, g.listener2D()); }
     if (this.carWave) return; // onda a caminho
     if (o.phase !== 'onsite' || this.wave >= this.waves || this.alive > 0) return;
     // onda resolvida → reforços de carro pela rua (faróis acesos, freada com derrapagem)

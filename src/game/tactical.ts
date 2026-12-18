@@ -433,7 +433,7 @@ export class Tactical {
     const ap = this.armoryPos; void ap;
   }
   /** Obstáculos para o trânsito (carros param para policiais e suspeitos). */
-  obstacles(out: { x: number; z: number; r: number }[]): void { for (const a of [...this.occ.suspects, ...this.squad.bots, ...this.occ.victims]) if (a.active) out.push({ x: a.x, z: a.z, r: 0.4 }); if (this.flee && this.fleeMesh.visible) for (const c of this.flee.circles()) out.push({ x: c.x, z: c.z, r: c.r }); }
+  obstacles(out: { x: number; z: number; r: number }[]): void { for (const a of [...this.occ.suspects, ...this.squad.bots, ...(this.g.backup?.officers ?? []), ...this.occ.victims]) if (a.active) out.push({ x: a.x, z: a.z, r: 0.4 }); if (this.flee && this.fleeMesh.visible) for (const c of this.flee.circles()) out.push({ x: c.x, z: c.z, r: c.r }); }
   /** Círculos do carro do fugitivo (colisão da viatura e do jogador a pé). */
   extraCircles(out: import('../world/collision').Circle[]): void { if (this.flee && this.fleeMesh.visible) for (const c of this.flee.circles()) out.push(c); }
   gpsTarget(): { name: string; x: number; z: number; y?: number } | null {
@@ -601,7 +601,7 @@ export class Tactical {
 
   // ---------- render / HUD ----------
   render(cam: THREE.Camera, frustum: THREE.Frustum, maxDist: number): number {
-    const all: Actor[] = [...this.occ.suspects, ...this.squad.bots, ...this.occ.victims];
+    const all: Actor[] = [...this.occ.suspects, ...this.squad.bots, ...(this.g.backup?.officers ?? []), ...this.occ.victims];
     const n = this.actorView.update([...all, ...this.pmGuards] as PersonLike[], cam, frustum, maxDist);
     let k = 0; const gm = this.gunView;
     for (const a of all) {
@@ -638,6 +638,7 @@ export class Tactical {
         if (t) put(s.x, s.y + 2.05 * s.height - POSES[s.pose][4], s.z, t, c);
       }
       for (const v of this.occ.victims) { const d = Math.hypot(v.x - cp.x, v.z - cp.z); if (v.active && d < 25) put(v.x, v.y + 1.6, v.z, (v as { civ?: boolean }).civ ? (v.vitals.alive ? 'MORADOR' : 'MORADOR FERIDO') : v.attended ? 'VÍTIMA ATENDIDA' : 'VÍTIMA · ATENDER', 'vic'); }
+      for (const b of this.g.backup?.officers ?? []) { const d = Math.hypot(b.x - cp.x, b.z - cp.z); if (b.active && d < 50 && d > 1.5) put(b.x, b.y + (b.pose === 'down' ? 0.9 : 2.05 - POSES[b.pose][4]), b.z, `${b.name} · REFORÇO`, 'bot'); }
       for (const b of this.squad.bots) { const d = Math.hypot(b.x - cp.x, b.z - cp.z); if (b.active && d < 50 && d > 1.5) put(b.x, b.y + (b.state === 'down' ? 0.9 : 2.05 - POSES[b.pose][4]), b.z, b.state === 'down' ? `${b.name} · FERIDO` : b.name, b.state === 'down' ? 'threat' : 'team'); }
       for (const e of this.occ.evidence) if (!e.secured && Math.hypot(e.x - cp.x, e.z - cp.z) < 12) put(e.x, e.y + 0.5, e.z, e.label.startsWith('Contabilidade') ? 'CONTABILIDADE · APREENDER' : 'ARMA · APREENDER', 'ev');
     }

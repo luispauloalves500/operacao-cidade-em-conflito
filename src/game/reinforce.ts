@@ -99,21 +99,23 @@ export class PathFollower {
 }
 /** Giroflex: alterna vermelho/azul (duplo flash) — fase pelo tempo. Puro. */
 export function lightbar(t: number): { red: boolean; blue: boolean } { const k = Math.floor(t / 0.09) % 8; return { red: k === 0 || k === 2, blue: k === 4 || k === 6 }; }
+/** v1.1.0: giroflex policial aliado — alterna azul/branco (duplo flash). Puro. */
+export function backupLightbar(t: number): { blue: boolean; white: boolean } { const k = Math.floor(t / 0.08) % 8; return { blue: k === 0 || k === 2, white: k === 4 || k === 6 }; }
 /** Volume da sirene: cheio chegando; some em 1,5 s depois de parar. Puro. */
 export function sirenLevel(state: ReinState, sinceParked: number): number { return state === 'arriving' ? 1 : state === 'parked' ? Math.max(0, 1 - sinceParked / 1.5) : 0; }
 
 const BODY: Record<string, number> = { pickup: 0x26282b, sedan: 0x4a4f55, hatch: 0x6b1d1d, van: 0x2b3a4a };
 /** Carro de reforço: segue a rota pelas ruas (PathFollower), giroflex no teto e sirene; 2 draw calls (carro + giroflex). */
 export class ReinforcementCar {
-  readonly mesh: THREE.Mesh; readonly bar: THREE.Mesh; state: ReinState = 'arriving'; t = 0; parkedT = 0; box: Box | null = null; x: number; z: number; yaw: number; speed = 0; disembarked = false;
+  readonly mesh: THREE.Mesh; readonly bar: THREE.Mesh; state: ReinState = 'arriving'; t = 0; parkedT = 0; box: Box | null = null; x: number; z: number; yaw: number; speed = 0; vx = 0; vz = 0; disembarked = false;
   readonly f: PathFollower; readonly a: { ex: number; ez: number; len: number; type: CarType }; flashes = 0;
   private st: THREE.BufferAttribute; private barCol: THREE.BufferAttribute; private barSide: Float32Array; private lastLB = '';
-  constructor(pts: Pt[], type: CarType, mat: THREE.Material, private world: CollisionWorld, private ground: number) {
+  constructor(pts: Pt[], type: CarType, mat: THREE.Material, private world: CollisionWorld, private ground: number, readonly role: 'enemy' | 'ally' = 'enemy') {
     this.f = new PathFollower(pts); const e = pts[pts.length - 1]; this.a = { ex: e[0], ez: e[1], len: CAR_LEN[type], type };
     const g = carModel(type); const col = g.attributes.color as THREE.BufferAttribute, k = g.attributes.aKind as THREE.BufferAttribute;
-    const c = new THREE.Color(BODY[type] ?? 0x2a2a2a); for (let i = 0; i < col.count; i++) if (k.getX(i) < 0.5) col.setXYZ(i, col.getX(i) * c.r, col.getY(i) * c.g, col.getZ(i) * c.b);
+    const c = new THREE.Color(role === 'ally' ? 0x162b4d : (BODY[type] ?? 0x2a2a2a)); for (let i = 0; i < col.count; i++) if (k.getX(i) < 0.5) col.setXYZ(i, col.getX(i) * c.r, col.getY(i) * c.g, col.getZ(i) * c.b);
     g.setAttribute('aUv', g.attributes.uv.clone()); this.st = new THREE.BufferAttribute(new Float32Array(col.count * 4), 4); g.setAttribute('aState', this.st); this.lights(1, 0);
-    this.mesh = new THREE.Mesh(g, mat); this.mesh.name = 'carro de reforço'; this.mesh.castShadow = false; this.mesh.receiveShadow = true;
+    this.mesh = new THREE.Mesh(g, mat); this.mesh.name = role === 'ally' ? 'viatura de reforço aliado' : 'carro de reforço'; this.mesh.castShadow = false; this.mesh.receiveShadow = true;
     // giroflex: barra no teto, metade vermelha (x<0) e metade azul (x>0), cores trocadas por vértice
     g.computeBoundingBox(); const top = g.boundingBox!.max.y; const zc = type === 'pickup' ? -0.2 : 0.1;
     const bg = new THREE.BoxGeometry(1.3, 0.17, 0.32).toNonIndexed(); const n = bg.attributes.position.count; this.barCol = new THREE.BufferAttribute(new Float32Array(n * 3), 3); bg.setAttribute('color', this.barCol);
@@ -123,11 +125,17 @@ export class ReinforcementCar {
   }
   private lights(head: number, brake: number): void { const s = this.st; for (let i = 0; i < s.count; i++) s.setXYZW(i, head, brake, 0, 0); s.needsUpdate = true; }
   private setBar(t: number): void {
+    if (this.role === 'ally') {
+      const lb = backupLightbar(t); const key = `a${lb.blue}${lb.white}`; if (key === this.lastLB) return; this.lastLB = key; if (lb.blue || lb.white) this.flashes++;
+      for (let i = 0; i < this.barSide.length; i++) { const left = this.barSide[i] < 0; const on = left ? lb.blue : lb.white; if (left) this.barCol.setXYZ(i, on ? 0.08 : 0.02, on ? 0.45 : 0.05, on ? 1 : 0.25); else this.barCol.setXYZ(i, on ? 1 : 0.22, on ? 1 : 0.22, on ? 1 : 0.25); }
+      this.barCol.needsUpdate = true; return;
+    }
     const lb = lightbar(t); const key = `${lb.red}${lb.blue}`; if (key === this.lastLB) return; this.lastLB = key; if (lb.red || lb.blue) this.flashes++;
     for (let i = 0; i < this.barSide.length; i++) { const red = this.barSide[i] < 0; const on = red ? lb.red : lb.blue; if (red) this.barCol.setXYZ(i, on ? 1 : 0.25, on ? 0.08 : 0.02, on ? 0.05 : 0.02); else this.barCol.setXYZ(i, on ? 0.1 : 0.02, on ? 0.35 : 0.04, on ? 1 : 0.25); }
     this.barCol.needsUpdate = true;
   }
   get light(): { red: boolean; blue: boolean } { return lightbar(this.t); }
+  get allyLight(): { blue: boolean; white: boolean } { return backupLightbar(this.t); }
   get siren(): number { return sirenLevel(this.state, this.parkedT); }
   private place(): void { this.mesh.position.set(this.x, this.ground, this.z); this.mesh.rotation.set(0, this.yaw, 0); }
   /** Avança; retorna true no quadro em que para (hora de desembarcar). */
@@ -135,9 +143,9 @@ export class ReinforcementCar {
     this.t += dt; if (this.state !== 'gone') this.setBar(this.t);
     if (this.state === 'parked') { this.parkedT += dt; return false; }
     if (this.state !== 'arriving') return false; const p = this.f.update(dt);
-    this.x = p.x; this.z = p.z; this.yaw = p.yaw; this.speed = p.speed; this.place();
+    this.x = p.x; this.z = p.z; this.yaw = p.yaw; this.speed = p.speed; this.vx = -Math.sin(this.yaw) * this.speed; this.vz = -Math.cos(this.yaw) * this.speed; this.place();
     if (this.f.L - this.f.s < 14) this.lights(1, 1);
-    if (p.done) { this.state = 'parked'; const b = carAabb(this.x, this.z, this.yaw, this.a.len); this.box = this.world.addRect(b.x0, b.z0, b.x1, b.z1, this.ground, this.ground + 1.25, 'carro'); return true; }
+    if (p.done) { this.state = 'parked'; this.speed = 0; this.vx = 0; this.vz = 0; const b = carAabb(this.x, this.z, this.yaw, this.a.len); this.box = this.world.addRect(b.x0, b.z0, b.x1, b.z1, this.ground, this.ground + 1.25, 'carro'); return true; }
     return false;
   }
   dispose(scene: THREE.Object3D): void { if (this.box) { this.world.remove(this.box); this.box = null; } scene.remove(this.mesh); this.mesh.geometry.dispose(); this.bar.geometry.dispose(); (this.bar.material as THREE.Material).dispose(); this.state = 'gone'; }
