@@ -46,7 +46,7 @@ export class Tactical {
   stats = { yells: 0, surrenders: 0, cuffs: 0, flashes: 0, holdFire: 0, teleports: 0, frisks: 0, tackles: 0, rams: 0, pits: 0, wheel: 0, botFlashes: 0 };
   // ---- CP04 ----
   nav!: NavGrid; galpao: Galpao | null = null; flee: FleeCar | null = null; wheel!: OrderWheel; kind: EncKind = ENC_ORDER[0]; encIdx = 0;
-  nextDispatchT = -1; private chaseSite!: Incident & { yaw: number }; private fleeMesh!: THREE.Mesh; private farT = 0; private breachT = -1; private botDownT = [0, 0, 0];
+  nextDispatchT = -1; private chaseSite!: Incident & { yaw: number }; private fleeMesh!: THREE.Mesh; private fleeLights!: { mesh: THREE.Mesh; col: THREE.BufferAttribute; side: Float32Array }; private farT = 0; private breachT = -1; private botDownT = [0, 0, 0];
   lastWheel: WheelId | null = null; navMs = 0; /** CP10 */ legHits = 0; private prevPhase = 'dispatch';
   // ---- CP05 ----
   sp!: SpecialOp;
@@ -87,6 +87,13 @@ export class Tactical {
     this.setDoor(false);
     // carro do fugitivo (1 draw call, só visível na perseguição)
     this.fleeMesh = new THREE.Mesh(carGeo(), new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x8c1d1d, roughness: 0.4, metalness: 0.3 })); this.fleeMesh.castShadow = true; this.fleeMesh.visible = false; g.scene.add(this.fleeMesh);
+    { // v1.1.0: setas traseiras e luz de freio do carro fugitivo (1 draw call, só visível na perseguição)
+      const lg = new THREE.BoxGeometry(1.55, 0.14, 0.08).toNonIndexed(); const n = lg.attributes.position.count;
+      const col = new THREE.BufferAttribute(new Float32Array(n * 3), 3); lg.setAttribute('color', col);
+      const side = new Float32Array(n); for (let i = 0; i < n; i++) side[i] = lg.attributes.position.getX(i) < 0 ? -1 : 1;
+      const lm = new THREE.Mesh(lg, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })); lm.position.set(0, 0.72, 2.08); this.fleeMesh.add(lm);
+      this.fleeLights = { mesh: lm, col, side };
+    }
     this.wheel = new OrderWheel(document.body); this.sp = new SpecialOp(g, this);
     this.occ = this.makeOcc(this.kind);
     // render: 1 InstancedMesh para todos os atores (≤ 12), armas e provas instanciadas
@@ -597,6 +604,16 @@ export class Tactical {
       if (Math.abs(f.v.x) > g.net.bounds - 2 || Math.abs(f.v.z) > g.net.bounds - 2) { f.v.x = Math.max(-g.net.bounds + 3, Math.min(g.net.bounds - 3, f.v.x)); f.v.z = Math.max(-g.net.bounds + 3, Math.min(g.net.bounds - 3, f.v.z)); }
     }
     const m = this.fleeMesh; m.position.set(f.v.x, f.v.y, f.v.z); m.rotation.set(f.v.pitch, f.v.yaw, f.v.roll, 'YXZ');
+    if (this.fleeLights) {
+      const blink = Math.floor(performance.now() / 260) % 2 === 0; const fl = this.fleeLights;
+      for (let i = 0; i < fl.side.length; i++) {
+        const isL = fl.side[i] < 0; const sig = (isL && f.turnSignal < 0) || (!isL && f.turnSignal > 0);
+        if (sig && blink) fl.col.setXYZ(i, 1, 0.65, 0.05);
+        else if (f.braking) fl.col.setXYZ(i, 1, 0.1, 0.08);
+        else fl.col.setXYZ(i, 0.35, 0.05, 0.04);
+      }
+      fl.col.needsUpdate = true;
+    }
   }
 
   // ---------- render / HUD ----------
@@ -661,7 +678,7 @@ export class Tactical {
       bots: this.squad.bots.map((b) => ({ state: b.state, order: b.order, x: +b.x.toFixed(2), z: +b.z.toFixed(2), active: b.active, hp: b.vitals.hp, taskT: +b.taskT.toFixed(2), stuckT: b.stuckT, trail: b.useTrail, ref: b.taskRef?.id ?? null })),
       victims: this.occ.victims.map((v) => ({ attended: v.attended, x: +v.x.toFixed(2), z: +v.z.toFixed(2) })), evidence: this.occ.evidence.map((e) => ({ secured: e.secured, x: +e.x.toFixed(2), z: +e.z.toFixed(2) })),
       kind: this.occ.kind, name: this.occ.name, fail: this.occ.failReason, attempt: this.occ.attempt, next: this.nextDispatchT, door: this.galpao?.open ?? null,
-      flee: this.flee ? { state: this.flee.state, hp: +this.flee.hp.toFixed(1), x: +this.flee.v.x.toFixed(2), z: +this.flee.v.z.toFixed(2), speed: +this.flee.v.speed.toFixed(2), dist: +this.flee.distance.toFixed(1), pits: this.flee.pits } : null,
+      flee: this.flee ? { state: this.flee.state, hp: +this.flee.hp.toFixed(1), x: +this.flee.v.x.toFixed(2), z: +this.flee.v.z.toFixed(2), speed: +this.flee.v.speed.toFixed(2), dist: +this.flee.distance.toFixed(1), pits: this.flee.pits, turns: this.flee.turns, turnSignal: this.flee.turnSignal, braking: this.flee.braking } : null,
       frisk: this.occ.suspects.map((s) => s.frisk), wheel: { open: this.wheel.open, sel: this.wheel.sel, last: this.lastWheel }, nav: { ms: +this.navMs.toFixed(1), searches: this.nav.searches, expansions: this.nav.expansions },
       bpath: this.squad.bots.map((b) => (b.path ? b.path.length : -1)), bflash: this.squad.bots.map((b) => b.flashes),
       conduct: { ...this.occ.conduct }, stats: { ...this.stats }, morro: this.sp.debug(), loadout: { ...this.loadout }, armory: { ...this.armoryPos }, site: { x: this.occ.sx, z: this.occ.sz, nx: this.occ.site.nx, nz: this.occ.site.nz }, score: this.occ.score() };
