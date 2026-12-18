@@ -1286,7 +1286,7 @@ try {
   const hBench = await E1(() => { const g = window.__occ; g.menu.benchResult = 'teste'; g.menu.show('bench'); const h = document.getElementById('hud'); const r = { scr: g.menu.screen, vis: getComputedStyle(h).visibility, cls: document.body.classList.contains('menu-open') }; g.menu.show('pause'); return r; });
   const all = [hRep, hPause, hCar, hReg, hBench];
   check('v1.0: HUD oculto atrás de TODOS os menus (relatório, pausa, carreira, mapa regional, benchmark) e volta no jogo', rep.ok && hRep.scr === 'report' && hPause.scr === 'pause' && hCar.scr === 'career' && hReg.scr === 'regions' && hBench.scr === 'bench' && all.every((h) => h.vis === 'hidden' && h.cls) && hPlay.scr === 'none' && hPlay.vis === 'visible' && !hPlay.cls, JSON.stringify({ rep, all, hPlay }));
-  check('v1.0: versão v1.1.0 no menu e no HUD', ver.menu === 'v1.1.0' && /v1\.1\.0/.test(ver.hud ?? ''), JSON.stringify(ver));
+  check('v1.0: versão v1.2.0 no menu e no HUD', ver.menu === 'v1.2.0' && /v1\.2\.0/.test(ver.hud ?? ''), JSON.stringify(ver));
   await E1(() => { const g = window.__occ; g.menu.show('none'); g.resumeGame(); g.firefight.active = false; g.firefight.clearCar(); g.side.active = null; g.tac.clearOcc(); g.tac.backToPatrol(8); g.setWeapons(['pt9', 'sm7', 'et1']); g.world.events = false; g.world.paused = true; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); });
   if (await E1(() => window.__occ.state !== 'playing')) { await E1(() => window.__occ.resumeGame()); await frames(3); }
   check('v1.0: orçamento nas cenas novas (draw calls ≤ 250, triângulos ≤ 350 mil)', bud1.dc > 0 && bud1.dc <= 250 && bud1.tri <= 350000, JSON.stringify(bud1));
@@ -1375,8 +1375,101 @@ try {
   check('v1.1: perseguição — fuga dinâmica pela malha (liga seta, freia na curva e dobra cruzamentos)', !!ch11 && ch11.dist > 50 && ch11.turns >= 1 && ch11.sigSeen, JSON.stringify(ch11));
   // 6: Versão v1.1.0 + limpeza + orçamento
   const ver11 = await E11(() => { const g = window.__occ; g.backup.clear(); g.firefight.active = false; g.firefight.clearCar(); g.tac.clearOcc(); g.tac.backToPatrol(8); g.setWeapons(['pt9', 'sm7', 'et1']); Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); return { hud: document.querySelector('#obj .h')?.textContent, dc: g.renderer.info.render.calls, tri: g.renderer.info.render.triangles }; });
-  check('v1.1: versão v1.1.0 e orçamento nas cenas novas (draw calls ≤ 250, triângulos ≤ 350 mil)', /v1\.1\.0/.test(ver11.hud ?? '') && bud11.dc > 0 && bud11.dc <= 250 && bud11.tri <= 350000, JSON.stringify({ ver11, bud11 }));
+  check('v1.1: versão v1.2.0 e orçamento nas cenas novas (draw calls ≤ 250, triângulos ≤ 350 mil)', /v1\.2\.0/.test(ver11.hud ?? '') && bud11.dc > 0 && bud11.dc <= 250 && bud11.tri <= 350000, JSON.stringify({ ver11, bud11 }));
   console.log('V11', JSON.stringify({ bud11, bk, mg, pmOn, pmMove, pmOff, ch11 }));
+  }
+  // ───────── v1.2.0: desvio de trânsito & semáforos nas viaturas de reforço, Replay tático e Dificuldade adaptativa ─────────
+  {
+  const E12 = (fn, ...a) => page.evaluate(fn, ...a);
+  // 1: Desvio de trânsito + reação a sirene (yields) + checagem de semáforos na viatura de reforço
+  const tr12 = await E12(() => {
+    const g = window.__occ; g.backup.clear(); g.firefight.active = false; g.firefight.clearCar();
+    g.tac.clearOcc(); g.tac.start('roubo', 'centro', 'tatico'); g.stepSim(0.1);
+    const y0 = g.world.traffic.yields;
+    g.backup.cooldown = 0; const ok = g.backup.call();
+    const car = g.backup.car;
+    if (car && car.pts.length >= 2) {
+      // Posiciona um carro civil bem na frente do trajeto inicial para testar desvio real
+      const a = car.pts[0], b = car.pts[1]; const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz) || 1;
+      const ag = g.world.traffic.agents[0];
+      if (ag) { ag.x = a[0] + (dx / len) * 9; ag.z = a[1] + (dz / len) * 9; ag.speed = 1; }
+    }
+    for (let i = 0; i < 85; i++) g.stepSim(0.1);
+    const tel = car ? { ...car.telemetry } : null;
+    const yieldsDelta = g.world.traffic.yields - y0;
+    return { ok, tel, yieldsDelta };
+  });
+  check('v1.2: viatura de reforço desvia de trânsito civil e checa semáforos nos cruzamentos', tr12.ok && !!tr12.tel && tr12.tel.avoidances > 0 && tr12.tel.maxLatOffset > 0.4 && tr12.tel.signalChecks > 0, JSON.stringify(tr12));
+  check('v1.2: carros civis cedem passagem (yield) à sirene de reforço', tr12.yieldsDelta > 0, JSON.stringify(tr12));
+
+  // 2: Replay tático a partir da tela de Relatório (scrubbing, velocidade, câmera livre, orçamento, saída limpa)
+  const rpStart = await E12(() => {
+    const g = window.__occ;
+    // Grava ~2.5s de ação com disparo e neutralização
+    g.replay.mark('shot', 'Disparo de teste');
+    for (let i = 0; i < 20; i++) g.stepSim(0.12);
+    g.replay.mark('kill', 'Suspeito neutralizado');
+    for (let i = 0; i < 8; i++) g.stepSim(0.12);
+    // Finaliza ocorrência e abre Relatório
+    g.tac.showReport();
+    const hasBtn = [...document.querySelectorAll('#menu button')].some((b) => /Replay tático/i.test(b.textContent || ''));
+    const frames = g.replay.buf.frames.length, events = g.replay.buf.events.length;
+    const opened = g.openReplay(() => g.tac.showReport());
+    const hudHidden = getComputedStyle(document.getElementById('hud')).visibility === 'hidden';
+    const barVis = !document.getElementById('replay-bar').classList.contains('hidden');
+    const ticks = document.querySelectorAll('#rp-ticks .rp-tick').length;
+    return { hasBtn, frames, events, opened, hudHidden, barVis, ticks, mode: g.replay.camMode, speed: g.replay.speed };
+  });
+  check('v1.2: Replay tático abre do Relatório com timeline, marcadores e HUD oculto', rpStart.hasBtn && rpStart.opened && rpStart.frames >= 10 && rpStart.events >= 2 && rpStart.hudHidden && rpStart.barVis && rpStart.ticks >= 2, JSON.stringify(rpStart));
+
+  const rpCtrl = await E12(() => {
+    const g = window.__occ;
+    const x0 = g.camera.position.x, y0 = g.camera.position.y, z0 = g.camera.position.z;
+    // Scrubbing para o meio + troca de velocidade + alternância de câmera + movimento câmera livre
+    const mid = (g.replay.buf.startT + g.replay.buf.endT) * 0.5;
+    g.replay.seek(mid);
+    const tMid = g.replay.playT;
+    document.getElementById('rp-speed').click();
+    const sp2 = g.replay.speed;
+    document.getElementById('rp-cam').click();
+    const mode2 = g.replay.camMode;
+    document.getElementById('rp-cam').click();
+    g.input.keys.add('KeyW'); g.input.keys.add('KeyE');
+    for (let i = 0; i < 6; i++) g.replay.update(0.05, g.input, g.camera, g.replayCarObjs());
+    g.input.keys.delete('KeyW'); g.input.keys.delete('KeyE');
+    const moved = Math.hypot(g.camera.position.x - x0, g.camera.position.y - y0, g.camera.position.z - z0);
+    g.render();
+    const dc = g.renderer.info.render.calls, tri = g.renderer.info.render.triangles;
+    g.replay.exit();
+    const backReport = document.body.classList.contains('report-open') && !g.replay.active;
+    return { tMid, sp2, mode2, moved: +moved.toFixed(2), dc, tri, backReport };
+  });
+  check('v1.2: Replay — scrubbing, velocidade (2×), câmera livre/acompanhar, orçamento (≤250 DC) e saída limpa', rpCtrl.sp2 === 2 && rpCtrl.mode2 === 'follow' && rpCtrl.moved > 1 && rpCtrl.dc <= 250 && rpCtrl.tri <= 350000 && rpCtrl.backReport, JSON.stringify(rpCtrl));
+
+  // 3: Dificuldade adaptativa nas Opções, Carreira e multiplicador ao vivo
+  const ad12 = await E12(() => {
+    const g = window.__occ;
+    g.menu.show('options');
+    const optText = document.getElementById('menu')?.textContent || '';
+    const prevHist = [...g.career.data.history];
+    g.career.data.history = ['S', 'S', 'S', 'S', 'S'].map((grade, i) => ({ id: 't' + i, title: 'T', grade, score: 100, xp: 100, date: '2026-12-18' }));
+    g.settings.adaptiveDifficulty = true;
+    const high = g.adaptiveStatus();
+    g.career.data.history = ['D', 'D', 'D', 'D', 'D'].map((grade, i) => ({ id: 'l' + i, title: 'T', grade, score: 40, xp: 20, date: '2026-12-18' }));
+    const low = g.adaptiveStatus();
+    g.settings.adaptiveDifficulty = false;
+    const off = g.adaptiveStatus();
+    g.settings.adaptiveDifficulty = true;
+    g.career.open();
+    const carText = document.getElementById('menu')?.textContent || '';
+    g.career.data.history = prevHist;
+    // Limpa estado para a seção de pausa/benchmark
+    g.backup.clear(); g.tac.clearOcc(); g.tac.backToPatrol(8); g.menu.show('none'); g.state = 'playing';
+    Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.1);
+    return { hasOpt: /Dificuldade adaptativa/i.test(optText), hasCar: /Dificuldade adaptativa/i.test(carText), highMul: high.mul, lowMul: low.mul, offMul: off.mul, ver: document.querySelector('#obj .h')?.textContent };
+  });
+  check('v1.2: Dificuldade adaptativa reage à média de notas (S sobe, D alivia, desligada = 1.00×) e aparece em Opções/Carreira', ad12.hasOpt && ad12.hasCar && ad12.highMul > 1.1 && ad12.lowMul < 0.92 && ad12.offMul === 1 && /v1\.2\.0/.test(ad12.ver || ''), JSON.stringify(ad12));
+  console.log('V12', JSON.stringify({ tr12, rpStart, rpCtrl, ad12 }));
   }
   // pausa
   await page.keyboard.press('Escape'); await frames(3);

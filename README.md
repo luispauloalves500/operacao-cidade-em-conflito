@@ -3,7 +3,7 @@
 FPS policial tático em mundo aberto na cidade fictícia de Santa Guanabara. Three.js + TypeScript + Vite, build estático no GitHub Pages.
 
 - **Jogar:** https://luispauloalves500.github.io/operacao-cidade-em-conflito/
-- **GDD:** [docs/GDD.md](docs/GDD.md) · **Versão atual:** [docs/v1.1.0.md](docs/v1.1.0.md) — **v1.1.0** (reforço policial aliado pela malha de ruas com giroflex azul/branco e 2 policiais em apoio via tecla `K`; sirene estéreo posicional com efeito Doppler; fuga dinâmica pela malha nas perseguições com setas e frenagem em curva; mão esquerda animada trocando carregador na CR-5, SM-7 e PT-9; Modo Foto via tecla `P` ou menu de pausa com câmera livre e HUD oculto). Anterior: [docs/v1.0.0.md](docs/v1.0.0.md) — v1.0.0.
+- **GDD:** [docs/GDD.md](docs/GDD.md) · **Versão atual:** [docs/v1.2.0.md](docs/v1.2.0.md) — **v1.2.0** (desvio inteligente de trânsito, reação a sirenes e checagem de semáforos nas viaturas de reforço; replay tático de ocorrência com linha do tempo, marcadores de eventos e câmera livre; dificuldade adaptativa pela nota média móvel da carreira). Anterior: [docs/v1.1.0.md](docs/v1.1.0.md) — v1.1.0.
 
 ## Controles
 | Ação | Teclado/mouse | Gamepad |
