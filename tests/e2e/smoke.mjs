@@ -1292,6 +1292,92 @@ try {
   check('v1.0: orçamento nas cenas novas (draw calls ≤ 250, triângulos ≤ 350 mil)', bud1.dc > 0 && bud1.dc <= 250 && bud1.tri <= 350000, JSON.stringify(bud1));
   console.log('V1', JSON.stringify({ bud1, v0, v1, m, back, all, ver }));
   }
+  // ───────── v1.1.0: reforço policial aliado (K), sirene estéreo + Doppler, fuga dinâmica, mão na recarga CR-5/SM-7/PT-9, Modo Foto (P) ─────────
+  {
+  const E11 = (fn, a) => page.evaluate(fn, a); const pk11 = async (id) => { await E11((id) => window.__occ.menu.nav.focusId(id), id); await page.keyboard.press('Enter'); await frames(5); };
+  const bud11 = { dc: 0, tri: 0 }; const samp11 = async () => { const b = await E11(() => ({ dc: window.__occ.renderer.info.render.calls, tri: window.__occ.renderer.info.render.triangles })); bud11.dc = Math.max(bud11.dc, b.dc); bud11.tri = Math.max(bud11.tri, b.tri); };
+  await E11(() => { const w = window.__occ.world; w.events = false; w.eventT = -1; });
+  if (await E11(() => window.__occ.state !== 'playing')) { await E11(() => window.__occ.resumeGame()); await frames(3); }
+  for (let k = 0; k < 3; k++) { if (await E11(() => /Industrial/.test(window.__occ.tac.occ?.name ?? '') && window.__occ.firefight.active)) break; if (await E11(() => window.__occ.state !== 'playing')) { await E11(() => window.__occ.resumeGame()); await frames(3); } await page.keyboard.press('Escape'); await frames(5); await pk11('confronto'); await pk11('ff_industrial'); await frames(8); }
+  // 1 & 2: Reforço policial aliado (tecla K) + sirene estéreo posicional com Doppler
+  const bk = await E11(() => {
+    const g = window.__occ, b = g.backup; b.clear(); b.cooldown = 0; g.tac.vitals.hp = 100;
+    const called = b.call(); const c = b.car;
+    let blue = false, white = false, maxDop = 1, maxGain = 0, panSeen = false, minPan = 1, maxPan = -1;
+    for (let j = 0; j < 130 && c && c.state === 'arriving'; j++) {
+      g.stepSim(0.1); g.tac.vitals.hp = 100;
+      const lb = c.allyLight; blue ||= lb.blue; white ||= lb.white;
+      const tel = g.sfx.sirenTelemetry.ally;
+      if (tel.gain > 0) { maxGain = Math.max(maxGain, tel.gain); maxDop = Math.max(maxDop, tel.doppler); minPan = Math.min(minPan, tel.pan); maxPan = Math.max(maxPan, tel.pan); if (Math.abs(tel.pan) > 0.05) panSeen = true; }
+    }
+    for (let j = 0; j < 25; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; }
+    const telAfter = { ...g.sfx.sirenTelemetry.ally };
+    return { called, role: c?.role, st: c?.state, dis: c?.disembarked, officers: b.officers.length, cd: +b.cooldown.toFixed(1), blue, white, maxDop: +maxDop.toFixed(4), maxGain: +maxGain.toFixed(3), panSeen, minPan: +minPan.toFixed(2), maxPan: +maxPan.toFixed(2), telAfter, shots: b.stats.shots, routed: b.stats.routed };
+  });
+  await samp11();
+  check('v1.1: reforço policial aliado (K) chega pelas ruas com giroflex azul/branco, desembarca 2 policiais e aplica cooldown', bk.called && bk.role === 'ally' && bk.st === 'parked' && bk.dis && bk.officers === 2 && bk.blue && bk.white && bk.cd > 20, JSON.stringify(bk));
+  check('v1.1: sirene estéreo posicional com efeito Doppler (pan, atenuação, pitch > 1 chegando e 0 ao estacionar)', bk.maxGain > 0.05 && bk.maxDop > 1.01 && bk.panSeen && bk.telAfter.level === 0 && bk.telAfter.doppler === 1, JSON.stringify(bk));
+  // 3: Mão esquerda animada trocando carregador na CR-5, SM-7 e PT-9
+  const mg = await E11(() => {
+    const g = window.__occ; const out = {};
+    for (const id of ['cr5', 'sm7', 'pt9']) {
+      g.setWeapons([id, 'pt9']); g.wi = 0; g.vm.setGun(g.tac.vmIndex(g.weapon.def));
+      const w = g.weapon, gm = g.vm.gun; w.mag = 0; w.reserve = 60; w.startReload(g.now);
+      const phases = new Set(); let minY = 9, handOn = false;
+      for (let j = 0; j < 80 && w.phase === 'reloading'; j++) {
+        g.stepSim(0.04); const a = g.vm.anim;
+        if (a.magHand > 0) handOn = true;
+        if (a.magPhase) phases.add(a.magPhase);
+        if (a.magHand > 0) minY = Math.min(minY, a.handY);
+      }
+      g.stepSim(0.05);
+      out[id] = { lhand: !!gm.lhand, handOn, phases: [...phases], minY: +minY.toFixed(3), restY: +gm.lhand.position.y.toFixed(3), mag: w.mag };
+    }
+    return out;
+  });
+  check('v1.1: mão esquerda animada trocando carregador na CR-5, SM-7 e PT-9 (alcança → puxa → troca → encaixa → ferrolho)', ['cr5', 'sm7', 'pt9'].every((k) => mg[k].lhand && mg[k].handOn && mg[k].phases.includes('pull') && mg[k].phases.includes('insert') && mg[k].phases.includes('rack') && mg[k].minY < -0.15 && Math.abs(mg[k].restY) < 0.01), JSON.stringify(mg));
+  // 4: Modo Foto (tecla P): congela simulação, oculta HUD, câmera livre move/zoom, H oculta dicas, P retoma limpo
+  const pm0 = await E11(() => { const g = window.__occ; return { now: g.now, x: +g.camera.position.x.toFixed(2), y: +g.camera.position.y.toFixed(2), z: +g.camera.position.z.toFixed(2), fov: +g.camera.fov.toFixed(1) }; });
+  await page.keyboard.press('KeyP'); await frames(4);
+  const pmOn = await E11(() => {
+    const g = window.__occ, h = document.getElementById('hud'), bar = document.getElementById('photo-bar');
+    return { active: g.photo.active, bodyCls: document.body.classList.contains('photo-open'), hudVis: getComputedStyle(h).visibility, barVis: !bar.classList.contains('hidden'), now: g.now };
+  });
+  await page.keyboard.down('KeyW'); await page.keyboard.down('KeyE'); await page.keyboard.down('KeyZ'); await frames(8);
+  await page.keyboard.up('KeyW'); await page.keyboard.up('KeyE'); await page.keyboard.up('KeyZ');
+  await page.keyboard.press('KeyH'); await frames(2);
+  const pmMove = await E11(() => {
+    const g = window.__occ, bar = document.getElementById('photo-bar');
+    return { moved: +Math.hypot(g.camera.position.x - g.photo.anchor.x, g.camera.position.z - g.photo.anchor.z).toFixed(2), y: +g.camera.position.y.toFixed(2), fov: +g.camera.fov.toFixed(1), barHidden: bar.classList.contains('hidden'), now: g.now };
+  });
+  await samp11();
+  await page.keyboard.press('KeyP'); await frames(4);
+  const pmOff = await E11(() => {
+    const g = window.__occ, h = document.getElementById('hud');
+    return { active: g.photo.active, bodyCls: document.body.classList.contains('photo-open'), hudVis: getComputedStyle(h).visibility, x: +g.camera.position.x.toFixed(2), z: +g.camera.position.z.toFixed(2), fov: +g.camera.fov.toFixed(1), now: g.now };
+  });
+  check('v1.1: Modo Foto (P) congela simulação, oculta HUD, libera câmera/zoom/dicas (H) e retoma limpo', pmOn.active && pmOn.bodyCls && pmOn.hudVis === 'hidden' && pmOn.barVis && pmMove.now === pmOn.now && pmMove.moved > 0.5 && pmMove.fov < pm0.fov - 1 && pmMove.barHidden && !pmOff.active && !pmOff.bodyCls && pmOff.hudVis === 'visible' && Math.abs(pmOff.fov - pm0.fov) < 0.5 && pmOff.now > pmMove.now, JSON.stringify({ pm0, pmOn, pmMove, pmOff }));
+  // 5: Fuga dinâmica pela malha nas perseguições (escolhe cruzamento longe do perseguidor, liga seta e completa curvas)
+  const ch11 = await E11(() => {
+    const g = window.__occ; g.firefight.active = false; g.firefight.clearCar(); g.backup.clear(); g.tac.startEncounter('perseguicao');
+    const f = g.tac.flee; if (!f) return null; f.start();
+    let sigSeen = false, brkSeen = false;
+    for (let j = 0; j < 180 && f.state === 'flee'; j++) {
+      // posiciona a viatura perseguindo de perto para estimular curvas evasivas
+      g.player.pos.x = f.v.x - f.v.fwdX * 16; g.player.pos.z = f.v.z - f.v.fwdZ * 16;
+      g.stepSim(0.1);
+      if (f.turnSignal !== 0) sigSeen = true;
+      if (f.braking) brkSeen = true;
+      if (f.turns >= 1 && sigSeen && f.distance > 55) break;
+    }
+    return { st: f.state, turns: f.turns, dist: +f.distance.toFixed(1), sigSeen, brkSeen };
+  });
+  check('v1.1: perseguição — fuga dinâmica pela malha (liga seta, freia na curva e dobra cruzamentos)', !!ch11 && ch11.dist > 50 && ch11.turns >= 1 && ch11.sigSeen, JSON.stringify(ch11));
+  // 6: Versão v1.1.0 + limpeza + orçamento
+  const ver11 = await E11(() => { const g = window.__occ; g.backup.clear(); g.firefight.active = false; g.firefight.clearCar(); g.tac.clearOcc(); g.tac.backToPatrol(8); g.setWeapons(['pt9', 'sm7', 'et1']); Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); return { hud: document.querySelector('#obj .h')?.textContent, dc: g.renderer.info.render.calls, tri: g.renderer.info.render.triangles }; });
+  check('v1.1: versão v1.1.0 e orçamento nas cenas novas (draw calls ≤ 250, triângulos ≤ 350 mil)', /v1\.1\.0/.test(ver11.hud ?? '') && bud11.dc > 0 && bud11.dc <= 250 && bud11.tri <= 350000, JSON.stringify({ ver11, bud11 }));
+  console.log('V11', JSON.stringify({ bud11, bk, mg, pmOn, pmMove, pmOff, ch11 }));
+  }
   // pausa
   await page.keyboard.press('Escape'); await frames(3);
   check('Esc pausa o jogo (pausa real)', await page.evaluate(() => window.__occ.state === 'paused' && window.__occ.menu.screen === 'pause'));

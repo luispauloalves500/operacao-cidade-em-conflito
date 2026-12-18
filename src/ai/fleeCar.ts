@@ -17,6 +17,7 @@ export function chooseFleeExit(
   prev: [number, number] | null,
   pursuer: { x: number; z: number; vx?: number; vz?: number },
   rng: Rng,
+  inDir?: { x: number; z: number },
 ): { node: [number, number]; turn: -1 | 0 | 1; score: number } {
   const [i, j] = from;
   const cx = net.v[i].c, cz = net.h[j].c;
@@ -31,8 +32,8 @@ export function chooseFleeExit(
   // vetor "para longe do perseguidor" (considerando também a velocidade dele, se houver)
   const px = pursuer.x + (pursuer.vx ?? 0) * 1.2, pz = pursuer.z + (pursuer.vz ?? 0) * 1.2;
   const awX = cx - px, awZ = cz - pz; const awL = Math.hypot(awX, awZ) || 1;
-  const inX = prev ? cx - net.v[prev[0]].c : 0, inZ = prev ? cz - net.h[prev[1]].c : 0;
-  const inL = Math.hypot(inX, inZ) || 1;
+  const inX = prev ? cx - net.v[prev[0]].c : (inDir?.x ?? 0), inZ = prev ? cz - net.h[prev[1]].c : (inDir?.z ?? 0);
+  const inL = Math.hypot(inX, inZ) || 1; const hasIn = Math.hypot(inX, inZ) > 0.1;
   let best = opts[0], bestTurn: -1 | 0 | 1 = 0, bs = -Infinity;
   for (const o of opts) {
     const ox = net.v[o[0]].c, oz = net.h[o[1]].c;
@@ -40,7 +41,7 @@ export function chooseFleeExit(
     const alignAway = (dx / dL) * (awX / awL) + (dz / dL) * (awZ / awL); // -1 = ir de encontro ao perseguidor, +1 = afastar
     const distGain = Math.hypot(ox - px, oz - pz);
     let turn: -1 | 0 | 1 = 0;
-    if (prev) {
+    if (hasIn) {
       const cross = (inX / inL) * (dz / dL) - (inZ / inL) * (dx / dL);
       turn = Math.abs(cross) < 0.25 ? 0 : cross > 0 ? 1 : -1;
     }
@@ -81,7 +82,7 @@ export class FleeCar {
     if (this.state === 'flee') {
       const t = this.pos(this.cur[0], this.cur[1]); const d = Math.hypot(t.x - v.x, t.z - v.z);
       if (!this.next && d < 28) {
-        const ch = chooseFleeExit(this.net, this.cur, this.prev, pursuer, this.rng);
+        const ch = chooseFleeExit(this.net, this.cur, this.prev, pursuer, this.rng, { x: v.fwdX, z: v.fwdZ });
         this.next = ch.node; this.plannedTurn = ch.turn;
       }
       this.turnSignal = this.next && d < 26 ? this.plannedTurn : 0;
