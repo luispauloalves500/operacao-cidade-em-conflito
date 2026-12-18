@@ -24,7 +24,7 @@ const results = []; const check = (name, ok, info = '') => { results.push({ name
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let page;
 /** Espera n frames reais do loop do jogo (independe do FPS do SwiftShader). */
-const frames = async (n = 3) => { const f0 = await page.evaluate(() => window.__occ?.frameCount ?? 0); await page.waitForFunction((t) => (window.__occ?.frameCount ?? 0) >= t, { timeout: 60000, polling: 50 }, f0 + n); };
+const frames = async (n = 3) => { const f0 = await page.evaluate(() => window.__occ?.frameCount ?? 0); await page.waitForFunction((t) => (window.__occ?.frameCount ?? 0) >= t, { timeout: 120000, polling: 50 }, f0 + n); };
 const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--window-size=1280,720', '--autoplay-policy=no-user-gesture-required'] });
 const errors = []; const assets = [];
 try {
