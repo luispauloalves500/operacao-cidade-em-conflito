@@ -68,7 +68,7 @@ export class Effects {
       g.setAttribute('position', new THREE.BufferAttribute(this.smPos, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('color', new THREE.BufferAttribute(this.smCol, 3).setUsage(THREE.DynamicDrawUsage));
       const tex = radialTex([[0, 'rgba(220,220,220,0.72)'], [0.45, 'rgba(130,130,130,0.42)'], [1, 'rgba(60,60,60,0)']]);
       const m = new THREE.PointsMaterial({ size: 1.55, map: tex, vertexColors: true, transparent: true, opacity: 0.72, depthWrite: false });
-      this.smPts = new THREE.Points(g, m); this.smPts.frustumCulled = false; this.smPts.name = 'smokePool'; this.group.add(this.smPts); this.disposables.push(g, m, tex); }
+      this.smPts = new THREE.Points(g, m); this.smPts.frustumCulled = false; this.smPts.name = 'smokePool'; this.smPts.visible = false; this.group.add(this.smPts); this.disposables.push(g, m, tex); }
 
     // v1.3.0: pool de fogo e brasas (aditivo quente)
     { const g = new THREE.BufferGeometry();
@@ -76,7 +76,7 @@ export class Effects {
       g.setAttribute('position', new THREE.BufferAttribute(this.frPos, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('color', new THREE.BufferAttribute(this.frCol, 3).setUsage(THREE.DynamicDrawUsage));
       const tex = radialTex([[0, 'rgba(255,255,210,1)'], [0.3, 'rgba(255,175,45,0.92)'], [0.7, 'rgba(255,65,12,0.55)'], [1, 'rgba(180,20,0,0)']]);
       const m = new THREE.PointsMaterial({ size: 1.45, map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-      this.frPts = new THREE.Points(g, m); this.frPts.frustumCulled = false; this.frPts.name = 'firePool'; this.group.add(this.frPts); this.disposables.push(g, m, tex); }
+      this.frPts = new THREE.Points(g, m); this.frPts.frustumCulled = false; this.frPts.name = 'firePool'; this.frPts.visible = false; this.group.add(this.frPts); this.disposables.push(g, m, tex); }
 
     // v1.3.0: bolas de fogo + anéis de onda de choque instanciados
     { const bg = new THREE.SphereGeometry(1, 12, 10);
@@ -276,7 +276,7 @@ export class Effects {
       const fade = 0.25 + k * 0.75;
       this.smCol[i * 3] *= Math.min(1, fade + 0.02); this.smCol[i * 3 + 1] *= Math.min(1, fade + 0.02); this.smCol[i * 3 + 2] *= Math.min(1, fade + 0.02);
     }
-    if (sm) { this.smPts.geometry.attributes.position.needsUpdate = true; this.smPts.geometry.attributes.color.needsUpdate = true; }
+    this.smPts.visible = sm; if (sm) { this.smPts.geometry.attributes.position.needsUpdate = true; this.smPts.geometry.attributes.color.needsUpdate = true; }
 
     let fr = false;
     for (let i = 0; i < MAX_FIRE; i++) {
@@ -290,7 +290,7 @@ export class Effects {
       const k = Math.max(0, this.frLife[i] / Math.max(0.01, this.frMax[i]));
       this.frCol[i * 3] = k; this.frCol[i * 3 + 1] = k * k * 0.7; this.frCol[i * 3 + 2] = k * k * 0.18;
     }
-    if (fr) { this.frPts.geometry.attributes.position.needsUpdate = true; this.frPts.geometry.attributes.color.needsUpdate = true; }
+    this.frPts.visible = fr; if (fr) { this.frPts.geometry.attributes.position.needsUpdate = true; this.frPts.geometry.attributes.color.needsUpdate = true; }
 
     // Bolas de fogo e ondas de choque
     if (this.blData.length > 0) {
