@@ -1384,19 +1384,19 @@ try {
   // 1: Desvio de trânsito + reação a sirene (yields) + checagem de semáforos na viatura de reforço
   const tr12 = await E12(() => {
     const g = window.__occ; g.backup.clear(); g.firefight.active = false; g.firefight.clearCar();
-    g.tac.clearOcc(); g.tac.start('roubo', 'centro', 'tatico'); g.stepSim(0.1);
-    const y0 = g.world.traffic.yields;
+    g.tac.clearOcc(); g.firefight.start('industrial', true); g.stepSim(0.1);
+    const y0 = g.world.traffic.yields + (g.indTraffic?.yields ?? 0);
     g.backup.cooldown = 0; const ok = g.backup.call();
     const car = g.backup.car;
-    if (car && car.pts.length >= 2) {
+    if (car && car.f.pts.length >= 2) {
       // Posiciona um carro civil bem na frente do trajeto inicial para testar desvio real
-      const a = car.pts[0], b = car.pts[1]; const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz) || 1;
-      const ag = g.world.traffic.agents[0];
+      const a = car.f.pts[0], b = car.f.pts[1]; const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz) || 1;
+      const ag = (g.indTraffic?.agents[0]) || g.world.traffic.agents[0];
       if (ag) { ag.x = a[0] + (dx / len) * 9; ag.z = a[1] + (dz / len) * 9; ag.speed = 1; }
     }
     for (let i = 0; i < 85; i++) g.stepSim(0.1);
     const tel = car ? { ...car.telemetry } : null;
-    const yieldsDelta = g.world.traffic.yields - y0;
+    const yieldsDelta = (g.world.traffic.yields + (g.indTraffic?.yields ?? 0)) - y0;
     return { ok, tel, yieldsDelta };
   });
   check('v1.2: viatura de reforço desvia de trânsito civil e checa semáforos nos cruzamentos', tr12.ok && !!tr12.tel && tr12.tel.avoidances > 0 && tr12.tel.maxLatOffset > 0.4 && tr12.tel.signalChecks > 0, JSON.stringify(tr12));
@@ -1426,8 +1426,7 @@ try {
     const g = window.__occ;
     const x0 = g.camera.position.x, y0 = g.camera.position.y, z0 = g.camera.position.z;
     // Scrubbing para o meio + troca de velocidade + alternância de câmera + movimento câmera livre
-    const mid = (g.replay.buf.startT + g.replay.buf.endT) * 0.5;
-    g.replay.seek(mid);
+    g.replay.scrub(g.replay.buf.duration * 0.5);
     const tMid = g.replay.playT;
     document.getElementById('rp-speed').click();
     const sp2 = g.replay.speed;
@@ -1440,7 +1439,7 @@ try {
     const moved = Math.hypot(g.camera.position.x - x0, g.camera.position.y - y0, g.camera.position.z - z0);
     g.render();
     const dc = g.renderer.info.render.calls, tri = g.renderer.info.render.triangles;
-    g.replay.exit();
+    g.replay.exit(g.camera);
     const backReport = document.body.classList.contains('report-open') && !g.replay.active;
     return { tMid, sp2, mode2, moved: +moved.toFixed(2), dc, tri, backReport };
   });
@@ -1451,18 +1450,18 @@ try {
     const g = window.__occ;
     g.menu.show('options');
     const optText = document.getElementById('menu')?.textContent || '';
-    const prevHist = [...g.career.data.history];
-    g.career.data.history = ['S', 'S', 'S', 'S', 'S'].map((grade, i) => ({ id: 't' + i, title: 'T', grade, score: 100, xp: 100, date: '2026-12-18' }));
+    const prevHist = [...g.career.c.history];
+    g.career.c.history = ['S', 'S', 'S', 'S', 'S'].map((grade, i) => ({ kind: 'assalto', grade, total: 95, xp: 100, failed: false }));
     g.settings.adaptiveDifficulty = true;
     const high = g.adaptiveStatus();
-    g.career.data.history = ['D', 'D', 'D', 'D', 'D'].map((grade, i) => ({ id: 'l' + i, title: 'T', grade, score: 40, xp: 20, date: '2026-12-18' }));
+    g.career.c.history = ['D', 'D', 'D', 'D', 'D'].map((grade, i) => ({ kind: 'assalto', grade, total: 40, xp: 20, failed: false }));
     const low = g.adaptiveStatus();
     g.settings.adaptiveDifficulty = false;
     const off = g.adaptiveStatus();
     g.settings.adaptiveDifficulty = true;
-    g.career.open();
+    g.career.openCareer(() => g.menu.show('main'));
     const carText = document.getElementById('menu')?.textContent || '';
-    g.career.data.history = prevHist;
+    g.career.c.history = prevHist;
     // Limpa estado para a seção de pausa/benchmark
     g.backup.clear(); g.tac.clearOcc(); g.tac.backToPatrol(8); g.menu.show('none'); g.state = 'playing';
     Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.1);
