@@ -100,7 +100,7 @@ export class ViewModel {
     } else if (rl > 0) {
       // v1.1.0: recarga com a mão esquerda visível puxando o carregador gasto, trazendo o novo e puxando o ferrolho
       const tilt = Math.sin(Math.min(1, rl * 1.1) * Math.PI);
-      rx += -0.18 * tilt; rz += 0.48 * tilt; this.holder.position.y -= 0.03 * tilt;
+      rx += 0.14 * tilt; rz -= 0.34 * tilt; this.holder.position.y += 0.045 * tilt; this.holder.position.x -= 0.025 * tilt;
       const mh = magHand(rl, g.kind === 'pistol' ? 'pistol' : 'carbine');
       const out = mh.magOut;
       g.mag.position.y = -out * 0.28; g.mag.position.z = out * 0.035; g.mag.rotation.x = out * 0.38; g.mag.visible = out < 0.96; A.magOut = out;
