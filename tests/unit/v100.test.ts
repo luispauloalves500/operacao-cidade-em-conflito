@@ -69,7 +69,7 @@ describe('v1.0.0 · HUD, versão, saves e balanceamento', () => {
     expect(menuHidesHud('none')).toBe(false); expect(menuSrc).toContain("classList.toggle('menu-open', menuHidesHud(id))"); expect(menuSrc).toContain("classList.add('menu-open')"); // regra CSS conferida no smoke (visibilidade computada)
   });
   it('versão 1.0.0 no menu, HUD, créditos e package.json', () => {
-    expect(VERSION).toBe('v1.0.0'); expect(hudSrc).toContain('OBJETIVO · v1.0.0'); expect(menuSrc).toMatch(/versão 1\.0\.0/); expect(JSON.parse(pkgRaw).version).toBe('1.0.0');
+    expect(VERSION).toMatch(/^v1\.\d+\.\d+$/); expect(hudSrc).toMatch(/OBJETIVO · v1\.\d+\.\d+/); expect(menuSrc).toMatch(/versão 1\.\d+\.\d+/); expect(JSON.parse(pkgRaw).version).toMatch(/^1\.\d+\.\d+$/);
   });
   it('migração de saves v1, v2, v3 e v4 → atual', () => {
     const v1 = migrate({ schemaVersion: 1, primary: 'sm7', armor: 'pesado', flashbangs: 1, medkits: 2, profile: 'patrulha' }, 5); expect(v1.schemaVersion).toBe(CAREER_VERSION); expect(v1.owned).toContain('sm7'); expect(v1.migratedFrom).toBe(1);

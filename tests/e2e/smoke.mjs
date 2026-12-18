@@ -1040,7 +1040,7 @@ try {
   await pk8('startMission'); await frames(25);
   const sc1 = await E8(() => { const g = window.__occ, el = document.getElementById('cutscene'); return { state: g.state, scene: !!g.campaign.scene, vis: !!el && !el.classList.contains('hidden') && el.textContent.length > 10, txt: el?.textContent.slice(0, 80), hud: document.querySelector('#obj .h')?.textContent }; });
   await page.screenshot({ path: SHOTS + 'cp08-cena-dialogo.png' });
-  check('CP08: missão começa com cena in-engine (câmera + legenda do elenco) e HUD da versão', sc1.state === 'playing' && sc1.scene && sc1.vis && /v1\.0\.0/.test(sc1.hud), JSON.stringify(sc1));
+  check('CP08: missão começa com cena in-engine (câmera + legenda do elenco) e HUD da versão', sc1.state === 'playing' && sc1.scene && sc1.vis && /v1\.1\.0/.test(sc1.hud), JSON.stringify(sc1));
   const p1 = await play8();
   const rp1 = await E8(() => { const g = window.__occ, c = g.career.c; return { scr: g.menu.screen, h2: document.querySelector('#menu h2')?.textContent, grade: document.querySelector('#menu .report .grade')?.textContent, done: Object.keys(c.campaign.done).join(), xp: c.xp, rows: g.menu.rows.map((r) => r.id).join(), stats: g.campaign.stats }; });
   check('CP08: missão 1 jogada até o fim com objetivos encadeados (cena → armário → estande → viatura → patrulha → abordagem → cena)', rp1.done === 'm01' && p1.log.length >= 6 && p1.log.some((l) => l.endsWith(':occ')) && p1.log.some((l) => l.endsWith(':drive')), JSON.stringify(p1.log));
@@ -1107,7 +1107,7 @@ try {
   const waitCar9 = () => E9(() => { const g = window.__occ, f = g.firefight; for (let j = 0; j < 130 && f.carWave; j++) { g.stepSim(0.1); g.tac.vitals.hp = Math.max(g.tac.vitals.hp, 80); } }); // CP10: reforços chegam de carro (espera o desembarque)
   await waitCar9();
   const hs = await E9(() => { const g = window.__occ; g.setWeapons(['pt9', 'm12']); const o = g.tac.occ; const s = o.suspects.find((q) => q.state === 'fight' || q.state === 'alert'); if (!s) return null; s.vitals.hp = 100; s.vitals.armor = 0;
-    const p = g.player.pos; const dx = p.x - s.x, dz = p.z - s.z, d = Math.hypot(dx, dz) || 1; Object.assign(p, { x: s.x + dx / d * 6, z: s.z + dz / d * 6 }); g.stepSim(0.02);
+    const p = g.player.pos, fc = g.firefight.car; let dx = fc ? s.x - fc.x : p.x - s.x, dz = fc ? s.z - fc.z : p.z - s.z; const d = Math.hypot(dx, dz) || 1; Object.assign(p, { x: s.x + (dx / d) * 4.5, z: s.z + (dz / d) * 4.5 }); g.stepSim(0.02); // v1.1.0: linha de tiro sempre livre do carro de reforço
     const c0 = { ...g.hud.hitCount }; g.player.pitch = 0; s.pose = 'aim'; g.lookAtPoint(s.x, s.y + 1.6 * s.height, s.z); g['updateCamera'](0); g.spreadMul = 0; g.aim = 1; g.weapon.mag = 15; g.fire(); const head = g.shotHits.head + g.shotHits.kill; const k1 = g.hud.hitKind;
     s.vitals.hp = 100; s.pose = 'aim'; g.lookAtPoint(s.x, s.y + 0.8, s.z); g['updateCamera'](0); g.fire(); const body = g.shotHits.body; const k2 = g.hud.hitKind; g.spreadMul = 1; g.aim = 0;
     return { head, k1, body, k2, c0, c1: { ...g.hud.hitCount }, hp: s.vitals.hp, cls: document.getElementById('hit')?.className }; });
@@ -1286,7 +1286,7 @@ try {
   const hBench = await E1(() => { const g = window.__occ; g.menu.benchResult = 'teste'; g.menu.show('bench'); const h = document.getElementById('hud'); const r = { scr: g.menu.screen, vis: getComputedStyle(h).visibility, cls: document.body.classList.contains('menu-open') }; g.menu.show('pause'); return r; });
   const all = [hRep, hPause, hCar, hReg, hBench];
   check('v1.0: HUD oculto atrás de TODOS os menus (relatório, pausa, carreira, mapa regional, benchmark) e volta no jogo', rep.ok && hRep.scr === 'report' && hPause.scr === 'pause' && hCar.scr === 'career' && hReg.scr === 'regions' && hBench.scr === 'bench' && all.every((h) => h.vis === 'hidden' && h.cls) && hPlay.scr === 'none' && hPlay.vis === 'visible' && !hPlay.cls, JSON.stringify({ rep, all, hPlay }));
-  check('v1.0: versão v1.0.0 no menu e no HUD', ver.menu === 'v1.0.0' && /v1\.0\.0/.test(ver.hud ?? ''), JSON.stringify(ver));
+  check('v1.0: versão v1.1.0 no menu e no HUD', ver.menu === 'v1.1.0' && /v1\.1\.0/.test(ver.hud ?? ''), JSON.stringify(ver));
   await E1(() => { const g = window.__occ; g.menu.show('none'); g.resumeGame(); g.firefight.active = false; g.firefight.clearCar(); g.side.active = null; g.tac.clearOcc(); g.tac.backToPatrol(8); g.setWeapons(['pt9', 'sm7', 'et1']); g.world.events = false; g.world.paused = true; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); });
   if (await E1(() => window.__occ.state !== 'playing')) { await E1(() => window.__occ.resumeGame()); await frames(3); }
   check('v1.0: orçamento nas cenas novas (draw calls ≤ 250, triângulos ≤ 350 mil)', bud1.dc > 0 && bud1.dc <= 250 && bud1.tri <= 350000, JSON.stringify(bud1));

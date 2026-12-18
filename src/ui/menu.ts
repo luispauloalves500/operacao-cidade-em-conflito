@@ -10,7 +10,7 @@ export interface MenuCallbacks {
 type ScreenId = 'main' | 'options' | 'controls' | 'credits' | 'pause' | 'bench' | 'armory' | 'report' | 'career' | 'shop' | 'regions' | 'campaign' | 'none';
 export interface Row { id: string; label: string; value?: () => string; confirm?: () => void; left?: () => void; right?: () => void; disabled?: () => boolean; }
 
-export const VERSION = 'v1.0.0';
+export const VERSION = 'v1.1.0';
 export class Menu {
   readonly nav = new MenuNav();
   screen: ScreenId = 'none'; private prev: ScreenId = 'main';
@@ -75,7 +75,7 @@ export class Menu {
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'credits') {
       title = '<h2>Créditos</h2>'; onBack = back;
-      body = `<p class="text">Operação: Cidade em Conflito — versão 1.0.0 (lançamento: reforços que chegam pelas ruas com sirene e giroflex, M12 com corpo próprio e mão que carrega cada cartucho, HUD limpo atrás de todos os menus e balanceamento final), sobre o CP10 (Reforços de carro, M12 com bombeamento e recarga cartucho a cartucho, tiro na perna que faz mancar, missões secundárias regionais e carregamento em partes), sobre o CP09 (Combate FPS e trocação de tiro: espingarda M12, headshots, traçantes, indicador de dano, IA que flanqueia, Confronto aberto e confrontos na Orla, Setor Industrial e Jardim Aurora), sobre o CP08 (Campanha "Linha de Ruptura": 12 missões em 3 atos, elenco recorrente, briefings, cenas, missões noturnas, escolhas e 3 finais), sobre a v0.7.5 (Jardim Aurora) e o CP07 (Mundo dinâmico).<br>Projeto e direção: Luis Paulo Alves.<br>
+      body = `<p class="text">Operação: Cidade em Conflito — versão 1.1.0 (reforço policial aliado pelas ruas, sirene estéreo posicional com Doppler, fuga dinâmica pela malha nas perseguições, recarga com mão esquerda na CR-5/SM-7/PT-9 e Modo Foto), sobre a versão 1.0.0 (lançamento: reforços que chegam pelas ruas com sirene e giroflex, M12 com corpo próprio e mão que carrega cada cartucho, HUD limpo atrás de todos os menus e balanceamento final), sobre o CP10 (Reforços de carro, M12 com bombeamento e recarga cartucho a cartucho, tiro na perna que faz mancar, missões secundárias regionais e carregamento em partes), sobre o CP09 (Combate FPS e trocação de tiro: espingarda M12, headshots, traçantes, indicador de dano, IA que flanqueia, Confronto aberto e confrontos na Orla, Setor Industrial e Jardim Aurora), sobre o CP08 (Campanha "Linha de Ruptura": 12 missões em 3 atos, elenco recorrente, briefings, cenas, missões noturnas, escolhas e 3 finais), sobre a v0.7.5 (Jardim Aurora) e o CP07 (Mundo dinâmico).<br>Projeto e direção: Luis Paulo Alves.<br>
         Santa Guanabara, o Morro do Cruzeiro, a UOE, personagens, marcas, letreiros e armas são fictícios. Gráficos e sons gerados proceduralmente em código, sem recursos de terceiros.<br>Feito com Three.js (licença MIT).</p>`;
       rows = [{ id: 'back', label: 'Voltar', confirm: back }];
     } else if (id === 'pause') {

@@ -22,6 +22,7 @@ import { PlayerController } from '../player/controller';
 import { WeaponState, recoilKick, weaponById } from '../combat/weapons';
 import { FirefightLayer } from './firefight';
 import { BackupLayer } from './backup';
+import { PhotoMode } from './photoMode';
 import type { Listener2D } from '../audio/sirenSpatial';
 import { SideMissionLayer } from './sideMissions';
 import { pelletOffsets, pelletDamage, markerFor, damageAngle, crosshairGap, intensityParams } from '../combat/gunplay';
@@ -75,7 +76,7 @@ export class Game {
   frameInfo = { calls: 0, triangles: 0, frameMs: 0 };
   frameCount = 0;
   /** CP06: carreira (save, loja, residência) e multiplicador de dispersão (treinamento). */
-  career!: CareerLayer; /** CP09: confrontos armados */ firefight: FirefightLayer | null = null; /** CP10: missões secundárias regionais */ side: SideMissionLayer | null = null; /** v1.1.0: reforço policial aliado */ backup: BackupLayer | null = null; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer; /** v0.7.3: Orla do Porto (setor a leste, mesmo streaming/LOD) */ porto!: SectorStreamer; interiors!: Interiors; /** CP08: campanha (capítulos, briefing, etapas, cenas, relatório) */ campaign!: CampaignLayer;
+  career!: CareerLayer; /** CP09: confrontos armados */ firefight: FirefightLayer | null = null; /** CP10: missões secundárias regionais */ side: SideMissionLayer | null = null; /** v1.1.0: reforço policial aliado */ backup: BackupLayer | null = null; /** v1.1.0: Modo Foto */ photo!: PhotoMode; spreadMul = 1; world!: WorldLayer; sectors!: SectorStreamer; /** v0.7.3: Orla do Porto (setor a leste, mesmo streaming/LOD) */ porto!: SectorStreamer; interiors!: Interiors; /** CP08: campanha (capítulos, briefing, etapas, cenas, relatório) */ campaign!: CampaignLayer;
   private flyT = 0; private lockWanted = false; private gpu = 'desconhecida';
   private antialias: boolean;
   // CP02
@@ -159,7 +160,7 @@ export class Game {
     progress(0.83, 'Carreira (save)'); this.career = new CareerLayer(this); await this.career.load();
     this.tac = new Tactical(this); this.tac.init(); this.career.applyAll();
     this.world = new WorldLayer(this);
-    this.campaign = new CampaignLayer(this); this.firefight = new FirefightLayer(this); this.side = new SideMissionLayer(this); this.backup = new BackupLayer(this);
+    this.campaign = new CampaignLayer(this); this.firefight = new FirefightLayer(this); this.side = new SideMissionLayer(this); this.backup = new BackupLayer(this); this.photo = new PhotoMode(() => { this.skipMenuInput = true; });
     this.sectors = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps); this.sectors.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.sectors.group);
     this.porto = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps, generatePorto(this.layout)); this.porto.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.porto.group);
     this.aurora = new SectorStreamer(this.layout, this.district, this.district.collision, this.world.lamps, generateAurora(this.layout)); this.aurora.setRange(this.preset.viewDistance * 1.1); this.scene.add(this.aurora.group);
@@ -251,6 +252,7 @@ export class Game {
       { id: 'side', label: this.side?.active ? `Missão secundária: ${this.side.o!.name} (trocar)` : 'Missões secundárias (por região)', confirm: () => this.side!.openMenu() },
       { id: 'confronto', label: this.firefight?.active ? `Confronto: ${this.firefight.o!.name} · onda ${this.firefight.wave}/${this.firefight.waves}` : 'Confronto aberto (tiroteio rápido)', confirm: () => this.firefight!.openMenu() },
       { id: 'backup', label: this.backup && this.backup.cooldown > 0 ? `Pedir reforço policial (aguarde ${Math.ceil(this.backup.cooldown)} s)` : 'Pedir reforço policial (K)', confirm: () => { this.resume(); this.backup?.call(); } },
+      { id: 'photo', label: 'Modo Foto (P)', confirm: () => { this.resume(); this.photo.enter(this.camera, this.player.pos); } },
       ...(this.campaign?.active ? [{ id: 'abortMission', label: 'Abandonar missão e voltar à patrulha', confirm: () => { this.campaign.abort(); this.resume(); } }] : []),
       { id: 'career', label: 'Carreira', confirm: () => this.career.openCareer(() => this.menu.show('pause')) },
       { id: 'gpshome', label: this.career.gpsHome ? 'GPS: cancelar rota da residência' : 'GPS: ir para a residência', confirm: () => { this.career.gpsHome = !this.career.gpsHome; this.resume(); } },
@@ -328,10 +330,12 @@ export class Game {
   debugFreeze = false;
   private frame(): void {
     const t = performance.now(); const rawMs = t - this.last; this.last = t;
-    const dt = this.debugFreeze ? 0 : Math.min(0.05, rawMs / 1000); this.now += dt * 1000;
+    const realDt = Math.min(0.05, rawMs / 1000); const frozen = this.debugFreeze || !!this.photo?.active;
+    const dt = frozen ? 0 : realDt; this.now += dt * 1000;
     this.input.poll();
     if (this.input.pressed('perf')) { this.settings.showPerf = !this.settings.showPerf; saveSettings(this.settings); this.menu.refreshValues(); }
-    if (this.state === 'playing' && !this.debugFreeze) this.updatePlay(dt);
+    if (this.photo?.active) this.photo.update(realDt, this.input, this.camera);
+    else if (this.state === 'playing' && !this.debugFreeze) this.updatePlay(dt);
     else if (this.state === 'bench') this.updateBench(dt);
     else if (this.state === 'menu') this.updateFlyover(dt);
     this.morro.update(dt, this.camera); this.world?.apply();
@@ -349,6 +353,7 @@ export class Game {
     if (inp.pressed('pause')) { this.pause(); return; }
     this.simTime += dt; this.world.tick(dt);
     this.tac.update(dt); this.tac.hud(dt);
+    if (this.input.pressed('photo')) { this.sfx.stopAllSirens(); this.photo.enter(this.camera, this.player.pos); return; }
     if (this.input.pressed('backup')) this.backup?.call();
     this.firefight?.update(dt); this.backup?.update(dt); this.side?.update();
     if (this.campaign?.active) { this.campaign.update(dt); if (this.state !== 'playing' || this.campaign.sceneActive) return; }
@@ -565,7 +570,7 @@ export class Game {
     r.info.reset(); r.clear();
     r.render(this.scene, cam);
     this.frameInfo.calls = r.info.render.calls; this.frameInfo.triangles = r.info.render.triangles;
-    if ((this.state === 'playing' || this.state === 'paused') && (this.mode === 'foot' || this.seat === 'gunner')) { r.clearDepth(); r.render(this.vm.scene, this.vm.camera); }
+    if ((this.state === 'playing' || this.state === 'paused') && !this.photo?.active && (this.mode === 'foot' || this.seat === 'gunner')) { r.clearDepth(); r.render(this.vm.scene, this.vm.camera); }
   }
 
   private updateDynamicRes(dt: number): void {
