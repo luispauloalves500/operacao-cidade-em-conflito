@@ -2,10 +2,10 @@
  *  Animação 100% procedural: balanço, sprint, recuo com mola, recarga com troca de carregador, troca de arma. */
 import * as THREE from 'three';
 import { buildPistol, buildCarbine, buildShotgun, M12_GEO, type Mats } from './gunmodels';
-import { m12Hand, approach, M12_HAND } from './m12anim';
+import { m12Hand, magHand, approach, M12_HAND, type MagPhase } from './m12anim';
 
 const std = (color: number, rough = 0.6, metal = 0.2) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
-export interface GunModel { stock?: THREE.Object3D; root: THREE.Group; mag: THREE.Object3D; muzzle: THREE.Object3D; slide?: THREE.Object3D; hip: THREE.Vector3; ads: THREE.Vector3; /** CP10 */ pump?: THREE.Object3D; shell?: THREE.Object3D; /** v1.0.0 */ lhand?: THREE.Object3D; }
+export interface GunModel { stock?: THREE.Object3D; root: THREE.Group; mag: THREE.Object3D; muzzle: THREE.Object3D; slide?: THREE.Object3D; hip: THREE.Vector3; ads: THREE.Vector3; /** CP10 */ pump?: THREE.Object3D; shell?: THREE.Object3D; /** v1.0.0 */ lhand?: THREE.Object3D; /** v1.1.0 */ kind?: 'pistol' | 'carbine' | 'shotgun'; }
 
 export class ViewModel {
   readonly scene = new THREE.Scene();
@@ -17,7 +17,7 @@ export class ViewModel {
   private swapT = 1; private swapTo = -1;
   private lookLag = new THREE.Vector2();
   /** CP10: estado legível da animação (testes/smoke): recuo da telha, cartucho visível, carregador fora, ferrolho */
-  anim = { pumpZ: 0, shellVis: false, shellY: 0, magOut: 0, rack: 0, bolt: 0, pumps: 0, /** v1.0.0: mão esquerda da M12 */ hand: 0, handY: 0, handZ: 0, push: 0, fetch: 0 }; private handBlend = 0; private pumpWas = 0; private bolt = 0;
+  anim = { pumpZ: 0, shellVis: false, shellY: 0, magOut: 0, rack: 0, bolt: 0, pumps: 0, /** v1.0.0: mão esquerda da M12 */ hand: 0, handY: 0, handZ: 0, push: 0, fetch: 0, /** v1.1.0: mão esquerda na troca de carregador */ magHand: 0, magPhase: 'idle' as MagPhase }; private handBlend = 0; private pumpWas = 0; private bolt = 0;
   readonly mats: THREE.Material[] = [];
 
   constructor(flashTex: THREE.Texture) {
@@ -35,18 +35,18 @@ export class ViewModel {
     const M: Mats = { metal, poly, dark, tan, glass, dot, arms: { glove, knuckle, sleeve, cuff } }; this.armMats = { sleeve, glove };
     // PT-9 Guará (pistola fictícia) e CR-5 Tuiuiú (carabina fictícia) — modelos em gunmodels.ts
     const pt = buildPistol(M);
-    this.guns.push({ root: pt.root, mag: pt.mag, muzzle: pt.muzzle, slide: pt.slide, hip: new THREE.Vector3(0.095, -0.1, -0.3), ads: new THREE.Vector3(0, -0.0365, -0.3) });
+    this.guns.push({ root: pt.root, mag: pt.mag, muzzle: pt.muzzle, slide: pt.slide, lhand: pt.lhand, kind: 'pistol', hip: new THREE.Vector3(0.095, -0.1, -0.3), ads: new THREE.Vector3(0, -0.0365, -0.3) });
     const cr = buildCarbine(M);
-    this.guns.push({ root: cr.root, stock: cr.stock, mag: cr.mag, muzzle: cr.muzzle, hip: new THREE.Vector3(0.14, -0.13, -0.36), ads: new THREE.Vector3(0, -0.068, -0.3) });
+    this.guns.push({ root: cr.root, stock: cr.stock, mag: cr.mag, muzzle: cr.muzzle, lhand: cr.lhand, kind: 'carbine', hip: new THREE.Vector3(0.14, -0.13, -0.36), ads: new THREE.Vector3(0, -0.068, -0.3) });
     // SM-7 Carcará (submetralhadora fictícia) e ET-1 Sabiá (menos letal: corpo amarelo de alta visibilidade)
     const sm = buildCarbine(M, true);
-    this.guns.push({ root: sm.root, stock: sm.stock, mag: sm.mag, muzzle: sm.muzzle, hip: new THREE.Vector3(0.13, -0.125, -0.33), ads: new THREE.Vector3(0, -0.068, -0.27) });
+    this.guns.push({ root: sm.root, stock: sm.stock, mag: sm.mag, muzzle: sm.muzzle, lhand: sm.lhand, kind: 'carbine', hip: new THREE.Vector3(0.13, -0.125, -0.33), ads: new THREE.Vector3(0, -0.068, -0.27) });
     const yellow = std(0xd9b21e, 0.5, 0.05); this.mats.push(yellow);
     const et = buildPistol({ ...M, metal: yellow });
-    this.guns.push({ root: et.root, mag: et.mag, muzzle: et.muzzle, slide: et.slide, hip: new THREE.Vector3(0.095, -0.1, -0.3), ads: new THREE.Vector3(0, -0.0365, -0.3) });
+    this.guns.push({ root: et.root, mag: et.mag, muzzle: et.muzzle, slide: et.slide, lhand: et.lhand, kind: 'pistol', hip: new THREE.Vector3(0.095, -0.1, -0.3), ads: new THREE.Vector3(0, -0.0365, -0.3) });
     // v1.0.0: M12 Tática com corpo próprio (buildShotgun): tubo-carregador, telha com nervuras, cano longo com protetor térmico e mão esquerda que leva cada cartucho à janela
     { const sg = buildShotgun(M); this.mats.push(...sg.mats);
-      this.guns.push({ root: sg.root, stock: sg.stock, mag: sg.mag, muzzle: sg.muzzle, pump: sg.pump, shell: sg.shell, lhand: sg.lhand, hip: new THREE.Vector3(0.14, -0.125, -0.36), ads: new THREE.Vector3(0, -M12_GEO.sightY, -0.3) }); }
+      this.guns.push({ root: sg.root, stock: sg.stock, mag: sg.mag, muzzle: sg.muzzle, pump: sg.pump, shell: sg.shell, lhand: sg.lhand, kind: 'shotgun', hip: new THREE.Vector3(0.14, -0.125, -0.36), ads: new THREE.Vector3(0, -M12_GEO.sightY, -0.3) }); }
     this.guns.forEach((gm, i) => { gm.root.visible = i === 0; gm.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.frustumCulled = false; }); this.holder.add(gm.root); });
     const fm = new THREE.SpriteMaterial({ map: flashTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, color: 0xffd9a0 }); this.mats.push(fm);
     this.flash = new THREE.Sprite(fm); this.flash.scale.setScalar(0.12); this.flash.visible = false;
@@ -89,7 +89,7 @@ export class ViewModel {
     // pose de corrida + recarga
     const rl = s.reload; let rx = r.rx * 0.08 + this.lookLag.y * 0.03, ry = r.ry + this.lookLag.x * 0.04, rz = 0;
     rx -= s.sprint * 0.35; ry += s.sprint * 0.55; rz += s.sprint * 0.25;
-    const A = this.anim; A.shellVis = false; A.magOut = 0; A.rack = 0; A.push = 0; A.fetch = 0;
+    const A = this.anim; A.shellVis = false; A.magOut = 0; A.rack = 0; A.push = 0; A.fetch = 0; A.magHand = 0; A.magPhase = 'idle';
     this.bolt = Math.max(0, this.bolt - dt * 9); A.bolt = this.bolt; this.holder.position.z += this.bolt * 0.012; rx += this.bolt * 0.02;
     if (rl > 0 && s.shell) {
       // v1.0.0: espingarda — arma sobe e gira mostrando a janela de baixo; a mão esquerda busca o cartucho e o empurra para dentro
@@ -98,19 +98,27 @@ export class ViewModel {
       if (g.shell) { g.shell.visible = hp.shellVis; g.shell.position.set(M12_HAND.shell[0] * (1 - hp.push), M12_HAND.shell[1] + hp.push * M12_HAND.pushUp, M12_HAND.shell[2]); A.shellVis = g.shell.visible; A.shellY = g.shell.position.y; }
       g.mag.visible = false;
     } else if (rl > 0) {
-      const tilt = Math.sin(Math.min(1, rl * 1.15) * Math.PI);
-      rx += -0.28 * tilt; rz += 0.7 * tilt; this.holder.position.y -= 0.06 * tilt;
-      // CP10: carregador cai com giro (0.2–0.4), some, o novo entra com tranco (0.55–0.8) e o ferrolho é puxado (0.82–0.98)
-      const out = rl < 0.2 ? 0 : rl < 0.4 ? (rl - 0.2) / 0.2 : rl < 0.55 ? 1 : rl < 0.8 ? 1 - (rl - 0.55) / 0.25 : 0;
-      g.mag.position.y = -out * 0.32; g.mag.position.z = out * 0.04; g.mag.rotation.x = out * 0.5; g.mag.visible = out < 0.95; A.magOut = out;
+      // v1.1.0: recarga com a mão esquerda visível puxando o carregador gasto, trazendo o novo e puxando o ferrolho
+      const tilt = Math.sin(Math.min(1, rl * 1.1) * Math.PI);
+      rx += -0.18 * tilt; rz += 0.48 * tilt; this.holder.position.y -= 0.03 * tilt;
+      const mh = magHand(rl, g.kind === 'pistol' ? 'pistol' : 'carbine');
+      const out = mh.magOut;
+      g.mag.position.y = -out * 0.28; g.mag.position.z = out * 0.035; g.mag.rotation.x = out * 0.38; g.mag.visible = out < 0.96; A.magOut = out;
       const seat = rl > 0.76 && rl < 0.82 ? Math.sin(((rl - 0.76) / 0.06) * Math.PI) : 0; this.holder.position.y += seat * 0.012;
-      const rack = rl > 0.82 && rl < 0.98 ? Math.sin(((rl - 0.82) / 0.16) * Math.PI) : 0; A.rack = rack; this.holder.position.z += rack * 0.035; ry -= rack * 0.12; rz -= rack * 0.15;
+      const rack = mh.rack; A.rack = rack; this.holder.position.z += rack * 0.035; ry -= rack * 0.1; rz -= rack * 0.12;
       if (g.slide) g.slide.position.z = Math.max(g.slide.position.z, rack * 0.03);
-    } else { g.mag.position.y = 0; g.mag.position.z = 0; g.mag.rotation.x = 0; g.mag.visible = !g.pump; }
+      if (g.lhand && g.kind !== 'shotgun') {
+        g.lhand.position.set(mh.dx, mh.dy, mh.dz); g.lhand.rotation.set(mh.rx, 0, mh.rz);
+        A.magHand = 1; A.magPhase = mh.phase; A.handY = mh.dy; A.handZ = mh.dz;
+      }
+    } else {
+      g.mag.position.y = 0; g.mag.position.z = 0; g.mag.rotation.x = 0; g.mag.visible = !g.pump;
+      if (g.lhand && g.kind !== 'shotgun') { g.lhand.position.set(0, 0, 0); g.lhand.rotation.set(0, 0, 0); }
+    }
     if (g.shell && !(rl > 0 && s.shell)) g.shell.visible = false;
     // CP10: bombeamento — telha vai para trás e volta; a arma sobe um pouco
     const pp = s.pump ?? 0; if (g.pump) { const z = pp > 0 ? Math.sin(pp * Math.PI) * 0.075 : 0; g.pump.position.z = M12_GEO.pumpZ + z; A.pumpZ = z; rx += z * 0.6; if (pp > 0 && this.pumpWas === 0) A.pumps++; } else A.pumpZ = 0; this.pumpWas = pp;
-    if (g.lhand) { // mão esquerda: na telha (acompanha o bombeamento) ↔ na janela de alimentação (recarga), com ida ao cinto entre cartuchos
+    if (g.lhand && g.kind === 'shotgun') { // mão esquerda: na telha (acompanha o bombeamento) ↔ na janela de alimentação (recarga), com ida ao cinto entre cartuchos
       const shellRl = rl > 0 && !!s.shell; this.handBlend = approach(this.handBlend, shellRl ? 1 : 0, dt); const k = this.handBlend, e = k * k * (3 - 2 * k);
       const hp = shellRl ? m12Hand(rl) : { fetch: 0, push: 0 }; const R = M12_HAND.rest, Pt = M12_HAND.port, F = M12_HAND.fetch;
       const x = R[0] + (Pt[0] - R[0]) * e + F[0] * hp.fetch * e, y = R[1] + (Pt[1] - R[1]) * e + F[1] * hp.fetch * e + hp.push * 0.012 * e, z = R[2] + (Pt[2] - R[2]) * e + F[2] * hp.fetch * e + (g.pump ? g.pump.position.z - M12_GEO.pumpZ : 0) * (1 - e);

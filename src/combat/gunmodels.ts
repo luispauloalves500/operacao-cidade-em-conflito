@@ -55,7 +55,7 @@ export function hand(parts: Parts, M: ArmMats, o: { palm: THREE.Vector3; palmRot
 export interface Mats { metal: THREE.Material; poly: THREE.Material; dark: THREE.Material; tan: THREE.Material; glass: THREE.Material; dot: THREE.Material; arms: ArmMats; }
 
 export function buildPistol(M: Mats) {
-  const P = new Parts(), S = new Parts(), MG = new Parts();
+  const P = new Parts(), S = new Parts(), MG = new Parts(), LH = new Parts();
   // ferrolho (anima) — topo em y≈0.029, mira alinhada ao ADS
   S.add(profile([[-0.078, -0.001], [0.112, -0.001], [0.116, 0.016], [0.108, 0.029], [-0.07, 0.029], [-0.079, 0.021]], 0.026, 0.0024), M.metal);
   for (let i = 0; i < 6; i++) for (const sx of [-1, 1]) S.add(new THREE.BoxGeometry(0.0012, 0.017, 0.0022), M.dark, V(sx * 0.0128, 0.013, 0.055 + i * 0.0045));
@@ -79,17 +79,17 @@ export function buildPistol(M: Mats) {
     fingers: [[V(-0.006, -0.048, 0.018), V(-0.006, -0.054, 0.03)], [V(0.0, -0.064, 0.022), V(-0.016, -0.066, 0.034)], [V(0.0, -0.08, 0.028), V(-0.016, -0.082, 0.04)], [V(0.0, -0.095, 0.034), V(-0.015, -0.096, 0.045)]],
     thumb: [V(-0.012, -0.03, 0.06), V(-0.018, -0.022, 0.02)], wrist: V(0.012, -0.11, 0.1), elbow: V(0.08, -0.22, 0.34) });
   limb(P, V(0.016, -0.027, 0.02), V(0.016, -0.03, -0.012), 0.0082, 0.0082, M.arms.glove, 6, true); // indicador ao longo da armação (fora do gatilho)
-  hand(P, M.arms, { palm: V(-0.026, -0.078, 0.058), palmRot: new THREE.Euler(-0.27, 0.35, 0), size: [0.022, 0.066, 0.048],
+  hand(LH, M.arms, { palm: V(-0.026, -0.078, 0.058), palmRot: new THREE.Euler(-0.27, 0.35, 0), size: [0.022, 0.066, 0.048],
     fingers: [[V(-0.02, -0.06, 0.03), V(0.006, -0.063, 0.018)], [V(-0.02, -0.075, 0.034), V(0.006, -0.078, 0.022)], [V(-0.02, -0.09, 0.038), V(0.006, -0.092, 0.028)], [V(-0.018, -0.104, 0.044), V(0.004, -0.106, 0.034)]],
     thumb: [V(-0.02, -0.03, 0.04), V(-0.018, -0.024, 0.0)], wrist: V(-0.035, -0.11, 0.09), elbow: V(-0.13, -0.22, 0.32) });
-  const g = P.build(); const slide = S.build(); const mag = MG.build(); g.add(slide, mag);
+  const g = P.build(); const slide = S.build(); const mag = MG.build(); const lhand = LH.build(); g.add(slide, mag, lhand);
   const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.012, -0.12); g.add(muzzle);
-  return { root: g, slide, mag, muzzle };
+  return { root: g, slide, mag, muzzle, lhand };
 }
 
 /** CR-5 (carabina) ou, com compact=true, SM-7 (submetralhadora: guarda-mão/cano curtos, carregador reto, polímero escuro). */
 export function buildCarbine(M: Mats, compact = false) {
-  const P = new Parts(), MG = new Parts(); const furn = compact ? M.poly : M.tan; const lz = compact ? 0.075 : 0;
+  const P = new Parts(), MG = new Parts(), LH = new Parts(); const furn = compact ? M.poly : M.tan; const lz = compact ? 0.075 : 0;
   // receptor superior/inferior (perfil), trilho com ranhuras, guarda-mato
   P.add(profile([[-0.13, 0.032], [0.13, 0.032], [0.135, 0.026], [0.135, 0.0], [0.12, -0.004], [-0.02, -0.004], [-0.025, -0.012], [-0.115, -0.012], [-0.13, 0.0]], 0.044, 0.003), M.metal);
   P.add(profile([[-0.12, -0.004], [0.12, -0.004], [0.12, -0.03], [0.095, -0.04], [0.035, -0.04], [0.025, -0.034], [0.02, -0.058], [-0.05, -0.06], [-0.055, -0.034], [-0.12, -0.03]], 0.04, 0.0025,
@@ -138,12 +138,12 @@ export function buildCarbine(M: Mats, compact = false) {
     thumb: [V(-0.018, -0.05, 0.09), V(-0.024, -0.03, 0.055)], wrist: V(0.014, -0.125, 0.13), elbow: V(0.11, -0.25, 0.36) });
   limb(P, V(0.021, -0.04, 0.035), V(0.022, -0.036, -0.002), 0.0082, 0.0082, M.arms.glove, 6, true); // indicador estendido (disciplina de gatilho)
   const W = (x: number, y: number, z: number) => V(x, y, z + lz);
-  hand(P, M.arms, { palm: W(-0.022, -0.026, -0.28), palmRot: new THREE.Euler(0, 0, 0.5), size: [0.022, 0.05, 0.075],
+  hand(LH, M.arms, { palm: W(-0.022, -0.026, -0.28), palmRot: new THREE.Euler(0, 0, 0.5), size: [0.022, 0.05, 0.075],
     fingers: [[W(-0.014, -0.034, -0.305), W(0.022, -0.026, -0.3)], [W(-0.014, -0.036, -0.285), W(0.024, -0.028, -0.282)], [W(-0.014, -0.036, -0.265), W(0.024, -0.028, -0.264)], [W(-0.012, -0.034, -0.247), W(0.022, -0.026, -0.248)]],
     thumb: [W(-0.03, 0.0, -0.26), W(-0.026, 0.014, -0.31)], wrist: W(-0.045, -0.04, -0.23), elbow: W(-0.16, -0.2, -0.02) });
-  const g = P.build(); const mag = MG.build(); const stock = ST.build(); g.add(mag, stock, glass, dot);
+  const g = P.build(); const mag = MG.build(); const stock = ST.build(); const lhand = LH.build(); g.add(mag, stock, lhand, glass, dot);
   const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.006, compact ? -0.415 : -0.555); g.add(muzzle);
-  return { root: g, mag, muzzle, stock };
+  return { root: g, mag, muzzle, stock, lhand };
 }
 
 /** v1.0.0: M12 Tática — espingarda de bombeamento com corpo próprio: receptor alto com janela de alimentação embaixo,
