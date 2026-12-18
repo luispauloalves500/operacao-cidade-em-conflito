@@ -1171,7 +1171,7 @@ try {
   await E10(() => { const g = window.__occ, f = g.firefight; for (let j = 0; j < 20; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; } const c = f.car; if (c) { const p = g.player.pos; g.lookAtPoint(c.x, 1.0, c.z); } g['updateCamera'](0); });
   await frames(3); await samp10(); await page.screenshot({ path: SHOTS + 'cp10-reforco-carro-chegando.png' });
   const c1 = await E10(() => { const g = window.__occ, f = g.firefight, o = g.tac.occ; const mid = { st: f.car?.state, speed: +(f.car?.speed ?? 0).toFixed(1), n: o.suspects.length };
-    for (let j = 0; j < 90 && f.carWave; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; } const car = f.car; const p = g.player.pos;
+    for (let j = 0; j < 150 && f.carWave; j++) { g.stepSim(0.1); g.tac.vitals.hp = 100; } const car = f.car; const p = g.player.pos;
     const sus = o.suspects.slice(-4); const behind = car ? sus.filter((s) => Math.hypot(s.x - p.x, s.z - p.z) > Math.hypot(car.x - p.x, car.z - p.z) - 0.5).length : 0;
     if (car) g.lookAtPoint(car.x, 1.0, car.z); g['updateCamera'](0);
     return { mid, st: car?.state, dis: car?.disembarked, n3: o.suspects.length, fight: o.suspects.filter((s) => s.state === 'fight').length, behind, box: !!car?.box, boxes: g.district.collision.boxes.length, stopD: car ? +Math.hypot(car.x - car.a.ex, car.z - car.a.ez).toFixed(2) : -1, wave: f.wave, phase: o.phase, stats: f.stats }; });
@@ -1285,7 +1285,7 @@ try {
   const hBench = await E1(() => { const g = window.__occ; g.menu.benchResult = 'teste'; g.menu.show('bench'); const h = document.getElementById('hud'); const r = { scr: g.menu.screen, vis: getComputedStyle(h).visibility, cls: document.body.classList.contains('menu-open') }; g.menu.show('pause'); return r; });
   const all = [hRep, hPause, hCar, hReg, hBench];
   check('v1.0: HUD oculto atrás de TODOS os menus (relatório, pausa, carreira, mapa regional, benchmark) e volta no jogo', rep.ok && hRep.scr === 'report' && hPause.scr === 'pause' && hCar.scr === 'career' && hReg.scr === 'regions' && hBench.scr === 'bench' && all.every((h) => h.vis === 'hidden' && h.cls) && hPlay.scr === 'none' && hPlay.vis === 'visible' && !hPlay.cls, JSON.stringify({ rep, all, hPlay }));
-  check('v1.0: versão v1.2.0 no menu e no HUD', ver.menu === 'v1.2.0' && /v1\.2\.0/.test(ver.hud ?? ''), JSON.stringify(ver));
+  check('v1.0: versão v1.3.0 no menu e no HUD', ver.menu === 'v1.3.0' && /v1\.3\.0/.test(ver.hud ?? ''), JSON.stringify(ver));
   await E1(() => { const g = window.__occ; g.menu.show('none'); g.resumeGame(); g.firefight.active = false; g.firefight.clearCar(); g.side.active = null; g.tac.clearOcc(); g.tac.backToPatrol(8); g.setWeapons(['pt9', 'sm7', 'et1']); g.world.events = false; g.world.paused = true; Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); });
   if (await E1(() => window.__occ.state !== 'playing')) { await E1(() => window.__occ.resumeGame()); await frames(3); }
   check('v1.0: orçamento nas cenas novas (draw calls ≤ 250, triângulos ≤ 350 mil)', bud1.dc > 0 && bud1.dc <= 250 && bud1.tri <= 350000, JSON.stringify(bud1));
@@ -1374,7 +1374,7 @@ try {
   check('v1.1: perseguição — fuga dinâmica pela malha (liga seta, freia na curva e dobra cruzamentos)', !!ch11 && ch11.dist > 50 && ch11.turns >= 1 && ch11.sigSeen, JSON.stringify(ch11));
   // 6: Versão v1.1.0 + limpeza + orçamento
   const ver11 = await E11(() => { const g = window.__occ; g.backup.clear(); g.firefight.active = false; g.firefight.clearCar(); g.tac.clearOcc(); g.tac.backToPatrol(8); g.setWeapons(['pt9', 'sm7', 'et1']); Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.2); return { hud: document.querySelector('#obj .h')?.textContent, dc: g.renderer.info.render.calls, tri: g.renderer.info.render.triangles }; });
-  check('v1.1: versão v1.2.0 e orçamento nas cenas novas (draw calls ≤ 250, triângulos ≤ 350 mil)', /v1\.2\.0/.test(ver11.hud ?? '') && bud11.dc > 0 && bud11.dc <= 250 && bud11.tri <= 350000, JSON.stringify({ ver11, bud11 }));
+  check('v1.1: versão v1.3.0 e orçamento nas cenas novas (draw calls ≤ 250, triângulos ≤ 350 mil)', /v1\.3\.0/.test(ver11.hud ?? '') && bud11.dc > 0 && bud11.dc <= 250 && bud11.tri <= 350000, JSON.stringify({ ver11, bud11 }));
   console.log('V11', JSON.stringify({ bud11, bk, mg, pmOn, pmMove, pmOff, ch11 }));
   }
   // ───────── v1.2.0: desvio de trânsito & semáforos nas viaturas de reforço, Replay tático e Dificuldade adaptativa ─────────
@@ -1470,8 +1470,46 @@ try {
     Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.1);
     return { hasOpt: /Dificuldade adaptativa/i.test(optText), hasCar: /Dificuldade adaptativa/i.test(carText), highMul: high.mul, lowMul: low.mul, offMul: off.mul, ver: document.querySelector('#obj .h')?.textContent };
   });
-  check('v1.2: Dificuldade adaptativa reage à média de notas (S sobe, D alivia, desligada = 1.00×) e aparece em Opções/Carreira', ad12.hasOpt && ad12.hasCar && ad12.highMul > 1.1 && ad12.lowMul < 0.92 && ad12.offMul === 1 && /v1\.2\.0/.test(ad12.ver || ''), JSON.stringify(ad12));
+  check('v1.2: Dificuldade adaptativa reage à média de notas (S sobe, D alivia, desligada = 1.00×) e aparece em Opções/Carreira', ad12.hasOpt && ad12.hasCar && ad12.highMul > 1.1 && ad12.lowMul < 0.92 && ad12.offMul === 1 && /v1\.3\.0/.test(ad12.ver || ''), JSON.stringify(ad12));
   console.log('V12', JSON.stringify({ tr12, rpStart, rpCtrl, ad12 }));
+
+  // ───────── v1.3.0: explosão de carros na troca de tiro, animações, pedestres/carros, HUD tático e armas ─────────
+  const v13 = await E12(() => {
+    const g = window.__occ;
+    g.state = 'playing'; g.menu.show('none'); g.hud.show(true); g.tac.vitals.hp = 100;
+    // 1. Disparo balístico ejeta cápsula de latão + animações de arma (respiração/sprint)
+    const c0 = g.fx.casingsEjected;
+    g.fire(); g.stepSim(0.15);
+    const casingsDelta = g.fx.casingsEjected - c0;
+    const vmBreath = typeof g.vm.anim.breath === 'number';
+    // 2. Hitmarker de veículo no HUD
+    const vh0 = g.hud.hitCount.vehicle;
+    g.hud.hitmarker('vehicle');
+    const vhDelta = g.hud.hitCount.vehicle - vh0;
+    // 3. Dano progressivo em carro de trânsito -> fumaça -> chamas (alerta HUD) -> explosão -> carcaça
+    const ag = g.traffic.active[0];
+    if (ag) { ag.x = g.player.pos.x + 8; ag.z = g.player.pos.z + 2; ag.speed = 0; }
+    const exp0 = g.carDamage.stats.exploded;
+    const d1 = g.damageNearestCar(45); // smoking
+    const d2 = g.damageNearestCar(40); // burning
+    g.stepSim(0.15);
+    const warnOn = g.hud.carWarnActive && !document.getElementById('carWarn')?.classList.contains('hidden');
+    // Afasta jogador para não morrer na explosão e espera detonar
+    g.player.pos.x -= 14;
+    for (let i = 0; i < 35; i++) { g.stepSim(0.1); g.tac.vitals.hp = 100; }
+    const expDelta = g.carDamage.stats.exploded - exp0;
+    const fxExp = g.fx.explosionsTriggered;
+    const wreckOn = !!ag && !!ag.wreck;
+    g.render();
+    const dc = g.renderer.info.render.calls, tri = g.renderer.info.render.triangles;
+    // Limpa estado para a seção de pausa/benchmark
+    g.hud.setCarWarning(null);
+    Object.assign(g.player.pos, { x: g.layout.spawn.x, y: 0.15, z: g.layout.spawn.z }); g.stepSim(0.1);
+    return { casingsDelta, vmBreath, vhDelta, st1: d1?.state, st2: d2?.state, warnOn, expDelta, fxExp, wreckOn, dc, tri, ver: document.querySelector('#obj .h')?.textContent };
+  });
+  check('v1.3: carro sofre dano -> fumaça -> chamas (alerta HUD) -> explode e vira carcaça carbonizada', v13.st1 === 'smoking' && v13.st2 === 'burning' && v13.warnOn && v13.expDelta >= 1 && v13.fxExp >= 1 && v13.wreckOn, JSON.stringify(v13));
+  check('v1.3: ejeção de cápsulas, hitmarker de veículo, versão v1.3.0 e orçamento (≤250 DC, ≤350k tris)', v13.casingsDelta >= 1 && v13.vmBreath && v13.vhDelta === 1 && /v1\.3\.0/.test(v13.ver || '') && v13.dc <= 250 && v13.tri <= 350000, JSON.stringify(v13));
+  console.log('V13', JSON.stringify(v13));
   }
   // pausa
   await page.keyboard.press('Escape'); await frames(3);
