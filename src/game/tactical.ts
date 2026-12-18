@@ -221,6 +221,7 @@ export class Tactical {
     const g = this.g, occ = this.occ;
     if (e.type === 'shot') {
       const tp = new THREE.Vector3(e.target.x, e.target.y + (e.target.crouch ? 0.9 : 1.3), e.target.z);
+      e.s.recoil = 1;
       const hit = this.npcShot(this.shooterPos(e.s), tp, e.hit, 'cr5', e.dmg);
       g.peds.alarm(e.s.x, e.s.z, 40); g.interiors?.alarm(e.s.x, e.s.z, 30);
       if (!hit) { if (e.target.isPlayer) g.sfx.whiz(); return; }
@@ -235,7 +236,9 @@ export class Tactical {
     const g = this.g;
     if (e.type === 'shot') {
       const tp = new THREE.Vector3(e.s.x, e.s.y + (e.s.pose === 'crouchAim' ? 0.9 : 1.3), e.s.z);
+      e.bot.recoil = 1;
       const hit = this.npcShot(this.shooterPos(e.bot), tp, e.hit, 'squad');
+      if (hit) e.s.flinch = 1;
       if (hit && hitSuspect(e.s, e.dmg) === 'down') { g.hud.toast(`${e.s.name.toUpperCase()} NEUTRALIZADO<br><small>pela equipe</small>`, 2); }
     } else if (e.type === 'cuffed') { this.stats.cuffs++; this.g.replay?.mark('cuff', 'Suspeito algemado'); g.sfx.cuff(); g.hud.toast(`${e.bot.name.toUpperCase()} ALGEMOU UM SUSPEITO`, 2); }
     else if (e.type === 'attended') g.hud.toast(`${e.bot.name.toUpperCase()} ATENDEU A VÍTIMA`, 2);
@@ -412,7 +415,7 @@ export class Tactical {
       if (!justified && (isSubdued(s) || s.state === 'cuffed' || !s.hasWeapon)) { occ.conduct.unjustified++; g.hud.toast('USO DE FORÇA INJUSTIFICADO<br><small>Suspeito sem ameaça — conduta registrada</small>', 2.5); }
       if (less) { stun(s, def.stun!); g.hud.toast('SUSPEITO ATORDOADO<br><small>Ordene a rendição (F) ou algeme (E)</small>', 2); return 'stun'; }
       const zone: HitZone = h.zone ?? (h.head ? 'head' : 'body');
-      const r = hitSuspect(s, def.damage * ZONE_MUL[zone]); g.hud.hitmarker();
+      s.flinch = 1; const r = hitSuspect(s, def.damage * ZONE_MUL[zone]); g.hud.hitmarker();
       // CP10: tiro na perna — dano reduzido e o suspeito manca (lento), chance de largar a briga (tático, sem matar)
       if (zone === 'legs' && r !== 'down') { const first = !(s.limpT && s.limpT > 0); limp(s); this.legHits++; if (first) g.hud.toast(`${s.name.toUpperCase()} ATINGIDO NA PERNA<br><small>Mancando · ordene a rendição (F)</small>`, 1.8); }
       if (r === 'down') { g.hud.toast(`${s.name.toUpperCase()} NEUTRALIZADO`, 2); occ.note(`${s.name} neutralizado.`); }

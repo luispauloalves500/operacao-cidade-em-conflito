@@ -10,7 +10,7 @@ export interface Actor {
   x: number; y: number; z: number; yaw: number; speed: number; phase: number; height: number; vy: number;
   vitals: Vitals; pose: Pose; armed: boolean; active: boolean;
   skin: number; shirt: number; pants: number; hair: number;
-  /** v0.7.4: peças do modelo (bits LOOK de pedView), cor do equipamento e porte */ look?: number; gear?: number; build?: number;
+  /** v0.7.4: peças do modelo (bits LOOK de pedView), cor do equipamento e porte */ look?: number; gear?: number; build?: number; flinch?: number; recoil?: number;
 }
 export function makeActor(id: number, kind: Actor['kind'], name: string, x: number, z: number, look: { skin: number; shirt: number; pants: number; hair: number; height?: number }, hp = 100, armor = 0): Actor {
   return { id, kind, name, x, y: 0.15, z, yaw: 0, speed: 0, phase: 0, height: look.height ?? 1, vy: 0, vitals: new Vitals(hp, armor), pose: 'walk', armed: false, active: true, skin: look.skin, shirt: look.shirt, pants: look.pants, hair: look.hair };

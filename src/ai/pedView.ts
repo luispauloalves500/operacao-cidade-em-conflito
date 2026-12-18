@@ -9,7 +9,7 @@ import type { Pose } from './tactical';
 import { personAtlas, T } from './personTex';
 
 /** Qualquer pessoa renderizável: pedestre (state/downYaw) ou ator tático (pose/hair). v0.7.4: look (bits LOOK) e gear (cor do equipamento). */
-export interface PersonLike { id: number; active: boolean; x: number; y: number; z: number; yaw: number; speed: number; phase: number; height: number; skin: number; shirt: number; pants: number; state?: string; downYaw?: number; pose?: Pose; hair?: number; look?: number; gear?: number; build?: number; }
+export interface PersonLike { id: number; active: boolean; x: number; y: number; z: number; yaw: number; speed: number; phase: number; height: number; skin: number; shirt: number; pants: number; state?: string; downYaw?: number; pose?: Pose; hair?: number; look?: number; gear?: number; build?: number; flinch?: number; recoil?: number; }
 /** Pose → (braço base, perna esq, perna dir, balanço dos braços, abaixamento do corpo). Ângulo positivo = para frente. */
 export const POSES: Record<Pose, [number, number, number, number, number]> = {
   walk: [0, 0, 0, 1, 0], aim: [1.45, 0, 0, 0, 0], crouchAim: [1.45, 0.6, -0.9, 0, 0.3], handsUp: [2.9, 0, 0, 0, 0],
@@ -30,7 +30,8 @@ export function civilianLook(id: number): { look: number; gear: number; build: n
   if (hair < 0.45) look |= 1 << LOOK.hairShort; else if (hair < 0.75) look |= 1 << LOOK.hairLong; else if (hair < 0.9) look |= (1 << LOOK.cap) | (1 << LOOK.hairShort);
   const dress = (look & (1 << LOOK.hairLong)) !== 0 && r() < 0.4; if (dress) look |= 1 << LOOK.skirt; else if (r() < 0.3) look |= 1 << LOOK.shorts;
   if (r() < 0.6) look |= 1 << LOOK.shortSleeve; if (r() < 0.18) look |= 1 << LOOK.backpack; if (r() < 0.25) look |= 1 << LOOK.stripes;
-  const gear = [0xb33a3a, 0x2f5d8a, 0x3c6b3c, 0xd9a23a, 0x5a4a7a, 0x222222, 0xc8c2b6][Math.floor(r() * 7)];
+  if (r() < 0.24) look |= 1 << LOOK.backpack;
+  const gear = [0xb33a3a, 0x2f5d8a, 0x3c6b3c, 0xd9a23a, 0x5a4a7a, 0x222222, 0xc8c2b6, 0x2a6f75, 0x8c4a2e, 0x4b5563][Math.floor(r() * 10)];
   return { look, gear, build: 0.9 + r() * 0.24 };
 }
 
@@ -114,7 +115,7 @@ export class PedView {
   private aAnim: THREE.InstancedBufferAttribute; private aSkin: THREE.InstancedBufferAttribute; private aShirt: THREE.InstancedBufferAttribute; private aPants: THREE.InstancedBufferAttribute; private aHair: THREE.InstancedBufferAttribute; private aPose: THREE.InstancedBufferAttribute; private aGear: THREE.InstancedBufferAttribute;
   private fShirt: THREE.InstancedBufferAttribute; private fPants: THREE.InstancedBufferAttribute; private fSkin: THREE.InstancedBufferAttribute;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private qd = new THREE.Quaternion(); private p = new THREE.Vector3(); private s = new THREE.Vector3(); private c = new THREE.Color(); private sph = new THREE.Sphere();
-  private seen = new Map<number, number>(); private uTime = { value: 0 };
+  private seen = new Map<number, number>(); private downProg = new Map<number, number>(); private uTime = { value: 0 };
   /** v0.7.4: distância do modelo completo → billboard */
   nearDist = 42; lastNear = 0; lastFar = 0; readonly triPerPerson: number;
   constructor(max: number) {
@@ -134,15 +135,19 @@ export class PedView {
           #define aOpt aInfo.w
           #define aLook aAnim.zw
           mat3 rotX(float a){ float c=cos(a), s=sin(a); return mat3(1.,0.,0., 0.,c,s, 0.,-s,c); }
+          mat3 rotY(float a){ float c=cos(a), s=sin(a); return mat3(c,0.,s, 0.,1.,0., -s,0.,c); }
           float limbAngle(){ float sw = sin(aAnim.x) * aAnim.y; if (aPart < 0.5) return 0.; if (aPart < 1.5) return aPose.y + sw; if (aPart < 2.5) return aPose.z - sw; if (aPart < 3.5) return aPose.x - sw * 0.8 * aPose.w; return aPose.x + sw * 0.8 * aPose.w; }
           vec3 limbPivot(){ return aPart < 2.5 ? vec3(0., 0.88, 0.) : vec3(0., 1.42, 0.); }
           bool optOn(){ if (aOpt == 0.) return true; int b = int(aLook.x + 0.5); int k = int(abs(aOpt) + 0.5) - 1; bool on = ((b >> k) & 1) == 1; return aOpt > 0. ? on : !on; }`)
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
-          float la = limbAngle(); float run = clamp((aAnim.y - 0.55) * 1.2, 0., 0.2); objectNormal = rotX(la) * objectNormal;`)
+          float la = limbAngle(); float run = clamp((aAnim.y - 0.35) * 0.48, 0., 0.24); float fl = aAnim.w; objectNormal = rotX(la) * objectNormal;`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           vec3 pv = limbPivot(); transformed = rotX(la) * (transformed - pv) + pv;
-          // corrida: inclina o corpo para a frente (pivô nos pés); parado: respiração (sobe/desce o tronco)
-          if (aPart > 2.5 || aPart < 0.5) { if (aAnim.y < 0.01 && aPose.w > 0.5 && transformed.y > 0.95) transformed.y += sin(uTime * 1.6 + aAnim.x * 3.) * 0.006; }
+          // v1.3.0: giro sutil do tronco no passo, salto vertical da corrida, recuo/flinch (aAnim.w) e respiração parada
+          if (aPart < 0.5 && transformed.y > 0.95 && aAnim.y > 0.05) { float tw = sin(aAnim.x) * aAnim.y * 0.11; transformed = rotY(tw) * transformed; }
+          if ((aPart > 2.5 || aPart < 0.5) && transformed.y > 0.92 && abs(fl) > 0.005) { vec3 fp = vec3(0., 0.95, 0.); transformed = rotX(fl * 0.35) * (transformed - fp) + fp; }
+          if (aPart > 2.5 || aPart < 0.5) { if (aAnim.y < 0.01 && aPose.w > 0.5 && transformed.y > 0.95) transformed.y += sin(uTime * 1.7 + aAnim.x * 3.) * 0.008; }
+          if (aAnim.y > 0.05) transformed.y += abs(sin(aAnim.x)) * aAnim.y * 0.042;
           transformed = rotX(-run) * transformed;
           if (!optOn()) transformed = vec3(0.);
           int tile = int(aTile + 0.5); if (aMat > 0.5 && aMat < 1.5 && tile == ${T.knit} && ((int(aLook.x + 0.5) >> ${LOOK.stripes}) & 1) == 1) tile = ${T.stripes};
@@ -155,7 +160,7 @@ export class PedView {
         .replace('#include <color_fragment>', `#include <color_fragment>
           vec4 at = texture2D(uAtlas, vAtlasUv); diffuseColor.rgb = at.a > 0.5 ? vTint * at.rgb * 1.08 : at.rgb;`);
     };
-    mat.customProgramCacheKey = () => 'occ-person-v074';
+    mat.customProgramCacheKey = () => 'occ-person-v130';
     const mk = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(max * n), n);
     this.aAnim = mk(4); this.aSkin = mk(3); this.aShirt = mk(3); this.aPants = mk(3); this.aHair = mk(3); this.aPose = mk(4); this.aGear = mk(3);
     for (let i = 0; i < max; i++) this.aPose.setW(i, 1);
@@ -199,12 +204,15 @@ export class PedView {
       }
       this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, p.yaw);
       const sc = p.height; this.s.set(sc * build, sc, sc * (0.5 + build * 0.5));
-      if (down) { this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, p.downYaw ?? p.yaw); this.qd.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2 - 0.05); this.q.multiply(this.qd); this.p.set(p.x, p.y + 0.12, p.z); }
-      else this.p.set(p.x, p.y - pose[4] * sc, p.z);
-      this.aPose.setXYZW(n, pose[0], pose[1], pose[2], pose[3]);
+      let dp = this.downProg.get(p.id) ?? (down ? 1 : 0);
+      if (down) { dp = Math.min(1, dp + 0.12); this.downProg.set(p.id, dp); const ease = dp * dp * (3 - 2 * dp); this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, p.downYaw ?? p.yaw); this.qd.setFromAxisAngle(new THREE.Vector3(1, 0, 0), (Math.PI / 2 - 0.05) * ease); this.q.multiply(this.qd); this.p.set(p.x, p.y + 0.12 * ease, p.z); }
+      else { if (dp > 0) this.downProg.set(p.id, 0); this.p.set(p.x, p.y - pose[4] * sc, p.z); }
+      const panic = !down && (p.state === 'flee' || p.state === 'dodge');
+      const armBase = panic ? 1.05 : pose[0];
+      this.aPose.setXYZW(n, armBase, pose[1], pose[2], pose[3]);
       this.m.compose(this.p, this.q, this.s); this.mesh.setMatrixAt(n, this.m);
-      const moving = !down && p.speed > 0.2 && pose[4] === 0; const amp = moving ? Math.min(0.85, 0.32 + p.speed * 0.12) : 0;
-      this.aAnim.setX(n, p.phase); this.aAnim.setY(n, amp);
+      const moving = !down && p.speed > 0.2 && pose[4] === 0; const amp = moving ? Math.min(0.95, 0.36 + p.speed * 0.14) : 0;
+      this.aAnim.setX(n, p.phase); this.aAnim.setY(n, amp); this.aAnim.setW(n, (p.flinch ?? 0) * 0.85 + (p.recoil ?? 0) * 0.4);
       // cores/peças por pessoa: só reescreve quando o slot muda de dono
       const key = p.id * 31 + (p.look ?? -1);
       if (this.seen.get(n) !== key) {

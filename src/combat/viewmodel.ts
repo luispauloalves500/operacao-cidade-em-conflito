@@ -15,9 +15,9 @@ export class ViewModel {
   readonly flash: THREE.Sprite; private flashT = 0;
   private recoil = { z: 0, vz: 0, rx: 0, vrx: 0, ry: 0 };
   private swapT = 1; private swapTo = -1;
-  private lookLag = new THREE.Vector2();
+  private lookLag = new THREE.Vector2(); private idleT = 0; private sprintBlend = 0;
   /** CP10: estado legível da animação (testes/smoke): recuo da telha, cartucho visível, carregador fora, ferrolho */
-  anim = { pumpZ: 0, shellVis: false, shellY: 0, magOut: 0, rack: 0, bolt: 0, pumps: 0, /** v1.0.0: mão esquerda da M12 */ hand: 0, handY: 0, handZ: 0, push: 0, fetch: 0, /** v1.1.0: mão esquerda na troca de carregador */ magHand: 0, magPhase: 'idle' as MagPhase }; private handBlend = 0; private pumpWas = 0; private bolt = 0;
+  anim = { pumpZ: 0, shellVis: false, shellY: 0, magOut: 0, rack: 0, bolt: 0, pumps: 0, /** v1.0.0: mão esquerda da M12 */ hand: 0, handY: 0, handZ: 0, push: 0, fetch: 0, /** v1.1.0: mão esquerda na troca de carregador */ magHand: 0, magPhase: 'idle' as MagPhase, /** v1.3.0 */ breath: 0, sprintBlend: 0, swapDip: 0 }; private handBlend = 0; private pumpWas = 0; private bolt = 0;
   readonly mats: THREE.Material[] = [];
 
   constructor(flashTex: THREE.Texture) {
@@ -25,7 +25,7 @@ export class ViewModel {
     this.scene.add(this.camera); this.camera.add(this.sway); this.sway.add(this.holder);
     const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x5a4a3a, 1.4); this.scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xffe2b8, 2.2); sun.position.set(-1, 2, 1.5); this.scene.add(sun);
-    const metal = std(0x2b2d30, 0.36, 0.7), poly = std(0x1d1e20, 0.72, 0.05), dark = std(0x121315, 0.6, 0.4), tan = std(0x4e4b40, 0.78, 0.05);
+    const metal = std(0x32363d, 0.25, 0.86), poly = std(0x1b1d20, 0.78, 0.06), dark = std(0x101215, 0.55, 0.48), tan = std(0x524e42, 0.76, 0.06);
     const glove = std(0x24282c, 0.88, 0), knuckle = std(0x33383c, 0.6, 0.05), sleeve = std(0x30353a, 0.92, 0), cuff = std(0x191b1d, 0.8, 0);
     // v0.7.4: texturas procedurais — manga em rip-stop (trama quadriculada + costura) e luva tática (pespontos, palma emborrachada)
     sleeve.map = fabricTex('ripstop'); glove.map = fabricTex('glove'); knuckle.map = glove.map; cuff.map = fabricTex('ripstop');
@@ -42,7 +42,8 @@ export class ViewModel {
     const sm = buildCarbine(M, true);
     this.guns.push({ root: sm.root, stock: sm.stock, mag: sm.mag, muzzle: sm.muzzle, lhand: sm.lhand, kind: 'carbine', hip: new THREE.Vector3(0.13, -0.125, -0.33), ads: new THREE.Vector3(0, -0.068, -0.27) });
     const yellow = std(0xd9b21e, 0.5, 0.05); this.mats.push(yellow);
-    const et = buildPistol({ ...M, metal: yellow });
+    const arcBlue = new THREE.MeshBasicMaterial({ color: 0x38d6ff }); this.mats.push(arcBlue);
+    const et = buildPistol({ ...M, metal: yellow, dot: arcBlue });
     this.guns.push({ root: et.root, mag: et.mag, muzzle: et.muzzle, slide: et.slide, lhand: et.lhand, kind: 'pistol', hip: new THREE.Vector3(0.095, -0.1, -0.3), ads: new THREE.Vector3(0, -0.0365, -0.3) });
     // v1.0.0: M12 Tática com corpo próprio (buildShotgun): tubo-carregador, telha com nervuras, cano longo com protetor térmico e mão esquerda que leva cada cartucho à janela
     { const sg = buildShotgun(M); this.mats.push(...sg.mats);
@@ -73,6 +74,7 @@ export class ViewModel {
       if (this.swapT >= 1) { this.swapT = 1; this.swapTo = -1; }
     }
     const swapDip = this.swapTo >= 0 ? Math.sin(Math.min(1, this.swapT) * Math.PI) : 0;
+    this.idleT += dt; this.sprintBlend += (s.sprint - this.sprintBlend) * Math.min(1, dt * 9);
     // mola do recuo
     const r = this.recoil;
     r.vz += (-r.z * 260 - r.vz * 22) * dt; r.z += r.vz * dt;
@@ -82,14 +84,16 @@ export class ViewModel {
     // atraso da mira (inércia ao girar)
     this.lookLag.x += (-s.lookX * 0.6 - this.lookLag.x) * Math.min(1, dt * 10);
     this.lookLag.y += (-s.lookY * 0.6 - this.lookLag.y) * Math.min(1, dt * 10);
-    const g = this.gun; const p = g.hip.clone().lerp(g.ads, s.aim);
-    const bobAmt = (s.headBob ? 1 : 0.35) * (1 - s.aim * 0.85) * s.move;
-    const bx = Math.sin(s.bob) * 0.012 * bobAmt, by = -Math.abs(Math.cos(s.bob)) * 0.014 * bobAmt;
-    this.holder.position.set(p.x + bx + this.lookLag.x * 0.02 * (1 - s.aim), p.y + by - s.land * 0.5 - swapDip * 0.25 - s.crouch * 0.01, p.z + r.z * 0.05);
-    // pose de corrida + recarga
-    const rl = s.reload; let rx = r.rx * 0.08 + this.lookLag.y * 0.03, ry = r.ry + this.lookLag.x * 0.04, rz = 0;
-    rx -= s.sprint * 0.35; ry += s.sprint * 0.55; rz += s.sprint * 0.25;
-    const A = this.anim; A.shellVis = false; A.magOut = 0; A.rack = 0; A.push = 0; A.fetch = 0; A.magHand = 0; A.magPhase = 'idle';
+    const g = this.gun; const aimE = s.aim * s.aim * (3 - 2 * s.aim); const p = g.hip.clone().lerp(g.ads, aimE);
+    const breathAmp = (1 - aimE * 0.78) * (1 - s.move * 0.5);
+    const brX = Math.sin(this.idleT * 1.35) * 0.0022 * breathAmp, brY = Math.sin(this.idleT * 2.7) * 0.0026 * breathAmp;
+    const bobAmt = (s.headBob ? 1 : 0.35) * (1 - aimE * 0.88) * s.move * (1 + this.sprintBlend * 0.45);
+    const bx = Math.sin(s.bob) * 0.013 * bobAmt + brX, by = -Math.abs(Math.cos(s.bob)) * 0.015 * bobAmt + brY;
+    this.holder.position.set(p.x + bx + this.lookLag.x * 0.022 * (1 - aimE), p.y + by - s.land * 0.5 - swapDip * 0.24 - s.crouch * 0.012, p.z + r.z * 0.05);
+    // pose de corrida suave + recarga + troca de arma
+    const rl = s.reload; let rx = r.rx * 0.08 + this.lookLag.y * 0.032 - swapDip * 0.32, ry = r.ry + this.lookLag.x * 0.042, rz = -swapDip * 0.18;
+    rx -= this.sprintBlend * 0.36; ry += this.sprintBlend * 0.58; rz += this.sprintBlend * 0.28 + Math.sin(s.bob) * 0.04 * this.sprintBlend;
+    const A = this.anim; A.shellVis = false; A.magOut = 0; A.rack = 0; A.push = 0; A.fetch = 0; A.magHand = 0; A.magPhase = 'idle'; A.breath = brY; A.sprintBlend = this.sprintBlend; A.swapDip = swapDip;
     this.bolt = Math.max(0, this.bolt - dt * 9); A.bolt = this.bolt; this.holder.position.z += this.bolt * 0.012; rx += this.bolt * 0.02;
     if (rl > 0 && s.shell) {
       // v1.0.0: espingarda — arma sobe e gira mostrando a janela de baixo; a mão esquerda busca o cartucho e o empurra para dentro
