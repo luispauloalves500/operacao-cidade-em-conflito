@@ -146,3 +146,16 @@ body.report-open #hud, body.menu-open #hud, body.photo-open #hud, body.replay-op
 #replay-bar #rp-ticks { position: absolute; left: 6px; right: 6px; top: 0; height: 7px; pointer-events: none; }
 #replay-bar .rp-tick { position: absolute; width: 4px; height: 7px; border-radius: 2px; transform: translateX(-50%); }
 #replay-bar .rp-hint { margin-top: 4px; font-size: 11px; color: #9ab0c9; text-align: center; }
+
+/* v1.3.0: polimento tático do HUD — hitmarker de veículo, barra de recarga, pulso de dano e alerta de carro em chamas */
+#obj { border-left: 3px solid rgba(224, 162, 58, 0.85); backdrop-filter: blur(4px); }
+#ammo { padding: 8px 14px; background: linear-gradient(135deg, rgba(14, 18, 22, 0.62), rgba(14, 18, 22, 0.35)); border-right: 3px solid rgba(224, 162, 58, 0.85); border-radius: 4px 0 0 4px; }
+#ammo .rbar { height: 3px; width: 100%; background: rgba(255, 255, 255, 0.14); border-radius: 2px; margin: 4px 0 3px; overflow: hidden; opacity: 0; transition: opacity 0.12s; }
+#ammo .rbar.on { opacity: 1; }
+#ammo .rbar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #e0a23a, #ffcf6e); transition: width 0.05s linear; }
+#vitals { padding: 8px 12px; background: linear-gradient(90deg, rgba(14, 18, 22, 0.58), rgba(14, 18, 22, 0.18)); border-left: 3px solid rgba(216, 210, 192, 0.6); border-radius: 0 4px 4px 0; transition: box-shadow 0.18s, border-color 0.18s; }
+#vitals.pulse { border-left-color: #ff4a32; box-shadow: 0 0 18px rgba(255, 65, 40, 0.45); }
+#vitals .vbar { border-radius: 2px; overflow: hidden; }
+#hit.vehicle::before, #hit.vehicle::after { background: #ff9c2a; box-shadow: 0 0 8px rgba(255, 150, 30, 0.9); }
+#carWarn { position: fixed; top: 82px; left: 50%; transform: translateX(-50%); padding: 7px 16px; border-radius: 4px; background: rgba(165, 28, 12, 0.88); border: 1px solid rgba(255, 165, 60, 0.9); color: #fff5e6; font: 700 13px/1.2 system-ui, sans-serif; letter-spacing: 0.08em; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); box-shadow: 0 4px 18px rgba(255, 70, 20, 0.45); pointer-events: none; z-index: 9; animation: carWarnPulse 0.65s ease-in-out infinite alternate; }
+@keyframes carWarnPulse { from { opacity: 0.82; transform: translateX(-50%) scale(0.99); } to { opacity: 1; transform: translateX(-50%) scale(1.02); } }

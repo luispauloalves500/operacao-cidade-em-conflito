@@ -9,7 +9,7 @@ import { clampPhotoPose, stepPhotoPose, type PhotoAnchor, type PhotoPose } from 
 export const REPLAY = { hz: 10, maxSeconds: 50, maxFrames: 500, speeds: [0.5, 1, 2] as const };
 export type ReplaySpeed = (typeof REPLAY.speeds)[number];
 export type ReplayCamMode = 'free' | 'follow';
-export type ReplayEventKind = 'shot' | 'kill' | 'surrender' | 'backup' | 'cuff';
+export type ReplayEventKind = 'shot' | 'kill' | 'surrender' | 'backup' | 'cuff' | 'explosion';
 
 export interface ReplayActorSnap {
   id: number;
@@ -90,7 +90,7 @@ export class ReplayBuffer {
 }
 
 const EV_COLOR: Record<ReplayEventKind, string> = {
-  shot: '#f5c542', kill: '#ff5a52', surrender: '#5cd68d', backup: '#4da3ff', cuff: '#c58cff',
+  shot: '#f5c542', kill: '#ff5a52', surrender: '#5cd68d', backup: '#4da3ff', cuff: '#c58cff', explosion: '#ff6b1a',
 };
 const PLAYER_LOOK = { skin: 0xc68642, shirt: 0x162844, pants: 0x121926, hair: 0x1a1410, height: 1.78 };
 

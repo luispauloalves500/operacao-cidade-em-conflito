@@ -206,7 +206,9 @@ export class Tactical {
     const g = this.g; const d = this.v.copy(to).sub(from); const len = d.length(); d.normalize();
     const vc = rayCircles(from, d, len, g.vehicle.circles(), g.vehicle.y + 0.15);
     let end = to.clone(); let ok = hit;
-    if (vc !== null && vc < len - 0.3) { end = from.clone().addScaledVector(d, vc); ok = false; g.fx.impact(end, d.clone().negate(), true); if (dmg && hit && g.mode === 'car') { g.vehicle.hitBullet(dmg); this.sp.stats.vehicleHits++; if (Math.random() < 0.3) g.sfx.thud(); } }
+    const tc = g.rayTraffic(from, d, vc !== null ? vc : len);
+    if (tc && tc.t < len - 0.3) { end = from.clone().addScaledVector(d, tc.t); ok = false; g.fx.impact(end, d.clone().negate(), true); g.damageTrafficCar(tc.key, tc.agent, Math.max(14, dmg || 18), false); }
+    else if (vc !== null && vc < len - 0.3) { end = from.clone().addScaledVector(d, vc); ok = false; g.fx.impact(end, d.clone().negate(), true); if (dmg && hit && g.mode === 'car') { g.vehicle.hitBullet(dmg); this.sp.stats.vehicleHits++; if (Math.random() < 0.3) g.sfx.thud(); } }
     else if (!hit) end.add(new THREE.Vector3((Math.random() - 0.5) * 1.6, (Math.random() - 0.3) * 1.2, (Math.random() - 0.5) * 1.6));
     g.fx.tracer(from, end, kind !== 'squad'); g.fx.muzzle(from); g.sfx.shotAt(kind, from.distanceTo(g.camera.position));
     return ok;
@@ -241,6 +243,33 @@ export class Tactical {
     else if (e.type === 'teleport') this.stats.teleports++;
     else if (e.type === 'holdFire') this.stats.holdFire++;
     else if (e.type === 'yell' && Math.hypot(e.bot.x - g.player.pos.x, e.bot.z - g.player.pos.z) < 40) g.sfx.yell();
+  }
+  /** v1.3.0: aplica dano de explosão de veículo a suspeitos, equipe e jogador. */
+  applyBlast(ex: number, ez: number, radius: number, maxDmg: number): number {
+    const g = this.g; let hits = 0;
+    const fall = (x: number, z: number) => { const d = Math.hypot(x - ex, z - ez); if (d >= radius) return 0; return maxDmg * Math.pow(Math.max(0, 1 - d / radius), 1.3); };
+    if (this.occ) {
+      for (const s of this.occ.suspects) {
+        if (!s.active || s.state === 'down' || s.state === 'cuffed') continue;
+        const dm = fall(s.x, s.z); if (dm <= 1) continue; hits++;
+        const r = hitSuspect(s, dm * 1.15);
+        if (r === 'down') { this.g.replay?.mark('kill', `${s.name} neutralizado (explosão)`); g.hud.toast(`${s.name.toUpperCase()} NEUTRALIZADO<br><small>explosão de veículo</small>`, 2.2); }
+      }
+    }
+    for (const b of this.squad.bots) {
+      if (!b.active || !b.vitals.alive) continue;
+      const dm = fall(b.x, b.z) * 0.45; if (dm > 2) { hits++; b.vitals.damage(dm); }
+    }
+    if (g.state === 'playing') {
+      const pl = g.player.pos; const dm = fall(pl.x, pl.z) * (g.mode === 'car' ? 0.35 : 0.8);
+      if (dm > 2) {
+        hits++;
+        g.hud.damageFrom(damageAngle(pl.x, pl.z, g.player.yaw, ex, ez));
+        this.vitals.damage(dm); this.hurt = Math.min(1, this.hurt + 0.7); g.sfx.hurt();
+        if (!this.vitals.alive) this.playerDown();
+      }
+    }
+    return hits;
   }
   playerDown(): void {
     const g = this.g; const active = this.occ.phase === 'onsite' || this.occ.phase === 'dispatch' || this.occ.phase === 'report';

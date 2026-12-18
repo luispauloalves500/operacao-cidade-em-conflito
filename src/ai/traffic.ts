@@ -19,6 +19,7 @@ export interface Agent {
   x: number; z: number; yaw: number; visYaw: number; lateral: number; color: number;
   state: 'drive' | 'hit'; timer: number; /** v0.7.3: faixa (0 = junto ao eixo, 1 = junto ao meio-fio) nas avenidas de mão dupla */ lane: number; laneCd: number; laneChanges: number; honk: number; honkEvent: boolean; lastCross: number; active: boolean; yielding?: boolean; acc: number;
   /** v0.7.4: conversão decidida antes do cruzamento (para dar seta) e seta acesa (−1 esquerda, 1 direita, 0 nenhuma) */ plan?: { c: number; turn: boolean; nd: 1 | -1 }; signal?: number; /** v0.7.4: id que define a carroceria (passa junto na troca de trânsito) */ body?: number;
+  /** v1.3.0: estado de dano/incêndio/carcaça na troca de tiro */ burning?: boolean; wreck?: boolean; wreckAge?: number;
 }
 export interface Obstacle { x: number; z: number; r: number; }
 export interface SirenBeacon { x: number; z: number; fx: number; fz: number; }
@@ -68,7 +69,7 @@ export class Traffic {
       }
       if (this.agents.some((o) => o !== a && o.active && Math.hypot(o.x - x, o.z - z) < 12)) continue;
       if (list[idx].two && cs.some((c) => Math.abs(c - s) < 14)) continue;
-      const dirs = roadDirs(list[idx]); a.axis = axis; a.idx = idx; a.s = s; a.dir = this.rng.pick(dirs); a.lane = list[idx].two ? this.rng.int(0, 1) : 0; a.speed = 0; a.lateral = laneOffset(list[idx], a.lane); a.state = 'drive'; a.timer = 0; a.lastCross = NaN; a.plan = undefined; a.signal = 0;
+      const dirs = roadDirs(list[idx]); a.axis = axis; a.idx = idx; a.s = s; a.dir = this.rng.pick(dirs); a.lane = list[idx].two ? this.rng.int(0, 1) : 0; a.speed = 0; a.lateral = laneOffset(list[idx], a.lane); a.state = 'drive'; a.timer = 0; a.lastCross = NaN; a.plan = undefined; a.signal = 0; a.burning = false; a.wreck = false; a.wreckAge = 0;
       a.yaw = a.visYaw = roadYaw(axis, a.dir); this.place(a); return true;
     }
     return false;
@@ -80,7 +81,7 @@ export class Traffic {
       // LOD de simulação: agentes distantes atualizam a cada 4 frames com dt acumulado
       a.acc += dt;
       const dist = Math.hypot(a.x - ctx.viewer.x, a.z - ctx.viewer.z); const far = dist > ctx.nearDist;
-      if (ctx.recycle && dist > ctx.recycle && a.state === 'drive' && (this.frame + a.id) % 20 === 0 && this.spawn(a, ctx.viewer, ctx.recycle * 0.85)) continue;
+      if (ctx.recycle && dist > ctx.recycle && !a.burning && (!a.wreck || (a.wreckAge ?? 0) > 35) && a.state === 'drive' && (this.frame + a.id) % 20 === 0 && this.spawn(a, ctx.viewer, ctx.recycle * 0.85)) continue;
       if (far && (this.frame + a.id) % 4 !== 0) continue;
       const step = Math.min(0.25, a.acc); a.acc = 0;
       this.step(a, step, ctx, far);
@@ -88,6 +89,8 @@ export class Traffic {
   }
   private step(a: Agent, dt: number, ctx: TrafficCtx, far: boolean): void {
     a.honk = Math.max(0, a.honk - dt);
+    if (a.wreck) { a.wreckAge = (a.wreckAge ?? 0) + dt; a.speed = Math.max(0, a.speed - DECEL * 2.5 * dt); a.s += a.speed * a.dir * dt; this.place(a); return; }
+    if (a.burning) { a.speed = Math.max(0, a.speed - DECEL * 2.2 * dt); a.s += a.speed * a.dir * dt; this.place(a); return; }
     if (a.state === 'hit') { a.timer -= dt; a.speed = Math.max(0, a.speed - DECEL * 2 * dt); if (a.timer <= 0) a.state = 'drive'; this.place(a); return; }
     const [lo, hi] = this.span(a.axis); const cross = (a.axis === 'v' ? this.net.h : this.net.v);
     let target = a.maxSpeed;
@@ -220,7 +223,7 @@ export class Traffic {
     const L = this.exitLink(a); if (!L) return false; const t = L.t;
     let best: Agent | null = null, bd = -1;
     for (const o of t.agents) {
-      if (!o.active || o.state !== 'drive') continue; const dx = o.x - viewer.x, dz = o.z - viewer.z, d = Math.hypot(dx, dz);
+      if (!o.active || o.state !== 'drive' || o.burning || o.wreck) continue; const dx = o.x - viewer.x, dz = o.z - viewer.z, d = Math.hypot(dx, dz);
       if (d < 50 || ((dx * viewer.fx + dz * viewer.fz) / Math.max(1, d) > 0.3 && d < 120)) continue;
       if (d > bd) { bd = d; best = o; }
     }

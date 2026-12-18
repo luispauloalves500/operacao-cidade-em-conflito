@@ -39,6 +39,7 @@ import { Hud } from '../ui/hud';
 import { buildRoadNet, buildRoadNetFrom, nearestRoadPoint, route, type RoadNet } from '../world/roadnet';
 import { Vehicle, BLINDADO, CAR, type DriveInput } from '../vehicles/vehicle';
 import { BlindadoView } from '../vehicles/blindado';
+import { CarExplosionManager } from '../vehicles/carExplosion';
 import { ViaturaView, TrafficView, SignalView, blobTexture } from '../vehicles/render';
 import { Traffic, roadYaw } from '../ai/traffic';
 import { Peds, buildPedGraph } from '../ai/peds';
@@ -453,11 +454,11 @@ export class Game {
     }
     const objective = this.objectiveText();
     const status = w.phase === 'reloading' ? 'RECARREGANDO' : w.mag === 0 ? (w.reserve ? 'SEM MUNIÇÃO — R' : 'SEM MUNIÇÃO') : w.mag <= w.def.magSize * 0.25 ? 'POUCA MUNIÇÃO' : '';
-    const spreadPx = (w.spread(this.aim, speedN) / THREE.MathUtils.degToRad(this.camera.fov)) * innerHeight;
+    const spreadPx = ((w.spread(this.aim, speedN) + Math.max(0, this.recoil.pitch) * 0.16) / THREE.MathUtils.degToRad(this.camera.fov)) * innerHeight;
     this.hud.setCareer(this.career.hudLine());
-    this.hud.update(dt, { objective, mag: w.mag, reserve: w.reserve, weapon: w.def.name, status, spreadPx, aim: this.aim, x: pl.pos.x, z: pl.pos.z, yaw: pl.yaw, perf: this.settings.showPerf ? this.perfText() : null, locked: !!document.pointerLockElement || this.input.lastDevice === 'pad', playing: true });
+    this.hud.update(dt, { objective, mag: w.mag, reserve: w.reserve, weapon: w.def.name, status, spreadPx, aim: this.aim, x: pl.pos.x, z: pl.pos.z, yaw: pl.yaw, perf: this.settings.showPerf ? this.perfText() : null, locked: !!document.pointerLockElement || this.input.lastDevice === 'pad', playing: true, reload01: w.phase === 'reloading' ? w.reloadProgress(this.now) : 0 });
   }
-  private lastLand = 0; lastActorHit = ''; viaturaHits = 0; tac!: Tactical;
+  private lastLand = 0; lastActorHit = ''; viaturaHits = 0; tac!: Tactical; carDamage = new CarExplosionManager();
   private switchWeapon(i: number): void { if (i === this.wi || i >= this.weapons.length || this.vm.switching) return; this.weapon.cancelReload(); this.wi = i; this.vm.switchTo(this.tac.vmIndex(this.weapon.def)); }
 
   private _dir = new THREE.Vector3(); private _o = new THREE.Vector3(); private _p = new THREE.Vector3(); private _n = new THREE.Vector3(); private _muzzle = new THREE.Vector3();
@@ -472,7 +473,7 @@ export class Game {
     // posição aproximada do cano em coordenadas de mundo
     this._muzzle.copy(this.camera.position).addScaledVector(this._base, 0.6).addScaledVector(right, 0.14 * (1 - this.aim)).addScaledVector(up, -0.1 * (1 - this.aim) - 0.03);
     this.peds.alarm(pl.pos.x, pl.pos.z, this.world.alarmRadius(pl.pos.x, pl.pos.z, 35)); this.interiors.alarm(pl.pos.x, pl.pos.z, 30); this.tac.onPlayerShotNoise();
-    const n = w.def.pellets ?? 1; let hitTarget = false; this.replay?.mark('shot', `Disparo (${w.def.name})`); this.shotHits = { body: 0, head: 0, kill: 0, pellets: n };
+    const n = w.def.pellets ?? 1; let hitTarget = false; this.replay?.mark('shot', `Disparo (${w.def.name})`); this.shotHits = { body: 0, head: 0, kill: 0, vehicle: 0, pellets: n };
     const offs = n > 1 ? pelletOffsets(n, spread, Math.random) : null;
     for (let i = 0; i < n; i++) {
       this._dir.copy(this._base);
@@ -480,15 +481,15 @@ export class Game {
       else { const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread; this._dir.addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize(); }
       if (this.castShot(w, i === 0 || i % 2 === 0)) hitTarget = true;
     }
-    const sh = this.shotHits; if (sh.kill) { this.hud.hitmarker('kill'); this.sfx.hitmark('kill'); } else if (sh.head) { this.hud.hitmarker('head'); this.sfx.hitmark('head'); } else if (sh.body) { this.hud.hitmarker('body'); this.sfx.hitmark('body'); }
+    const sh = this.shotHits; if (sh.kill) { this.hud.hitmarker('kill'); this.sfx.hitmark('kill'); } else if (sh.head) { this.hud.hitmarker('head'); this.sfx.hitmark('head'); } else if (sh.body) { this.hud.hitmarker('body'); this.sfx.hitmark('body'); } else if (sh.vehicle) { this.hud.hitmarker('vehicle'); this.sfx.hitmark('vehicle'); }
     this.events.emit('shot', { weapon: w.def.id, hit: hitTarget });
     const heavy = w.def.category === 'espingarda';
-    this.sfx.shot(w.def.id); this.vm.fire(w.def.category === 'pistola' || w.def.category === 'menos-letal' ? 1 : heavy ? 1.6 : 0.7); this.fx.muzzle(this._muzzle, heavy ? 1.8 : 1);
+    this.sfx.shot(w.def.id); this.vm.fire(w.def.category === 'pistola' || w.def.category === 'menos-letal' ? 1 : heavy ? 1.6 : 0.7); if (w.def.stun) this.fx.electricArc(this._muzzle, this._base); else { this.fx.muzzle(this._muzzle, heavy ? 1.8 : 1); this.fx.ejectCasing(this._muzzle, right, up, this._base); }
     if (heavy) this.sfx.pump(); this.camPunch = Math.min(1, this.camPunch + (heavy ? 0.6 : 0.12));
     pl.pitch = Math.min(1.5, pl.pitch + kick.pitch); pl.yaw -= kick.yaw; this.recoil.pitch += kick.pitch;
   }
   /** CP09: acertos do último disparo (todos os chumbos) — para hitmarker/sons e testes. */
-  shotHits = { body: 0, head: 0, kill: 0, pellets: 1 }; camPunch = 0; private _base = new THREE.Vector3(); private _right = new THREE.Vector3(); private _up = new THREE.Vector3();
+  shotHits = { body: 0, head: 0, kill: 0, vehicle: 0, pellets: 1 }; camPunch = 0; private _base = new THREE.Vector3(); private _right = new THREE.Vector3(); private _up = new THREE.Vector3();
   /** Um raio (bala ou chumbo): colisão, viatura, atores, pedestres, trânsito, alvos do estande. Retorna true se acertou alvo do estande. */
   private castShot(w: WeaponState, tracer: boolean): boolean {
     const pl = this.player;
@@ -505,7 +506,7 @@ export class Game {
     if (ph && !th) {
       this.peds.knockDown(ph.ped, 'hit-shot', pl.pos.x, pl.pos.z); this._p.copy(this._o).addScaledVector(this._dir, ph.t); tr();
     } else if (th) {
-      this._p.copy(this._o).addScaledVector(this._dir, th.t); this._n.copy(this._dir).negate(); this.fx.impact(this._p, this._n, true); this.sfx.thud(); this.traffic.bump(th.agent); tr();
+      this._p.copy(this._o).addScaledVector(this._dir, th.t); this._n.copy(this._dir).negate(); this.fx.impact(this._p, this._n, true); this.sfx.thud(); th.traffic.bump(th.agent); if (!w.def.stun) { const vd = w.def.pellets ? Math.max(10, w.def.damage * 0.55) : Math.max(18, w.def.damage * 0.95); this.damageTrafficCar(th.key, th.agent, vd, true); this.shotHits.vehicle++; } tr();
     } else if (ah) {
       this._p.copy(this._o).addScaledVector(this._dir, ah.t); const dmgMul = w.def.pellets ? pelletDamage(1, ah.t, w.def.range) : 1;
       this.lastActorHit = this.tac.onPlayerHit(ah, dmgMul === 1 ? w.def : { ...w.def, damage: w.def.damage * dmgMul });
@@ -517,7 +518,7 @@ export class Game {
       this._p.copy(this._o).addScaledVector(this._dir, hit.t); this._n.set(hit.nx, hit.ny, hit.nz);
       const tg = this.range.byBox(hit.box);
       if (tg) { hitTarget = true; this.range.hit(tg, this.now); this.hitIds.add(tg.box.id); this.shotsHit++; this.sfx.ding(); this.hud.hitmarker(); this.fx.impact(this._p, this._n, true); this.events.emit('targetDown', { id: tg.box.id, total: this.range.targets.length, down: this.range.downCount }); }
-      else { this.fx.impact(this._p, this._n, hit.box?.tag === 'carro' || hit.box?.tag === 'poste'); this.sfx.thud(); }
+      else { const isCar = hit.box?.tag === 'carro'; this.fx.impact(this._p, this._n, isCar || hit.box?.tag === 'poste'); this.sfx.thud(); if (isCar && hit.box && !w.def.stun) { const vd = w.def.pellets ? Math.max(10, w.def.damage * 0.55) : Math.max(18, w.def.damage * 0.95); this.damageParkedCar(hit.box, vd); this.shotHits.vehicle++; } }
       tr();
     } else if (tracer) { this._p.copy(this._o).addScaledVector(this._dir, Math.min(w.def.range, 80)); tr(); }
     return hitTarget;
@@ -667,6 +668,7 @@ export class Game {
     }
     this.peds.events.length = 0;
     for (const a of this.traffic.agents) if (a.honkEvent) { a.honkEvent = false; const d = Math.hypot(a.x - vx, a.z - vz); if (d < 60 && this.state === 'playing') this.sfx.honk(d); }
+    this.updateCarExplosions(dt, vx, vz);
   }
   /** Obstáculos dinâmicos (círculos) perto de um ponto: viatura (se parada / jogador a pé) e carros do trânsito. */
   /** Círculos dos carros do trânsito perto de um ponto (usado pela IA do fugitivo). */
@@ -693,17 +695,123 @@ export class Game {
     }
     return out;
   }
-  private rayTraffic(o: THREE.Vector3, d: THREE.Vector3, maxT: number): { t: number; agent: import('../ai/traffic').Agent } | null {
-    let best: { t: number; agent: import('../ai/traffic').Agent } | null = null;
-    for (const a of this.traffic.active) {
-      const fx = -Math.sin(a.visYaw), fz = -Math.cos(a.visYaw);
-      for (const k of [-1.15, 0, 1.15]) {
-        const cx = a.x + fx * k, cz = a.z + fz * k; const ox = o.x - cx, oz = o.z - cz; const A = d.x * d.x + d.z * d.z, B = ox * d.x + oz * d.z, C = ox * ox + oz * oz - 0.85 * 0.85;
-        const disc = B * B - A * C; if (disc < 0 || A < 1e-8) continue; const t = (-B - Math.sqrt(disc)) / A; if (t < 0 || t > maxT) continue;
-        const y = o.y + d.y * t; if (y < 0.2 || y > 1.45) continue; if (!best || t < best.t) best = { t, agent: a };
+  /** v1.3.0: todas as frotas de trânsito ativas (bairro + Industrial + Porto + Aurora) com chave única. */
+  private allTrafficFleets(): { idx: number; t: Traffic }[] {
+    const out: { idx: number; t: Traffic }[] = [{ idx: 0, t: this.traffic }];
+    if (this.indTraffic) out.push({ idx: 1, t: this.indTraffic });
+    if (this.portoTraffic) out.push({ idx: 2, t: this.portoTraffic });
+    if (this.auroraTraffic) out.push({ idx: 3, t: this.auroraTraffic });
+    return out;
+  }
+  rayTraffic(o: THREE.Vector3, d: THREE.Vector3, maxT: number): { t: number; agent: import('../ai/traffic').Agent; traffic: Traffic; key: string } | null {
+    let best: { t: number; agent: import('../ai/traffic').Agent; traffic: Traffic; key: string } | null = null;
+    for (const fl of this.allTrafficFleets()) {
+      for (const a of fl.t.active) {
+        const fx = -Math.sin(a.visYaw), fz = -Math.cos(a.visYaw);
+        for (const k of [-1.15, 0, 1.15]) {
+          const cx = a.x + fx * k, cz = a.z + fz * k; const ox = o.x - cx, oz = o.z - cz; const A = d.x * d.x + d.z * d.z, B = ox * d.x + oz * d.z, C = ox * ox + oz * oz - 0.9 * 0.9;
+          const disc = B * B - A * C; if (disc < 0 || A < 1e-8) continue; const t = (-B - Math.sqrt(disc)) / A; if (t < 0 || t > maxT) continue;
+          const y = o.y + d.y * t; if (y < 0.15 || y > 1.65) continue;
+          if (!best || t < best.t) best = { t, agent: a, traffic: fl.t, key: `t:${fl.idx}:${a.id}` };
+        }
       }
     }
     return best;
+  }
+  private trafficAgentMap = new Map<string, import('../ai/traffic').Agent>();
+  /** v1.3.0: aplica dano de tiro em carro do trânsito (fumaça -> incêndio -> explosão). */
+  damageTrafficCar(key: string, a: import('../ai/traffic').Agent, dmg: number, byPlayer = true): void {
+    this.trafficAgentMap.set(key, a);
+    const res = this.carDamage.damage(key, { kind: 'traffic', x: a.x, y: 0, z: a.z, yaw: a.visYaw }, dmg);
+    if (res.state === 'burning') {
+      a.burning = true;
+      if (res.justIgnited) {
+        this.peds.alarm(a.x, a.z, 32); this.indPeds?.alarm(a.x, a.z, 32); this.portoPeds?.alarm(a.x, a.z, 32); this.auroraPeds?.alarm(a.x, a.z, 32);
+        if (byPlayer && this.state === 'playing') this.hud.toast('VEÍCULO EM CHAMAS!<br><small>Afaste-se antes da explosão</small>', 2.2);
+      }
+    }
+  }
+  /** v1.3.0: aplica dano de tiro em carro estacionado (hitbox tag="carro"). */
+  damageParkedCar(box: { id: string | number; minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number }, dmg: number): void {
+    const cx = (box.minX + box.maxX) / 2, cz = (box.minZ + box.maxZ) / 2;
+    const res = this.carDamage.damage(`p:${box.id}`, { kind: 'parked', x: cx, y: Math.max(0, box.minY), z: cz }, dmg);
+    if (res.justIgnited) {
+      this.peds.alarm(cx, cz, 32); this.indPeds?.alarm(cx, cz, 32);
+      if (this.state === 'playing') this.hud.toast('VEÍCULO EM CHAMAS!<br><small>Afaste-se antes da explosão</small>', 2.2);
+    }
+  }
+  /** v1.3.0: utilitário para testes/smoke — aplica dano ao carro de trânsito mais próximo do jogador. */
+  damageNearestCar(dmg = 80): { key: string; state: string; hp: number; x: number; z: number } | null {
+    const pl = this.player.pos; let best: { key: string; a: import('../ai/traffic').Agent; d: number } | null = null;
+    for (const fl of this.allTrafficFleets()) {
+      for (const a of fl.t.active) {
+        const d = Math.hypot(a.x - pl.x, a.z - pl.z);
+        if (!best || d < best.d) best = { key: `t:${fl.idx}:${a.id}`, a, d };
+      }
+    }
+    if (!best) return null;
+    this.damageTrafficCar(best.key, best.a, dmg, true);
+    const e = this.carDamage.entries.get(best.key)!;
+    return { key: best.key, state: e.state, hp: e.hp, x: best.a.x, z: best.a.z };
+  }
+  /** v1.3.0: atualiza fumaça, chamas, explosões, onda de choque e reação em cadeia dos veículos. */
+  private updateCarExplosions(dt: number, vx: number, vz: number): void {
+    for (const [key, a] of this.trafficAgentMap) {
+      if (!a.active) { this.carDamage.remove(key); this.trafficAgentMap.delete(key); continue; }
+      this.carDamage.syncPosition(key, a.x, 0, a.z, a.visYaw);
+    }
+    const { explosions, emitters, crackles } = this.carDamage.update(dt);
+    for (const em of emitters) {
+      if (Math.hypot(em.x - vx, em.z - vz) > 95) continue;
+      if (em.state === 'burning') this.fx.fire(em.x, em.y, em.z, em.intensity, 3);
+      else if (em.state === 'exploded') this.fx.smoke(em.x, em.y, em.z, 0.16, 2, 0.7);
+      else this.fx.smoke(em.x, em.y, em.z, 0.36, 2, 0.45);
+    }
+    if (this.state === 'playing') {
+      for (const cr of crackles) this.sfx.fireCrackle(Math.hypot(cr.x - vx, cr.z - vz));
+    }
+    for (const ev of explosions) {
+      const a = this.trafficAgentMap.get(ev.key);
+      if (a) { a.burning = false; a.wreck = true; a.speed = 0; }
+      const p = new THREE.Vector3(ev.x, ev.y, ev.z);
+      this.fx.explosion(p, ev.radius);
+      const dist = Math.hypot(ev.x - vx, ev.z - vz);
+      if (this.state === 'playing') {
+        this.sfx.explosion(dist);
+        if (dist < 32) this.camPunch = Math.min(1.4, this.camPunch + Math.max(0.15, (1 - dist / 32) * 1.15));
+      }
+      // Alarme e derrubada de pedestres próximos
+      for (const pedSys of [this.peds, this.indPeds, this.portoPeds, this.auroraPeds]) {
+        if (!pedSys) continue;
+        pedSys.alarm(ev.x, ev.z, 45);
+        for (const ped of pedSys.active) {
+          if (ped.state !== 'down' && Math.hypot(ped.x - ev.x, ped.z - ev.z) < 5.2) pedSys.knockDown(ped, 'hit-car', ev.x, ev.z);
+        }
+      }
+      // Dano em área em suspeitos, equipe e jogador
+      const bh = this.tac?.applyBlast(ev.x, ev.z, ev.radius, ev.maxDamage) ?? 0;
+      this.carDamage.stats.blastHits += bh;
+      // Reação em cadeia em veículos vizinhos
+      for (const fl of this.allTrafficFleets()) {
+        for (const o of fl.t.active) {
+          const ok = `t:${fl.idx}:${o.id}`; if (ok === ev.key || o.wreck) continue;
+          const od = Math.hypot(o.x - ev.x, o.z - ev.z);
+          if (od < ev.chainRadius) {
+            this.trafficAgentMap.set(ok, o);
+            const cd = ev.chainDamage * Math.max(0.25, 1 - od / ev.chainRadius);
+            const cr = this.carDamage.damage(ok, { kind: 'traffic', x: o.x, y: 0, z: o.z, yaw: o.visYaw }, cd, true);
+            if (cr.state === 'burning') o.burning = true;
+          }
+        }
+      }
+      this.replay?.mark('explosion', 'Veículo explodiu');
+    }
+    if (this.state === 'playing') {
+      const warn = this.carDamage.nearestBurning(vx, vz, 13);
+      this.hud.setCarWarning(warn);
+    } else {
+      this.hud.setCarWarning(null);
+    }
   }
   enterCar(): void {
     this.mode = 'car'; this.camMode = this.camMode || 'cockpit'; this.aim = 0; this.aimToggled = false; this.weapon.cancelReload(); this.chaseInit = false; this.freeLook = { yaw: 0, pitch: 0 };

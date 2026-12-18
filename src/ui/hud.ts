@@ -9,27 +9,27 @@ export class Hud {
   private perf: HTMLElement; private toastEl: HTMLElement; private click: HTMLElement; private scope: HTMLElement;
   private mini: HTMLCanvasElement; private mctx: CanvasRenderingContext2D; private map: HTMLCanvasElement; private mapScale = 1; private mapX0 = -1; private mapZ0 = -1;
   private objS: HTMLElement; private gps: HTMLElement; private gpsArr: HTMLElement; private gpsN: HTMLElement; private gpsD: HTMLElement;
-  private drive: HTMLElement; private kmh: HTMLElement; private gear: HTMLElement; private sir: HTMLElement; private dmg: HTMLElement; private prompt: HTMLElement; private ammo: HTMLElement;
+  private drive: HTMLElement; private kmh: HTMLElement; private gear: HTMLElement; private sir: HTMLElement; private dmg: HTMLElement; private prompt: HTMLElement; private ammo: HTMLElement; private rbar: HTMLElement; private rbarFill: HTMLElement; private carWarn: HTMLElement; private vitalsEl: HTMLElement; private lastHp = 100; private lastAr = 100; private pulseT = 0;
   private route: [number, number][] | null = null; private markers: { x: number; z: number; color: string; r: number }[] = [];
   private cache = new Map<HTMLElement, string>(); private hitT = 0; private toastT = 0; private miniT = 0;
   constructor() {
     const r = document.createElement('div'); r.id = 'hud'; r.className = 'hidden';
     r.innerHTML = `<div id="scope"></div><div id="cross"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="d"></i></div><div id="hit"></div>
-      <div id="obj"><div class="h">OBJETIVO · v1.2.0</div><div class="b"></div><div class="s"></div><div id="career"></div></div>
+      <div id="obj"><div class="h">OBJETIVO · v1.3.0</div><div class="b"></div><div class="s"></div><div id="career"></div></div>
       <div id="gps" class="hidden"><div class="arr">▲</div><div class="n"></div><div class="d"></div></div>
       <div id="drive" class="hidden"><div><span class="kmh">0</span> <span class="u">KM/H</span></div><div class="row"><span class="g">N</span> · <span class="sir">SIRENE OFF</span></div><div class="dmg"><i></i></div></div>
       <div id="prompt" class="hidden"></div>
       <div id="vitals">VIDA <span class="hpn"></span><div class="vbar"><i class="hp" style="width:100%;background:#d8d2c0"></i></div>PROTEÇÃO <span class="arn"></span><div class="vbar"><i class="ar" style="width:100%;background:#4a8fb0"></i></div><div class="util"></div></div>
       <div id="squad"></div><div id="tags"></div><div id="white"></div><div id="hurt"></div><div id="dmgdir"></div>
       <canvas id="mini" width="180" height="180"></canvas>
-      <div id="ammo"><div class="st"></div><div><span class="n">0</span> <span class="r">/ 0</span></div><div class="w"></div></div>
+      <div id="ammo"><div class="st"></div><div><span class="n">0</span> <span class="r">/ 0</span></div><div class="rbar"><i></i></div><div class="w"></div></div><div id="carWarn" class="hidden"></div>
       <div id="perf" class="hidden"></div><div id="toast"></div><div id="clickToPlay" class="hidden">CLIQUE PARA CONTROLAR A CÂMERA</div>`;
     document.body.appendChild(r); this.root = r;
     this.cross = $(r, '#cross'); this.hitEl = $(r, '#hit'); this.objB = $(r, '#obj .b');
     this.ammoN = $(r, '#ammo .n'); this.ammoR = $(r, '#ammo .r'); this.ammoW = $(r, '#ammo .w'); this.ammoSt = $(r, '#ammo .st');
     this.perf = $(r, '#perf'); this.toastEl = $(r, '#toast'); this.click = $(r, '#clickToPlay'); this.scope = $(r, '#scope');
     this.objS = $(r, '#obj .s'); this.gps = $(r, '#gps'); this.gpsArr = $(r, '#gps .arr'); this.gpsN = $(r, '#gps .n'); this.gpsD = $(r, '#gps .d');
-    this.drive = $(r, '#drive'); this.kmh = $(r, '#drive .kmh'); this.gear = $(r, '#drive .g'); this.sir = $(r, '#drive .sir'); this.dmg = $(r, '#drive .dmg i'); this.prompt = $(r, '#prompt'); this.ammo = $(r, '#ammo');
+    this.drive = $(r, '#drive'); this.kmh = $(r, '#drive .kmh'); this.gear = $(r, '#drive .g'); this.sir = $(r, '#drive .sir'); this.dmg = $(r, '#drive .dmg i'); this.prompt = $(r, '#prompt'); this.ammo = $(r, '#ammo'); this.rbar = $(r, '#ammo .rbar'); this.rbarFill = $(r, '#ammo .rbar i'); this.carWarn = $(r, '#carWarn'); this.vitalsEl = $(r, '#vitals');
     this.mini = $(r, '#mini'); this.mctx = this.mini.getContext('2d')!;
     this.map = document.createElement('canvas');
   }
@@ -69,7 +69,9 @@ export class Hud {
     const r = this.root;
     ($<HTMLElement>(r, '#vitals .hp')).style.width = `${Math.max(0, s.hp)}%`; ($<HTMLElement>(r, '#vitals .ar')).style.width = `${Math.max(0, s.armor)}%`;
     this.set($<HTMLElement>(r, '#vitals .hpn'), String(Math.ceil(s.hp))); this.set($<HTMLElement>(r, '#vitals .arn'), String(Math.ceil(s.armor)));
-    ($<HTMLElement>(r, '#vitals .hp')).style.background = s.hp < 30 ? '#ff6a4a' : '#d8d2c0';
+    ($<HTMLElement>(r, '#vitals .hp')).style.background = s.hp < 30 ? '#ff5a3a' : s.hp < 60 ? '#e8b85a' : '#d8d2c0';
+    if (s.hp < this.lastHp - 0.5 || s.armor < this.lastAr - 0.5) { this.pulseT = 0.35; this.vitalsEl.classList.add('pulse'); }
+    this.lastHp = s.hp; this.lastAr = s.armor;
     const u = $<HTMLElement>(r, '#vitals .util'); if (this.cache.get(u) !== s.util) { this.cache.set(u, s.util); u.innerHTML = s.util; }
     const sq = $<HTMLElement>(r, '#squad'); if (this.cache.get(sq) !== s.squad) { this.cache.set(sq, s.squad); sq.innerHTML = s.squad; }
     const box = $<HTMLElement>(r, '#tags');
@@ -93,9 +95,11 @@ export class Hud {
     this.route = s.route; this.markers = s.markers;
   }
   get gpsText(): string { return this.gps.classList.contains('hidden') ? '' : `${this.gpsN.textContent} ${this.gpsD.textContent}`; }
-  update(dt: number, s: { objective: string; mag: number; reserve: number; weapon: string; status: string; spreadPx: number; aim: number; x: number; z: number; yaw: number; perf: string | null; locked: boolean; playing: boolean }): void {
+  update(dt: number, s: { objective: string; mag: number; reserve: number; weapon: string; status: string; spreadPx: number; aim: number; x: number; z: number; yaw: number; perf: string | null; locked: boolean; playing: boolean; reload01?: number }): void {
     this.set(this.objB, s.objective); this.set(this.ammoN, String(s.mag)); this.set(this.ammoR, `/ ${s.reserve}`); this.set(this.ammoW, s.weapon.toUpperCase()); this.set(this.ammoSt, s.status);
     this.ammoN.style.color = s.mag === 0 ? '#ff6a4a' : '';
+    const rl = s.reload01 ?? 0; this.rbar.classList.toggle('on', rl > 0.01 && rl < 0.999); if (rl > 0) this.rbarFill.style.width = `${Math.round(rl * 100)}%`;
+    if (this.pulseT > 0) { this.pulseT -= dt; if (this.pulseT <= 0) this.vitalsEl.classList.remove('pulse'); }
     const g = Math.round(4 + s.spreadPx);
     const ch = this.cross.children as HTMLCollectionOf<HTMLElement>;
     ch[0].style.top = `${-g - 9}px`; ch[1].style.top = `${g}px`; ch[2].style.left = `${-g - 9}px`; ch[3].style.left = `${g}px`;
@@ -125,8 +129,14 @@ export class Hud {
     c.fillText('N', R + Math.sin(yaw) * (R - 12), R - Math.cos(yaw) * (R - 12) + 4);
   }
   /** CP09: hitmarker branco (corpo), vermelho/dourado (cabeça) e grande vermelho (neutralização). */
-  hitKind = ''; hitCount = { body: 0, head: 0, kill: 0 };
-  hitmarker(kind: 'body' | 'head' | 'kill' = 'body'): void { this.hitEl.classList.remove('head', 'kill'); if (kind !== 'body') this.hitEl.classList.add(kind); this.hitEl.classList.add('on'); this.hitT = kind === 'body' ? 0.12 : 0.25; this.hitKind = kind; this.hitCount[kind]++; }
+  hitKind = ''; hitCount = { body: 0, head: 0, kill: 0, vehicle: 0 };
+  hitmarker(kind: 'body' | 'head' | 'kill' | 'vehicle' = 'body'): void { this.hitEl.classList.remove('head', 'kill', 'vehicle'); if (kind !== 'body') this.hitEl.classList.add(kind); this.hitEl.classList.add('on'); this.hitT = kind === 'body' ? 0.12 : kind === 'vehicle' ? 0.16 : 0.25; this.hitKind = kind; this.hitCount[kind]++; }
+  /** v1.3.0: aviso de proximidade de veículo em chamas prestes a explodir. */
+  carWarnActive = false;
+  setCarWarning(w: { dist: number; timeLeft: number } | null): void {
+    this.carWarnActive = !!w; this.carWarn.classList.toggle('hidden', !w);
+    if (w) this.set(this.carWarn, `⚠ VEÍCULO EM CHAMAS (${Math.round(w.dist)} m) · AFASTE-SE! ${w.timeLeft.toFixed(1)}s`);
+  }
   /** CP09: arco vermelho apontando para quem atirou (ângulo relativo à visão; 0 = à frente). */
   dmgArcs: { el: HTMLElement; t: number; a: number }[] = []; dmgCount = 0; lastDmg = 0;
   damageFrom(angle: number): void {

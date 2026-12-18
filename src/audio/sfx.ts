@@ -46,7 +46,7 @@ export class Sfx {
     this.noise(0.2, 'lowpass', lp, 0.7, 0.8 * g); this.tone(120, 0.1, 0.45 * g, 'triangle', 0.4); this.noise(0.7, 'lowpass', 600, 0.5, 0.2 * g, 0.02);
   }
   /** CP09: tique do hitmarker (corpo), "ding" metálico agudo (cabeça) e baque grave (neutralização). */
-  hitmark(k: 'body' | 'head' | 'kill'): void { if (k === 'head') { this.tone(2600, 0.12, 0.22, 'square', 1.2); this.tone(3900, 0.18, 0.12, 'sine'); } else if (k === 'kill') { this.tone(1400, 0.08, 0.2, 'square', 0.6); this.tone(90, 0.2, 0.5, 'sine', 0.5); } else this.tone(1700, 0.04, 0.16, 'square', 0.8); }
+  hitmark(k: 'body' | 'head' | 'kill' | 'vehicle'): void { if (k === 'head') { this.tone(2600, 0.12, 0.22, 'square', 1.2); this.tone(3900, 0.18, 0.12, 'sine'); } else if (k === 'kill') { this.tone(1400, 0.08, 0.2, 'square', 0.6); this.tone(90, 0.2, 0.5, 'sine', 0.5); } else if (k === 'vehicle') { this.tone(1150, 0.06, 0.18, 'triangle', 0.62); this.noise(0.05, 'bandpass', 2900, 3, 0.16); } else this.tone(1700, 0.04, 0.16, 'square', 0.8); }
   /** Bala passando perto (assobio + estalo). */
   whiz(): void { this.noise(0.12, 'bandpass', 2400, 6, 0.35, 0.03); this.tone(3200, 0.1, 0.05, 'sine', 0.5); }
   /** Bombeamento da espingarda e cápsula caindo. */
@@ -59,6 +59,10 @@ export class Sfx {
   yell(): void { for (let k = 0; k < 3; k++) { this.noise(0.16, 'bandpass', 650 + k * 260, 6, 0.35, 0.02, undefined, k * 0.19); this.tone(190 + k * 12, 0.16, 0.12, 'sawtooth', 0.85, k * 0.19); } }
   radio(): void { this.noise(0.05, 'highpass', 2500, 1, 0.12); this.tone(1200, 0.06, 0.06, 'square', 1, 0.05); this.noise(0.08, 'bandpass', 1800, 2, 0.08, 0.001, undefined, 0.12); }
   bang(): void { this.noise(0.7, 'lowpass', 2600, 0.5, 1); this.tone(60, 0.4, 0.8, 'sine', 0.5); this.tone(3800, 1.6, 0.05, 'sine'); }
+  /** v1.3.0: explosão de veículo (estrondo grave + rugido + estilhaços) atenuada pela distância. */
+  explosion(dist: number): void { const g = Math.max(0.08, 1 - dist / 95); this.tone(95, 0.65, 0.95 * g, 'sine', 0.24); this.tone(52, 0.9, 0.7 * g, 'triangle', 0.4); this.noise(1.15, 'lowpass', Math.max(380, 1400 - dist * 12), 0.7, 1.0 * g, 0.008); this.noise(0.55, 'bandpass', 2100, 1.5, 0.38 * g, 0.03); }
+  /** v1.3.0: estalo de carro em chamas (aviso sonoro de proximidade). */
+  fireCrackle(dist: number): void { if (dist > 28) return; const g = Math.max(0.03, (1 - dist / 28) * 0.22); this.noise(0.11, 'bandpass', 1600 + Math.random() * 900, 2.5, g, 0.005); }
   hurt(): void { this.noise(0.12, 'lowpass', 600, 1, 0.5); this.tone(220, 0.15, 0.2, 'triangle', 0.6); }
   cuff(): void { for (let k = 0; k < 4; k++) this.tone(2600 + k * 150, 0.03, 0.12, 'square', 1, k * 0.06); }
   dry(): void { this.tone(2400, 0.03, 0.25, 'square'); }

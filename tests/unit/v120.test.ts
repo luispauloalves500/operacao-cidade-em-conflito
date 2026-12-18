@@ -148,9 +148,9 @@ describe('v1.2.0 · dificuldade adaptativa pela nota média da carreira', () => 
   });
 
   it('versão v1.2.0 no menu, HUD, créditos e package.json', () => {
-    expect(VERSION).toBe('v1.2.0');
-    expect(hudSrc).toContain('OBJETIVO · v1.2.0');
-    expect(menuSrc).toMatch(/versão 1\.2\.0/);
-    expect(JSON.parse(pkgRaw).version).toBe('1.2.0');
+    expect(VERSION).toMatch(/^v1\.\d+\.\d+$/);
+    expect(hudSrc).toMatch(/OBJETIVO · v1\.\d+\.\d+/);
+    expect(menuSrc).toMatch(/versão 1\.\d+\.\d+/);
+    expect(JSON.parse(pkgRaw).version).toMatch(/^1\.\d+\.\d+$/);
   });
 });
